@@ -158,7 +158,7 @@ const Analytics = () => {
             startDate={drilldownStart}
             inclusiveEndDate={drilldownEnd}
             initialGroupKey={revenueDetail.groupKey}
-            contextNote={`ข้อมูลจริง · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)} · Total Revenue`}
+            contextNote={`ข้อมูลจริง · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)}`}
             onClose={closeRevenueBreakdown}
           />
         </Modal>
@@ -384,7 +384,6 @@ const Analytics = () => {
               data={data}
               periodLabel={selectedLabel}
               onOpenRevenueBreakdown={openRevenueBreakdown}
-              onSwitchTab={setActiveTab}
             />
           )}
           {activeTab === "revenue" && (

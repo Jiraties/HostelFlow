@@ -51,16 +51,19 @@ const AnalyticsOccupancyTab = ({
         <div className="analytics__detailHeader">
           <h2 className="analytics__title" id="analytics-inventory-title">
             ผลประกอบการแยกประเภทห้องพัก
-            <AnalyticsInfo description="ห้องรวม (Dormitory) ใช้หน่วยเตียง-คืน และ RevPAB · ห้องส่วนตัว (Private Room) ใช้หน่วยห้อง-คืน และ RevPAR (ส่วน Occupancy รวมของทั้งโฮสเทลคิดตามความจุเตียงรวม 52 เตียง)" />
+            <AnalyticsInfo
+              guideId="inventory_performance"
+              description="ห้องดอร์มใช้หน่วย bednights และ RevPAB · ห้องส่วนตัวใช้หน่วยห้อง-คืน และ RevPAR (ส่วน Occupancy รวมของทั้งโฮสเทลคิดตามความจุเตียงรวม 52 เตียง)"
+            />
           </h2>
-          <span className="analytics__periodLabel">ห้องรวม (เตียง-คืน) · ห้องส่วนตัว (ห้อง-คืน)</span>
+          <span className="analytics__periodLabel">ห้องดอร์ม (bednights) · ห้องส่วนตัว (ห้อง-คืน)</span>
         </div>
         <div className="analytics__inventoryGrid">
           {data.inventory.map((item) => {
             const isPrivate = item.id === "private";
             const primaryOccupancy = isPrivate ? item.roomOccupancy : item.occupancy;
-            const displayName = isPrivate ? "ห้องส่วนตัว (Private)" : "ห้องรวม (Dorm)";
-            const unitLabelTh = isPrivate ? "ห้อง-คืน" : "เตียง-คืน";
+            const displayName = isPrivate ? "ห้องส่วนตัว (Private)" : "ห้องดอร์ม (Dorm)";
+            const unitLabelTh = isPrivate ? "ห้อง-คืน" : "bednights";
             return (
               <article className="analytics__inventoryCard" key={item.id}>
                 <div className="analytics__inventoryIdentity">
@@ -71,10 +74,11 @@ const AnalyticsOccupancyTab = ({
                     <h3 className="analytics__title">
                       {displayName}
                       <AnalyticsInfo
+                        guideId={isPrivate ? "inventory_private" : "inventory_dorm"}
                         description={
                           isPrivate
                             ? "ห้องส่วนตัว (Balcony, Window, Pottery 1–2): 4 ห้อง รวมความจุ 10 เตียง · RevPAR = รายได้ห้องส่วนตัว ÷ ห้อง-คืนพร้อมขาย"
-                            : "ห้องรวม 5 ห้องดอร์ม: 42 เตียง · RevPAB = รายได้ห้องรวม ÷ เตียง-คืนพร้อมขาย"
+                            : "ห้องดอร์ม 5 ห้อง: 42 เตียง · RevPAB = รายได้ห้องดอร์ม ÷ bednights พร้อมขาย"
                         }
                       />
                     </h3>
@@ -169,7 +173,10 @@ const AnalyticsOccupancyTab = ({
         <div className="analytics__detailHeader">
           <h2 className="analytics__title" id="analytics-room-groups-title">
             สรุปตามกลุ่มห้องพัก
-            <AnalyticsInfo description="Occupancy และรายได้เฉลี่ยแยกตามกลุ่มห้องพัก (แสดงหน่วยห้อง-คืนสำหรับห้องส่วนตัว และเตียง-คืนสำหรับห้องรวม)" />
+            <AnalyticsInfo
+              guideId="room_groups"
+              description="Occupancy และรายได้เฉลี่ยแยกตามกลุ่มห้องพัก (แสดงหน่วยห้อง-คืนสำหรับห้องส่วนตัว และ bednights สำหรับห้องดอร์ม)"
+            />
           </h2>
           <span className="analytics__periodLabel">{data.roomGroups.length} กลุ่มห้อง</span>
         </div>
@@ -192,7 +199,7 @@ const AnalyticsOccupancyTab = ({
                   <th scope="row">{group.name}</th>
                   <td>
                     <span className="analytics__softBadge">
-                      {group.category === "private" ? "ห้องส่วนตัว" : "ห้องรวม"}
+                      {group.category === "private" ? "ห้องส่วนตัว" : "ห้องดอร์ม"}
                     </span>
                   </td>
                   <td>{group.capacity} เตียง</td>
@@ -216,7 +223,7 @@ const AnalyticsOccupancyTab = ({
                     {group.soldUnits.toLocaleString("en-US")} /{" "}
                     {group.availableUnits.toLocaleString("en-US")}{" "}
                     <small className="analytics__mutedUnit">
-                      {group.category === "private" ? "ห้อง-คืน" : "เตียง-คืน"}
+                      {group.category === "private" ? "ห้อง-คืน" : "bednights"}
                     </small>
                   </td>
                   <td>{analyticsMoney(group.revenue)}</td>
@@ -236,7 +243,10 @@ const AnalyticsOccupancyTab = ({
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-dow-title">
               แนวโน้มตามวันในสัปดาห์
-              <AnalyticsInfo description="ค่าเฉลี่ย Occupancy หรือรายได้รายวันแยกตามวันในสัปดาห์ (จันทร์–อาทิตย์) จากวันที่เสร็จสิ้นแล้ว" />
+              <AnalyticsInfo
+                guideId="day_of_week"
+                description="ค่าเฉลี่ย Occupancy หรือรายได้รายวันแยกตามวันในสัปดาห์ (จันทร์–อาทิตย์) จากวันที่เสร็จสิ้นแล้ว"
+              />
             </h2>
             <div className="analytics__segmented" role="group" aria-label="เลือกตัวชี้วัดรายวันในสัปดาห์">
               <button
@@ -310,10 +320,10 @@ const AnalyticsOccupancyTab = ({
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-room-blocks-title">
               การปิดห้อง (Room Blocks)
-              <AnalyticsInfo description="จำนวนเตียง-คืนที่ถูกปิดห้องชั่วคราว (ซ่อมบำรุง ใช้ภายใน ฯลฯ) ในช่วงเวลาที่เลือก โดย Room Block ไม่ถูกนับเป็นยอดขาย" />
+              <AnalyticsInfo description="จำนวน bednights ที่ถูกปิดห้องชั่วคราว (ซ่อมบำรุง ใช้ภายใน ฯลฯ) ในช่วงเวลาที่เลือก โดย Room Block ไม่ถูกนับเป็นยอดขาย" />
             </h2>
             <span className="analytics__periodLabel">
-              {data.roomBlocksSummary.totalBlockedBedNights.toLocaleString("en-US")} เตียง-คืน
+              {data.roomBlocksSummary.totalBlockedBedNights.toLocaleString("en-US")} bednights
             </span>
           </div>
           {data.roomBlocksSummary.byReason.length === 0 ? (
@@ -330,7 +340,7 @@ const AnalyticsOccupancyTab = ({
                     <div className="analytics__paymentRowTop">
                       <strong>{item.label}</strong>
                       <span className="analytics__paymentValues">
-                        <strong>{item.bedNights.toLocaleString("en-US")} เตียง-คืน</strong>
+                        <strong>{item.bedNights.toLocaleString("en-US")} bednights</strong>
                         <span className="analytics__periodLabel">{share.toFixed(0)}%</span>
                       </span>
                     </div>

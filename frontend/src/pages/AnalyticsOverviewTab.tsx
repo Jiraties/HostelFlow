@@ -74,12 +74,10 @@ const AnalyticsOverviewTab = ({
   data,
   periodLabel,
   onOpenRevenueBreakdown,
-  onSwitchTab,
 }: {
   data: AnalyticsResponse;
   periodLabel: string;
   onOpenRevenueBreakdown: (groupKey?: string) => void;
-  onSwitchTab: (tab: "revenue" | "occupancy" | "channels") => void;
 }) => {
   const [metric, setMetric] = useState<AnalyticsTrendMetric>("revenue");
   const activeMetric = METRIC_CONFIG[metric];
@@ -139,7 +137,7 @@ const AnalyticsOverviewTab = ({
             </div>
             <div>
               <span>จองแล้ว</span>
-              <strong>{data.onTheBooks.reservedBedNights.toLocaleString("en-US")} เตียง-คืน</strong>
+              <strong>{data.onTheBooks.reservedBedNights.toLocaleString("en-US")} bednights</strong>
             </div>
           </div>
         </section>
@@ -151,6 +149,7 @@ const AnalyticsOverviewTab = ({
             label="Total Revenue"
             value={analyticsWholeMoney(data.stats.totalRevenue ?? data.stats.stayRevenue)}
             helper="รายได้รวม: ค่าห้องนับตามวันเข้าพัก · ขยายคืนนับตามวันเริ่มขยาย · บริการ ขายหน้าร้าน ค่าบัตร ปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)"
+            guideId="total_revenue"
             change={data.stats.changes.stayRevenue}
             previousValue={prev ? analyticsWholeMoney(prev.stayRevenue) : null}
             showComparison={showComparison}
@@ -182,6 +181,7 @@ const AnalyticsOverviewTab = ({
             label="Occupancy"
             value={`${data.stats.occupancy.toFixed(1)}%`}
             helper="สัดส่วนความจุเตียงที่ขายได้ต่อคืนในช่วงวันที่เสร็จสิ้นแล้ว"
+            guideId="occupancy"
             change={data.stats.changes.occupancy}
             unit="pts"
             previousValue={prev ? `${prev.occupancy.toFixed(1)}%` : null}
@@ -192,6 +192,7 @@ const AnalyticsOverviewTab = ({
             label="RevPAB"
             value={analyticsWholeMoney(data.stats.revpab)}
             helper="รายได้ค่าห้องสุทธิ (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน)"
+            guideId="revpab"
             change={data.stats.changes.revpab}
             previousValue={prev ? analyticsWholeMoney(prev.revpab) : null}
             showComparison={showComparison}
@@ -201,6 +202,7 @@ const AnalyticsOverviewTab = ({
             label="ADR"
             value={analyticsWholeMoney(data.stats.adr)}
             helper="Average Daily Rate = รายได้ค่าห้องสุทธิ (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) ÷ จำนวน bed-nights ที่ขายได้"
+            guideId="adr"
             change={data.stats.changes.adr}
             previousValue={prev ? analyticsWholeMoney(prev.adr) : null}
             showComparison={showComparison}
@@ -348,8 +350,7 @@ const AnalyticsOverviewTab = ({
                   <Bar
                     dataKey="historicalValue"
                     name={activeMetric.label}
-                    fill="var(--analytics-revenue-color)"
-                    fillOpacity={0.85}
+                    fill="var(--primary-color)"
                     radius={[8, 8, 0, 0]}
                     maxBarSize={26}
                   />
@@ -416,16 +417,10 @@ const AnalyticsOverviewTab = ({
           <h2 className="analytics__title" id="analytics-overview-breakdown">
             สัดส่วนรายได้
             <AnalyticsInfo
+              guideId="revenue_breakdown"
               description={`สัดส่วนรายได้ตามประเภทบริการ · วงแหวนแสดงรายการยอดบวก ยอดติดลบแสดงแยกในรายการด้านข้าง · ยอดรวมหลังปรับปรุง ${analyticsMoney(data.totalRevenue)}`}
             />
           </h2>
-          <button
-            className="analytics__detailButton"
-            type="button"
-            onClick={() => onOpenRevenueBreakdown()}
-          >
-            ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
-          </button>
         </div>
         <div className="analytics__breakdownBody">
           <div
@@ -475,43 +470,59 @@ const AnalyticsOverviewTab = ({
             </button>
           </div>
           <dl className="analytics__revenueList">
-            {data.revenueGroups.map((group) => (
-              <div key={group.label}>
-                <dt>
-                  {group.groupKey ? (
-                    <button
-                      className="analytics__categoryButton"
-                      type="button"
-                      onClick={() => onOpenRevenueBreakdown(group.groupKey ?? undefined)}
-                      aria-label={`ดูรายละเอียดรายได้จริง ${group.label}`}
+            {data.revenueGroups.map((group) => {
+              const share =
+                data.totalRevenue > 0 ? (group.amount / data.totalRevenue) * 100 : 0;
+              return (
+                <div key={group.label}>
+                  <dt>
+                    {group.groupKey ? (
+                      <button
+                        className="analytics__categoryButton"
+                        type="button"
+                        onClick={() => onOpenRevenueBreakdown(group.groupKey ?? undefined)}
+                        aria-label={`ดูรายละเอียดรายได้จริง ${group.label}`}
+                      >
+                        <span
+                          className="analytics__colorDot"
+                          style={{ backgroundColor: group.color }}
+                        />
+                        {group.label}
+                        <i className="bx bx-chevron-right" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <>
+                        <span
+                          className="analytics__colorDot"
+                          style={{ backgroundColor: group.color }}
+                        />
+                        {group.label}
+                      </>
+                    )}
+                  </dt>
+                  <dd>
+                    <span
+                      className={
+                        group.amount < 0 ? "analytics__negativeAmount" : "analytics__revenueAmount"
+                      }
                     >
-                      <span
-                        className="analytics__colorDot"
-                        style={{ backgroundColor: group.color }}
-                      />
-                      {group.label}
-                      <i className="bx bx-chevron-right" aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <>
-                      <span
-                        className="analytics__colorDot"
-                        style={{ backgroundColor: group.color }}
-                      />
-                      {group.label}
-                    </>
-                  )}
-                </dt>
-                <dd className={group.amount < 0 ? "analytics__negativeAmount" : undefined}>
-                  {analyticsMoney(group.amount)}
-                </dd>
-              </div>
-            ))}
+                      {analyticsMoney(group.amount)}
+                    </span>
+                    <span className="analytics__revenueShare">{share.toFixed(1)}%</span>
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         </div>
-        <div className="analytics__panelFooterLink">
-          <button type="button" className="analytics__linkAction" onClick={() => onSwitchTab("revenue")}>
-            ดูช่องทางชำระเงินและบริการเสริม <i className="bx bx-right-arrow-alt" aria-hidden="true" />
+        <div className="analytics__breakdownFooter">
+          <span className="analytics__breakdownPeriod">{periodLabel}</span>
+          <button
+            type="button"
+            className="analytics__linkAction"
+            onClick={() => onOpenRevenueBreakdown()}
+          >
+            ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
           </button>
         </div>
       </section>

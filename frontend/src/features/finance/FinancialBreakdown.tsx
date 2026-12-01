@@ -12,6 +12,7 @@ import Tooltip from "../../components/Tooltip";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useAuth } from "../../context/AuthContext";
 import { useDocumentExport } from "../documents/useDocumentExport";
+import { AnalyticsInfo } from "../../pages/AnalyticsKpiCard";
 import {
   formatDisplayDate,
   formatDisplayDateTime,
@@ -718,15 +719,20 @@ const FinancialBreakdown = ({
       <ModalCloseButton onClick={onClose} />
       <div className="financialBreakdown__header">
         <div>
-          <h1 className="viewBooking__name">
-            {mode === "today" ? "Today’s Revenue" : "Total Revenue"}
-          </h1>
+          <div className="financialBreakdown__titleRow">
+            <h1 className="viewBooking__name">
+              {mode === "today" ? "Today’s Revenue" : "Total Revenue"}
+            </h1>
+            {mode === "today" ? (
+              <AnalyticsInfo description="ค่าห้องที่เริ่มเข้าพักวันนี้ รายการขยายคืนที่เริ่มวันนี้ และบริการเสริมที่ขายวันนี้ หลังหักรายการลดรายได้" />
+            ) : (
+              <AnalyticsInfo
+                guideId="total_revenue"
+                description="วิธีคำนวณ Total Revenue"
+              />
+            )}
+          </div>
           {contextNote && <p>{contextNote}</p>}
-          <p>
-            {mode === "today"
-              ? "ค่าห้องจากการจองเดิมที่เริ่มเข้าพักวันนี้ รายการเพิ่มคืนที่เริ่มวันนี้ และบริการเสริมที่บันทึกวันนี้ หลังหักรายการลดรายได้"
-              : "ค่าห้องเดิมและขยายคืนนับตามวันเริ่มช่วงพัก · บริการ ขายหน้าร้าน ค่าบัตร และปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)"}
-          </p>
         </div>
         {mode === "today" ? (
           <label className="financialBreakdown__datePicker">
@@ -841,9 +847,7 @@ const FinancialBreakdown = ({
               <p>
                 {breakdownMode === "type"
                   ? "สัดส่วนรายได้และรายละเอียดรายการ"
-                  : mode === "today"
-                    ? "สัดส่วนช่องทางชำระของรายได้วันที่เลือก (ค่าห้องนับตามวันเริ่มเข้าพัก/ต่อคืน ไม่รวมเงินมัดจำ)"
-                    : "สัดส่วนช่องทางชำระของรายได้รวมในช่วงที่เลือก (รวมค่าบริการเสริม ค่าธรรมเนียม และปัดเศษ ไม่รวมเงินมัดจำ)"}
+                  : "สัดส่วนช่องทางชำระเงินของรายการในช่วงนี้"}
               </p>
             </div>
             <div

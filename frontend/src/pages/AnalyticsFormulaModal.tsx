@@ -1,5 +1,7 @@
 import Modal from "../components/MotionModal";
 import ModalCloseButton from "../components/ModalCloseButton";
+import "../features/bookings/AddBooking.css";
+import "./AnalyticsFormulaModal.css";
 import type { AnalyticsMetricGuide, FormulaBlock } from "./analyticsMetricGuides";
 
 const FormulaDisplay = ({ formula }: { formula: FormulaBlock }) => {
@@ -24,25 +26,44 @@ const FormulaDisplay = ({ formula }: { formula: FormulaBlock }) => {
     );
   }
 
+  // Multi-term sums (3+ terms) render as a clean LaTeX-style aligned stack; 1–2 terms stay on one centered line
+  if (formula.terms.length >= 3) {
+    return (
+      <div className="analyticsFormula__card">
+        <div className="analyticsFormula__aligned">
+          {formula.terms.map((term, idx) => (
+            <div className="analyticsFormula__alignedRow" key={`${term.label}-${idx}`}>
+              <span className="analyticsFormula__alignedLhs">
+                {idx === 0 ? formula.result : ""}
+              </span>
+              <span className="analyticsFormula__alignedOp" aria-hidden="true">
+                {idx === 0 ? "=" : term.sign ?? "+"}
+              </span>
+              <span className="analyticsFormula__alignedTerm">{term.label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="analyticsFormula__card">
-      <div className="analyticsFormula__equation analyticsFormula__equation--sum">
+      <div className="analyticsFormula__equation">
         <span className="analyticsFormula__lhs">{formula.result}</span>
         <span className="analyticsFormula__op" aria-hidden="true">
           =
         </span>
-        <span className="analyticsFormula__terms">
-          {formula.terms.map((term, idx) => (
-            <span className="analyticsFormula__term" key={`${term.label}-${idx}`}>
-              {term.sign && (
-                <span className="analyticsFormula__op" aria-hidden="true">
-                  {term.sign}
-                </span>
-              )}
-              <span className="analyticsFormula__termLabel">{term.label}</span>
-            </span>
-          ))}
-        </span>
+        {formula.terms.map((term, idx) => (
+          <span className="analyticsFormula__term" key={`${term.label}-${idx}`}>
+            {term.sign && (
+              <span className="analyticsFormula__op" aria-hidden="true">
+                {term.sign}
+              </span>
+            )}
+            <span className="analyticsFormula__termLabel">{term.label}</span>
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -68,17 +89,15 @@ const AnalyticsFormulaModal = ({
       onClick={(e) => e.stopPropagation()}
     >
       <div
-        className="analyticsFormulaModal"
+        className="addBooking__wrapper analyticsFormulaModal"
         onClick={(e) => e.stopPropagation()}
       >
         <ModalCloseButton onClick={onClose} />
 
         <header className="analyticsFormulaModal__header">
-          <span className="analyticsFormulaModal__eyebrow">วิธีคำนวณ</span>
-          <h2 id="analytics-formula-title">{guide.title}</h2>
-          {guide.subtitle && (
-            <p className="analyticsFormulaModal__subtitle">{guide.subtitle}</p>
-          )}
+          <h1 id="analytics-formula-title" className="addBooking__title">
+            {guide.title}
+          </h1>
         </header>
 
         <p className="analyticsFormulaModal__summary">{guide.summary}</p>
@@ -91,47 +110,50 @@ const AnalyticsFormulaModal = ({
           </div>
         )}
 
-        {(guide.included?.length || guide.excluded?.length) && (
-          <div className="analyticsFormulaModal__rulesGrid">
+        {(guide.included?.length || guide.excluded?.length || guide.notes?.length) && (
+          <div className="analyticsFormulaModal__details">
             {guide.included && guide.included.length > 0 && (
-              <section className="analyticsFormulaModal__ruleBox">
-                <h3>
-                  <i className="bx bx-check-circle analyticsFormulaModal__icon--in" aria-hidden="true" />
-                  รวมอยู่ในยอดนี้
-                </h3>
-                <ul>
+              <section className="analyticsFormulaModal__detailBlock">
+                <h3>รวมอยู่ในยอดนี้</h3>
+                <ul className="analyticsFormulaModal__list">
                   {guide.included.map((item) => (
-                    <li key={item}>{item}</li>
+                    <li key={item}>
+                      <i className="bx bx-check analyticsFormulaModal__icon--in" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
                   ))}
                 </ul>
               </section>
             )}
 
             {guide.excluded && guide.excluded.length > 0 && (
-              <section className="analyticsFormulaModal__ruleBox">
-                <h3>
-                  <i className="bx bx-x-circle analyticsFormulaModal__icon--out" aria-hidden="true" />
-                  ไม่รวมในยอดนี้
-                </h3>
-                <ul>
+              <section className="analyticsFormulaModal__detailBlock">
+                <h3>ไม่รวมในยอดนี้</h3>
+                <ul className="analyticsFormulaModal__list">
                   {guide.excluded.map((item) => (
-                    <li key={item}>{item}</li>
+                    <li key={item}>
+                      <i className="bx bx-x analyticsFormulaModal__icon--out" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {guide.notes && guide.notes.length > 0 && (
+              <section className="analyticsFormulaModal__detailBlock">
+                <h3>หมายเหตุ</h3>
+                <ul className="analyticsFormulaModal__list analyticsFormulaModal__list--notes">
+                  {guide.notes.map((note) => (
+                    <li key={note}>
+                      <i className="bx bx-info-circle analyticsFormulaModal__icon--note" aria-hidden="true" />
+                      <span>{note}</span>
+                    </li>
                   ))}
                 </ul>
               </section>
             )}
           </div>
-        )}
-
-        {guide.notes && guide.notes.length > 0 && (
-          <section className="analyticsFormulaModal__notes">
-            <h3>หมายเหตุเพิ่มเติม</h3>
-            <ul>
-              {guide.notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          </section>
         )}
       </div>
     </Modal>

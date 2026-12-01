@@ -43,9 +43,15 @@
 } */
 
 .financialBreakdown__header p {
-  margin-top: 0.55rem;
+  margin-top: 0.45rem;
   color: #666666;
   line-height: 1.5;
+}
+
+.financialBreakdown__titleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .financialBreakdown__header > span,

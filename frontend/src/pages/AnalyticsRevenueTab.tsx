@@ -3,6 +3,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  Rectangle,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -24,16 +25,46 @@ const PAID_METHOD_META: Record<
   AnalyticsPaidMethodItem["method"],
   { label: string; color: string; icon: string }
 > = {
-  OTA: { label: "OTA", color: "var(--payment-method-ota)", icon: "bx-buildings" },
-  Cash: { label: "Cash", color: "var(--payment-method-cash)", icon: "bx-money" },
-  Card: { label: "Card", color: "var(--payment-method-card)", icon: "bx-credit-card" },
-  Transfer: { label: "Transfer", color: "var(--payment-method-transfer)", icon: "bx-transfer" },
+  OTA: { label: "OTA", color: "var(--payment-method-ota)", icon: "bx-bank" },
+  Cash: { label: "Cash", color: "var(--payment-method-cash)", icon: "bx-currency-notes" },
+  Card: { label: "Card", color: "var(--payment-method-card)", icon: "bx-credit-card-alt" },
+  Transfer: { label: "Transfer", color: "var(--payment-method-transfer)", icon: "bx-arrow-right-left" },
 };
 
-const SERVICE_CATEGORY_LABELS: Record<string, string> = {
-  tours: "ทัวร์ / เดินทาง",
-  rentals: "เช่ายานพาหนะ",
-  extras: "บริการเสริม",
+const SERVICE_CATEGORY_META: Record<string, { label: string; color: string }> = {
+  tours: { label: "ทัวร์ / เดินทาง", color: "#2dd4bf" },
+  rentals: { label: "เช่ายานพาหนะ", color: "#fb923c" },
+  extras: { label: "บริการเสริม", color: "#60a5fa" },
+};
+
+type RevenueChartDatum = {
+  xKey: string;
+  revenue: number;
+  collectedRevenue: number;
+  unpaidRevenue: number;
+  previousRevenue: number | null;
+  isPartial: boolean;
+};
+
+const CollectedBarShape = (props: {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  fill?: string;
+  payload?: RevenueChartDatum;
+}) => {
+  const hasUnpaid = (props.payload?.unpaidRevenue ?? 0) > 0;
+  return (
+    <Rectangle
+      x={props.x}
+      y={props.y}
+      width={props.width}
+      height={props.height}
+      fill={props.fill}
+      radius={hasUnpaid ? [0, 0, 0, 0] : [8, 8, 0, 0]}
+    />
+  );
 };
 
 const AnalyticsRevenueTab = ({
@@ -50,11 +81,12 @@ const AnalyticsRevenueTab = ({
   const prev = data.stats.previous;
   const showMonthlyChart = data.monthlyTrend.length > 1;
 
-  const chartData = showMonthlyChart
+  const chartData: RevenueChartDatum[] = showMonthlyChart
     ? data.monthlyTrend.map((m) => ({
         xKey: m.month,
         revenue: m.revenue,
-        collectedRevenue: m.collectedRevenue,
+        collectedRevenue: Math.max(0, m.collectedRevenue),
+        unpaidRevenue: Math.max(0, m.unpaidRevenue),
         previousRevenue: showComparison && comparisonHasData ? m.previousRevenue : null,
         isPartial: m.isPartial,
       }))
@@ -63,20 +95,14 @@ const AnalyticsRevenueTab = ({
         .map((p) => ({
           xKey: p.key,
           revenue: p.revenue,
-          collectedRevenue: p.collectedRevenue,
+          collectedRevenue: Math.max(0, p.collectedRevenue),
+          unpaidRevenue: Math.max(0, p.unpaidRevenue),
           previousRevenue: showComparison && comparisonHasData ? p.previousRevenue : null,
           isPartial: p.isPartial,
         }));
 
   return (
     <>
-      <div className="analytics__basisBanner">
-        <i className="bx bx-info-circle" aria-hidden="true" />
-        <span>
-          <strong>เกณฑ์การรับรู้รายได้ (Canonical Revenue Policy):</strong> ค่าห้องเดิมนับตามวัน Check-In · ขยายคืนนับตามวันเริ่มขยาย · บริการเสริม ขายหน้าร้าน ค่าธรรมเนียมบัตร และปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง · เงินมัดจำไม่นับเป็นรายได้
-        </span>
-      </div>
-
       <section className="analytics__stats" aria-label="สรุปรายได้และการรับชำระ">
         <div className="analytics__statsGrid analytics__statsGrid--four">
           <AnalyticsKpiCard
@@ -84,6 +110,7 @@ const AnalyticsRevenueTab = ({
             value={analyticsWholeMoney(data.stats.roomRevenue)}
             subtext={`ADR ${analyticsWholeMoney(data.stats.adr)}`}
             helper="รายได้ค่าห้องสุทธิ (รวมการต่อคืนและหักส่วนลด/คืนเงินค่าห้อง ไม่รวมค่าธรรมเนียม No-Show/ยกเลิกและค่าบัตร)"
+            guideId="room_revenue"
           />
           <AnalyticsKpiCard
             label="บริการเสริมและทัวร์"
@@ -133,11 +160,11 @@ const AnalyticsRevenueTab = ({
             <div className="analytics__trendLegend">
               <span>
                 <i className="analytics__trendLegendBar" />
-                Total Revenue
+                รับชำระแล้ว
               </span>
               <span>
-                <i className="analytics__trendLegendCollected" />
-                รับชำระแล้ว
+                <i className="analytics__trendLegendUnpaid" />
+                ค้างชำระ (Unpaid)
               </span>
               {showMonthlyChart && showComparison && comparisonHasData && (
                 <span>
@@ -192,33 +219,54 @@ const AnalyticsRevenueTab = ({
                 tickFormatter={(value: number) => analyticsCompactMoney(value)}
               />
               <Tooltip
-                contentStyle={{
-                  border: "none",
-                  borderRadius: "1rem",
-                  boxShadow: "var(--main-shadow)",
-                  fontSize: "0.95rem",
+                content={({ active, payload }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const pt = payload[0].payload as RevenueChartDatum;
+                  const label = showMonthlyChart
+                    ? analyticsShortMonthYear(pt.xKey)
+                    : analyticsDateLabel(pt.xKey);
+                  return (
+                    <div className="analytics__customTooltip">
+                      <p className="analytics__customTooltipDate">{label}</p>
+                      <div className="analytics__customTooltipRow">
+                        <span>Total Revenue</span>
+                        <strong>{analyticsMoney(pt.revenue)}</strong>
+                      </div>
+                      <div className="analytics__customTooltipRow analytics__customTooltipRow--muted">
+                        <span>รับชำระแล้ว</span>
+                        <strong>{analyticsMoney(pt.collectedRevenue)}</strong>
+                      </div>
+                      {pt.unpaidRevenue > 0 && (
+                        <div className="analytics__customTooltipRow analytics__customTooltipRow--unpaid">
+                          <span>ค้างชำระ (Unpaid)</span>
+                          <strong>{analyticsMoney(pt.unpaidRevenue)}</strong>
+                        </div>
+                      )}
+                      {showMonthlyChart && pt.previousRevenue !== null && (
+                        <div className="analytics__customTooltipRow analytics__customTooltipRow--muted">
+                          <span>{data.period.compare === "yoy" ? "ปีก่อน" : "ช่วงก่อนหน้า"}</span>
+                          <strong>{analyticsMoney(pt.previousRevenue)}</strong>
+                        </div>
+                      )}
+                    </div>
+                  );
                 }}
-                labelFormatter={(value) =>
-                  showMonthlyChart
-                    ? analyticsShortMonthYear(String(value))
-                    : analyticsDateLabel(String(value))
-                }
-                formatter={(value, name) => [analyticsMoney(Number(value)), String(name)]}
-              />
-              <Bar
-                dataKey="revenue"
-                name="Total Revenue"
-                fill="var(--analytics-revenue-color)"
-                radius={[8, 8, 0, 0]}
-                maxBarSize={22}
               />
               <Bar
                 dataKey="collectedRevenue"
+                stackId="revenue"
                 name="รับชำระแล้ว"
-                fill="var(--payment-method-cash)"
-                fillOpacity={0.82}
+                fill="var(--primary-color)"
+                shape={CollectedBarShape}
+                maxBarSize={26}
+              />
+              <Bar
+                dataKey="unpaidRevenue"
+                stackId="revenue"
+                name="ค้างชำระ (Unpaid)"
+                fill="var(--red)"
                 radius={[8, 8, 0, 0]}
-                maxBarSize={22}
+                maxBarSize={26}
               />
               {showMonthlyChart && showComparison && comparisonHasData && (
                 <Line
@@ -297,12 +345,12 @@ const AnalyticsRevenueTab = ({
                     color: "var(--payment-method-unpaid)",
                   }}
                 >
-                  <i className="bx bx-time-five" aria-hidden="true" />
+                  <i className="bx bx-alert-triangle" aria-hidden="true" />
                 </span>
                 <span>
                   <strong>ยอดค้างชำระ (Unpaid)</strong>
                   <small>
-                    {data.unpaidSummary.shareOfStayRevenue.toFixed(1)}% ของ Total Revenue · แยกจากช่องทางชำระเงิน
+                    {data.unpaidSummary.shareOfStayRevenue.toFixed(1)}% ของ Total Revenue
                   </small>
                 </span>
               </span>
@@ -343,26 +391,37 @@ const AnalyticsRevenueTab = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.serviceBreakdown.map((service) => (
-                    <tr key={service.type}>
-                      <th scope="row">{service.label}</th>
-                      <td>
-                        <span className="analytics__softBadge">
-                          {SERVICE_CATEGORY_LABELS[service.category] ?? service.category}
-                        </span>
-                      </td>
-                      <td>{service.count}</td>
-                      <td>
-                        <span className="analytics__tableMetric">
-                          {analyticsMoney(service.revenue)}
-                          {showComparison && comparisonHasData && (
-                            <AnalyticsChangeBadge value={service.change} emptyLabel="—" />
-                          )}
-                        </span>
-                      </td>
-                      <td>{service.share.toFixed(1)}%</td>
-                    </tr>
-                  ))}
+                  {data.serviceBreakdown.map((service) => {
+                    const catMeta = SERVICE_CATEGORY_META[service.category] ?? {
+                      label: service.category,
+                      color: "#94a3b8",
+                    };
+                    return (
+                      <tr key={service.type}>
+                        <th scope="row">{service.label}</th>
+                        <td>
+                          <span className="analytics__categoryDotLabel">
+                            <span
+                              className="analytics__colorDot"
+                              style={{ backgroundColor: catMeta.color }}
+                              aria-hidden="true"
+                            />
+                            {catMeta.label}
+                          </span>
+                        </td>
+                        <td>{service.count}</td>
+                        <td>
+                          <span className="analytics__tableMetric">
+                            {analyticsMoney(service.revenue)}
+                            {showComparison && comparisonHasData && (
+                              <AnalyticsChangeBadge value={service.change} emptyLabel="—" />
+                            )}
+                          </span>
+                        </td>
+                        <td>{service.share.toFixed(1)}%</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

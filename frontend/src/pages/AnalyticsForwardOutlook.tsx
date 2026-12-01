@@ -17,7 +17,10 @@ const AnalyticsForwardOutlook = ({
       <div>
         <h2 className="analytics__title" id={headingId}>
           Occupancy ล่วงหน้า — จากการจองที่มีอยู่จริง
-          <AnalyticsInfo description="อัตราเข้าพักล่วงหน้าคำนวณจากการจองที่มีอยู่จริงในระบบ ณ วันนี้ (Asia/Bangkok) โดยแยกอิสระจากตัวกรองช่วงเวลาย้อนหลัง ไม่ใช่การพยากรณ์ (Forecast)" />
+          <AnalyticsInfo
+            guideId="upcoming_occupancy"
+            description="อัตราเข้าพักล่วงหน้าคำนวณจากการจองที่มีอยู่จริงในระบบ ณ วันนี้ (Asia/Bangkok) โดยแยกอิสระจากตัวกรองช่วงเวลาย้อนหลัง ไม่ใช่การพยากรณ์ (Forecast)"
+          />
         </h2>
         <p className="analytics__basisNote">
           อ้างอิง ณ วันที่ {analyticsFullDateLabel(today)} (Asia/Bangkok) · อิสระจากตัวกรองช่วงเวลาย้อนหลัง
@@ -77,11 +80,11 @@ const AnalyticsForwardOutlook = ({
             <dl className="analytics__outlookMeta analytics__outlookMeta--clean">
               <div>
                 <dt>จองแล้ว</dt>
-                <dd>{item.reservedBedNights.toLocaleString("en-US")} เตียง-คืน</dd>
+                <dd>{item.reservedBedNights.toLocaleString("en-US")} bednights</dd>
               </div>
               <div>
                 <dt>ยังว่าง</dt>
-                <dd>{item.remainingAvailableBedNights.toLocaleString("en-US")} เตียง-คืน</dd>
+                <dd>{item.remainingAvailableBedNights.toLocaleString("en-US")} bednights</dd>
               </div>
             </dl>
           </article>

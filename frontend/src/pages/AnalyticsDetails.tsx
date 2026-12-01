@@ -74,7 +74,7 @@ const AnalyticsDetails = ({ data, onOpenRevenueBreakdown }: { data: AnalyticsRes
           <article className="analytics__inventoryCard" key={item.id}>
             <div className="analytics__inventoryIdentity">
               <span className="analytics__channelIcon analytics__channelIcon--direct"><i className={`bx ${(item.id === "private" ? "bx-home" : "bx-bed")}`} aria-hidden="true" /></span>
-              <h3 className="analytics__title">{item.name} <AnalyticsInfo description={item.id === "private" ? "ห้องส่วนตัว" : "ห้องรวม (เตียง)"} /></h3>
+              <h3 className="analytics__title">{item.name} <AnalyticsInfo description={item.id === "private" ? "ห้องส่วนตัว" : "ห้องดอร์ม"} /></h3>
             </div>
             <dl className="analytics__inventoryMetrics">
               {[{ label: "Occupancy", value: `${item.occupancy.toFixed(1)}%` }, { label: "Revenue", value: money(item.revenue) }, { label: item.rateLabel, value: money(item.rate) }].map((metric, index) => (
