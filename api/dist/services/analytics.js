@@ -4,6 +4,7 @@ exports.buildAnalytics = exports.buildRangeAnalytics = exports.percentageChange 
 const roomInventory_1 = require("../config/roomInventory");
 const roomStayHelpers_1 = require("../helpers/roomStayHelpers");
 const expectedStayRevenueHelpers_1 = require("../helpers/expectedStayRevenueHelpers");
+const canonicalRevenue_1 = require("../helpers/canonicalRevenue");
 const occupancyHelpers_1 = require("../helpers/occupancyHelpers");
 const businessDateHelpers_1 = require("../helpers/businessDateHelpers");
 const analyticsPeriod_1 = require("../helpers/analyticsPeriod");
@@ -41,7 +42,6 @@ const SERVICE_META = {
     cooking: { label: "Cooking Class", category: "extras" },
     misc: { label: "Misc", category: "extras" },
 };
-const TOUR_SERVICE_TYPES = new Set(["slowBoat", "joinTour", "trek2D", "onlyWalk"]);
 const ROOM_BLOCK_LABELS = {
     maintenance: "ซ่อมบำรุง",
     house_use: "ใช้ภายใน / เจ้าของเข้าพัก",
@@ -79,17 +79,7 @@ const ROOM_GROUPS = (() => {
         capacity: rooms.reduce((sum, room) => sum + room.capacity, 0),
     }));
 })();
-const emptyEsrSummary = () => ({
-    entries: [],
-    serviceEntries: [],
-    grossStayCharges: 0,
-    grossRoomCharges: 0,
-    grossServiceRevenue: 0,
-    reductions: 0,
-    expectedStayRevenue: 0,
-    collectedRevenue: 0,
-    unpaidRevenue: 0,
-});
+const emptyEsrSummary = () => (0, expectedStayRevenueHelpers_1.summarizeExpectedStayRevenue)([], new Date(0), new Date(0));
 /** Precomputes unique occupied room IDs per Bangkok day across all needed windows in one pass. */
 const buildOccupiedRoomsIndex = (records, windows) => {
     const occupiedByDay = new Map();
@@ -230,31 +220,24 @@ const allocateInventoryRevenue = (entries) => {
         byGroup: new Map(Array.from(byGroup.entries()).map(([k, v]) => [k, money(v)])),
     };
 };
-const summarizePaymentMethods = (summary) => {
-    const totals = {
-        OTA: 0,
-        Cash: 0,
-        Card: 0,
-        Transfer: 0,
-        Unpaid: 0,
-    };
-    for (const entry of [...summary.entries, ...summary.serviceEntries]) {
-        for (const method of ALL_PAYMENT_METHODS) {
-            totals[method] += entry.paymentAmounts[method] ?? 0;
-        }
-    }
-    return totals;
-};
+const summarizePaymentMethods = (summary) => ({
+    ...summary.canonical.paymentAmounts,
+});
 const summarizeServices = (summary) => {
     const map = new Map();
-    for (const entry of summary.serviceEntries) {
-        const type = entry.transaction.type;
-        const item = map.get(type) ?? { count: 0, revenue: 0 };
+    for (const entry of summary.canonical.entries) {
+        if (entry.group !== "services")
+            continue;
+        const type = entry.transactionType;
+        const item = map.get(type) ?? { count: 0, satang: 0 };
         item.count += 1;
-        item.revenue += entry.expectedRevenue;
+        item.satang += entry.amountSatang;
         map.set(type, item);
     }
-    return map;
+    return new Map(Array.from(map.entries()).map(([type, item]) => [
+        type,
+        { count: item.count, revenue: (0, canonicalRevenue_1.fromSatang)(item.satang) },
+    ]));
 };
 const summarizeRoomBlocks = (blocks, start, end) => {
     const byReason = new Map();
@@ -298,24 +281,26 @@ const summarizeRoomBlocks = (blocks, start, end) => {
 };
 const isStandaloneRecord = (record) => Boolean(record.saleId);
 const buildDailyRevenueMaps = (summary) => {
-    const revenue = new Map();
-    const collected = new Map();
-    const unpaid = new Map();
-    const roomRevenue = new Map();
-    for (const entry of summary.entries) {
-        const key = (0, businessDateHelpers_1.businessDateKey)(entry.start);
-        revenue.set(key, (revenue.get(key) ?? 0) + entry.expectedRevenue);
-        collected.set(key, (collected.get(key) ?? 0) + entry.collectedRevenue);
-        unpaid.set(key, (unpaid.get(key) ?? 0) + entry.unpaidRevenue);
-        roomRevenue.set(key, (roomRevenue.get(key) ?? 0) + entry.expectedRevenue);
+    const revenueSatang = new Map();
+    const collectedSatang = new Map();
+    const unpaidSatang = new Map();
+    const roomRevenueSatang = new Map();
+    for (const entry of summary.canonical.entries) {
+        const key = entry.revenueDateKey;
+        revenueSatang.set(key, (revenueSatang.get(key) ?? 0) + entry.amountSatang);
+        collectedSatang.set(key, (collectedSatang.get(key) ?? 0) + entry.collectedSatang);
+        unpaidSatang.set(key, (unpaidSatang.get(key) ?? 0) + entry.unpaidSatang);
+        if (entry.group === "accommodation" || (entry.group === "adjustments" && Boolean(entry.segment))) {
+            roomRevenueSatang.set(key, (roomRevenueSatang.get(key) ?? 0) + entry.amountSatang);
+        }
     }
-    for (const entry of summary.serviceEntries) {
-        const key = (0, businessDateHelpers_1.businessDateKey)(entry.start);
-        revenue.set(key, (revenue.get(key) ?? 0) + entry.expectedRevenue);
-        collected.set(key, (collected.get(key) ?? 0) + entry.collectedRevenue);
-        unpaid.set(key, (unpaid.get(key) ?? 0) + entry.unpaidRevenue);
-    }
-    return { revenue, collected, unpaid, roomRevenue };
+    const toBahtMap = (satangMap) => new Map(Array.from(satangMap.entries()).map(([key, val]) => [key, (0, canonicalRevenue_1.fromSatang)(val)]));
+    return {
+        revenue: toBahtMap(revenueSatang),
+        collected: toBahtMap(collectedSatang),
+        unpaid: toBahtMap(unpaidSatang),
+        roomRevenue: toBahtMap(roomRevenueSatang),
+    };
 };
 const summarizeBookingBehavior = (records, summary, start, end) => {
     const realBookingsInRange = end <= start
@@ -482,9 +467,17 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
             occupancyRate: 0,
             roomOccupancyRate: 0,
         };
-    const roomRevenue = money(summary.entries.reduce((sum, entry) => sum + entry.expectedRevenue, 0));
-    const priorRoomRevenue = money(previous.entries.reduce((sum, entry) => sum + entry.expectedRevenue, 0));
-    const serviceRevenue = money(summary.serviceEntries.reduce((sum, entry) => sum + entry.expectedRevenue, 0));
+    // ADR & RevPAB strictly use net accommodation revenue (original + extensions + room adjustments - room refunds/write-offs).
+    // No-show/cancellation fees, card surcharges, cash rounding, and services are excluded from accommodation KPIs.
+    const roomRevenue = summary.canonical.accommodationRevenue;
+    const priorRoomRevenue = previous.canonical.accommodationRevenue;
+    const serviceRevenue = summary.canonical.byGroup.services;
+    const otherRevenue = summary.canonical.byGroup.other;
+    const adjustmentsRevenue = summary.canonical.byGroup.adjustments;
+    const noShowFeeRevenue = summary.canonical.byCategory.no_show_fee;
+    const cancellationFeeRevenue = summary.canonical.byCategory.cancellation_fee;
+    const cardSurchargeRevenue = summary.canonical.byCategory.card_surcharge;
+    const roundingAdjustmentRevenue = summary.canonical.byCategory.adjustment_rounding;
     const revpab = occupancy.availableBedNights > 0 ? money(roomRevenue / occupancy.availableBedNights) : 0;
     const priorRevpab = priorOccupancy.availableBedNights > 0
         ? money(priorRoomRevenue / priorOccupancy.availableBedNights)
@@ -941,22 +934,53 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
             adr: groupAdr,
         };
     });
-    // Revenue breakdown groups
-    const serviceTours = summary.serviceEntries
-        .filter((entry) => TOUR_SERVICE_TYPES.has(entry.transaction.type))
-        .reduce((sum, entry) => sum + entry.expectedRevenue, 0);
-    const baseCharges = (kind) => money(summary.entries
-        .filter((entry) => entry.segment.kind === kind)
-        .reduce((sum, entry) => sum +
-        entry.grossRevenue -
-        entry.chargeAdjustments.reduce((total, adjustment) => total + adjustment.amount, 0), 0));
-    const chargeAdjustments = summary.entries.reduce((sum, entry) => sum + entry.chargeAdjustments.reduce((total, adjustment) => total + adjustment.amount, 0), 0);
+    // Canonical revenue breakdown groups — exact satang partition matching FinancialBreakdown modal palette
+    const catSatang = summary.canonical.byCategorySatang;
     const revenueGroups = [
-        { label: "Accommodation", amount: baseCharges("original"), color: "#67cbd5", groupKey: "roomCharge-original" },
-        { label: "Extensions (Extra Nights)", amount: baseCharges("extension"), color: "#94d4ef", groupKey: "roomCharge-extension" },
-        { label: "Slow Boat / Tours", amount: money(serviceTours), color: "#f7c782", groupKey: null },
-        { label: "Other Services", amount: money(summary.grossServiceRevenue - serviceTours), color: "#b7a1e8", groupKey: null },
-        { label: "Refunds / Adjustments", amount: money(chargeAdjustments - summary.reductions), color: "#e791b1", groupKey: null },
+        {
+            label: "ค่าห้อง — การจองเดิม",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.accommodation_original),
+            color: "#51d1dc",
+            groupKey: "roomCharge-original",
+        },
+        {
+            label: "ค่าห้อง — Extension",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.accommodation_extension),
+            color: "#8adfe6",
+            groupKey: "roomCharge-extension",
+        },
+        {
+            label: "Slow Boat และทัวร์",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.service_tour),
+            color: "#2dd4bf",
+            groupKey: null,
+        },
+        {
+            label: "บริการเสริมและขายหน้าร้าน",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.service_rental + catSatang.service_other + catSatang.standalone_sale),
+            color: "#60a5fa",
+            groupKey: null,
+        },
+        {
+            label: "ค่าธรรมเนียม No-Show และยกเลิก",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.no_show_fee + catSatang.cancellation_fee),
+            color: "#f59e0b",
+            groupKey: null,
+        },
+        {
+            label: "ค่าธรรมเนียมบัตร 3%",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.card_surcharge),
+            color: "#94a3b8",
+            groupKey: null,
+        },
+        {
+            label: "ปรับยอด / คืนเงิน / ปัดเศษ",
+            amount: (0, canonicalRevenue_1.fromSatang)(catSatang.adjustment_discount_refund +
+                catSatang.adjustment_rounding +
+                catSatang.adjustment_other),
+            color: "#a78bfa",
+            groupKey: null,
+        },
     ];
     // Payment methods (legacy all-5 + clean paid-only vs unpaid status separation)
     const currentPayments = summarizePaymentMethods(summary);
@@ -1136,14 +1160,27 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
         },
         generatedAt: now.toISOString(),
         capacity,
-        revenueBasis: "expected-stay-revenue",
+        revenueBasis: "canonical-revenue",
+        canonicalRevenue: {
+            totalRevenue: summary.canonical.totalRevenue,
+            accommodationRevenue: summary.canonical.accommodationRevenue,
+            byGroup: summary.canonical.byGroup,
+            byCategory: summary.canonical.byCategory,
+        },
         stats: {
             stayRevenue: summary.expectedStayRevenue,
+            totalRevenue: summary.canonical.totalRevenue,
             collectedRevenue,
             collectionRate,
             outstandingBalance: summary.unpaidRevenue,
             roomRevenue,
             serviceRevenue,
+            otherRevenue,
+            adjustmentsRevenue,
+            noShowFeeRevenue,
+            cancellationFeeRevenue,
+            cardSurchargeRevenue,
+            roundingAdjustmentRevenue,
             occupancy: percent(occupancy.occupancyRate),
             revpab,
             adr,

@@ -9,9 +9,9 @@ import {
   isValidBusinessDateKey,
 } from "../helpers/businessDateHelpers";
 import {
-  expectedStayRevenueBookingQuery,
-  EXPECTED_STAY_REVENUE_SERVICE_TYPES,
-} from "../helpers/expectedStayRevenueHelpers";
+  canonicalRevenueBookingQuery,
+  canonicalRevenueStandaloneSaleQuery,
+} from "../helpers/canonicalRevenue";
 import {
   ALLOWED_ANALYTICS_PRESETS,
   MAX_ANALYTICS_RANGE_DAYS,
@@ -138,44 +138,32 @@ export const getAnalytics = async (req: Request, res: Response) => {
   const liveCurrentMonthStart = businessMonthBounds(liveCurrentMonth)!.start;
 
   const bookingOrConditions: Record<string, unknown>[] = [
-    expectedStayRevenueBookingQuery(requestedStart, requestedEnd),
+    canonicalRevenueBookingQuery(requestedStart, requestedEnd),
     { roomStays: { $elemMatch: { from: { $lt: legacyOutlookEnd }, to: { $gt: requestedStart } } } },
     { roomStays: { $elemMatch: { from: { $lt: liveOutlookEnd }, to: { $gt: liveCurrentMonthStart } } } },
     { checkIn: { $gte: requestedStart, $lt: requestedEnd } },
   ];
 
   const saleOrConditions: Record<string, unknown>[] = [
-    {
-      transactions: {
-        $elemMatch: {
-          type: { $in: EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-          createdAt: { $gte: requestedStart, $lt: requestedEnd },
-        },
-      },
-    },
+    canonicalRevenueStandaloneSaleQuery(requestedStart, requestedEnd),
   ];
 
   if (previousStart && previousEnd) {
     bookingOrConditions.push(
-      expectedStayRevenueBookingQuery(previousStart, previousEnd),
+      canonicalRevenueBookingQuery(previousStart, previousEnd),
       { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } },
       { checkIn: { $gte: previousStart, $lt: previousEnd } },
     );
-    saleOrConditions.push({
-      transactions: {
-        $elemMatch: {
-          type: { $in: EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-          createdAt: { $gte: previousStart, $lt: previousEnd },
-        },
-      },
-    });
+    saleOrConditions.push(
+      canonicalRevenueStandaloneSaleQuery(previousStart, previousEnd),
+    );
   }
 
   try {
     const [bookings, sales, blocks] = await Promise.all([
       Booking.find({ $or: bookingOrConditions })
         .select(
-          "bookingId platformId status voided checkIn checkOut createdAt roomStays commercialSegments transactions transactionCorrections checkout passport.nationality",
+          "bookingId platformId status voided checkIn checkOut createdAt roomStays commercialSegments transactions transactionCorrections checkout cancellation resolution passport.nationality",
         )
         .maxTimeMS(15000)
         .lean<booking[]>(),

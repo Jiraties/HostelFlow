@@ -4,17 +4,17 @@ import { exportFilterValues, hasEmptyExportDimension, matchesExportStatus, parse
 import { classifyExportRooms } from "../src/helpers/bookingExportRows";
 
 // All test selections and records are synthetic.
-test("new export defaults select all canonical values except Cancelled, preserving Void and No-Show", () => {
+test("canonical export defaults include all revenue categories and non-voided statuses including Cancelled and No-Show", () => {
   const filters = parseExportFilters({ filterVersion: "2" });
   const allowed = exportFilterValues();
   assert.deepEqual(filters.bookingChannels, allowed.bookingChannels);
   assert.deepEqual(filters.paymentMethods, allowed.paymentMethods);
-  assert.deepEqual(filters.categories, ["private", "dorm", "services"]);
-  assert(!filters.bookingStatuses.includes("cancelled"));
+  assert.deepEqual(filters.categories, ["private", "dorm", "services", "other"]);
+  assert(filters.bookingStatuses.includes("cancelled"));
   assert(filters.bookingStatuses.includes("noShow"));
-  assert(filters.bookingStatuses.includes("voided"));
-  assert(matchesExportStatus({ status: "cancelled", voided: true }, filters));
-  assert(!matchesExportStatus({ status: "cancelled" }, filters));
+  assert(!filters.bookingStatuses.includes("voided"));
+  assert(!matchesExportStatus({ status: "cancelled", voided: true }, filters));
+  assert(matchesExportStatus({ status: "cancelled" }, filters));
 });
 
 test("multi values support comma separated and repeated OR selections", () => {

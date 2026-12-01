@@ -67,6 +67,7 @@ const transactionCorrections_1 = require("../services/transactionCorrections");
 const passportData_1 = require("../services/passportData");
 const resolveRetirement_1 = require("../config/resolveRetirement");
 const expectedStayRevenueHelpers_1 = require("../helpers/expectedStayRevenueHelpers");
+const canonicalRevenue_1 = require("../helpers/canonicalRevenue");
 const refundEntitlement_1 = require("../services/refundEntitlement");
 dotenv_1.default.config();
 const ACTIVE_ROOM_INVENTORY = (0, roomInventory_1.activeRoomInventory)();
@@ -1069,10 +1070,8 @@ const getAdminDashboardStats = async (req, res) => {
             booking_1.default.find({
                 "transactions.createdAt": { $gte: startOfMonth, $lt: startOfNextMonth },
             }).select("transactions transactionCorrections").lean(),
-            standaloneSale_1.default.find({
-                "transactions.createdAt": { $gte: startOfMonth, $lt: startOfNextMonth },
-            }).select("saleId customerName transactions createdBy").lean(),
-            booking_1.default.find((0, expectedStayRevenueHelpers_1.expectedStayRevenueBookingQuery)(startOfMonth, startOfNextMonth)).select("bookingId name platformId staffUsername status voided checkIn checkOut commercialSegments transactions transactionCorrections").lean(),
+            standaloneSale_1.default.find((0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(startOfMonth, startOfNextMonth)).select("saleId customerName transactions transactionCorrections createdBy").lean(),
+            booking_1.default.find((0, canonicalRevenue_1.canonicalRevenueBookingQuery)(startOfMonth, startOfNextMonth)).select("bookingId name platformId staffUsername status voided checkIn checkOut commercialSegments transactions transactionCorrections cancellation resolution").lean(),
             booking_1.default.find({
                 roomStays: {
                     $elemMatch: {
@@ -1131,6 +1130,7 @@ const getAdminDashboardStats = async (req, res) => {
                 checkOut: new Date(0),
                 status: "checkedOut",
                 transactions: sale.transactions || [],
+                transactionCorrections: sale.transactionCorrections || [],
                 staffUsername: sale.createdBy,
                 sourceType: "standaloneSale",
                 saleId: sale.saleId,

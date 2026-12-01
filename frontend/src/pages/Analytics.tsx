@@ -27,26 +27,26 @@ import "./Home.css";
 import "./Analytics.css";
 
 const PRESET_OPTIONS: { id: AnalyticsPreset; label: string }[] = [
-  { id: "this_month", label: "This month" },
-  { id: "last_month", label: "Last month" },
-  { id: "last_3m", label: "Last 3 completed months" },
-  { id: "last_6m", label: "Last 6 completed months" },
-  { id: "last_12m", label: "Last 12 completed months" },
-  { id: "ytd", label: "Year to date" },
-  { id: "custom", label: "Custom date range" },
+  { id: "this_month", label: "เดือนนี้" },
+  { id: "last_month", label: "เดือนที่แล้ว" },
+  { id: "last_3m", label: "3 เดือนล่าสุด (ปิดเดือนแล้ว)" },
+  { id: "last_6m", label: "6 เดือนล่าสุด (ปิดเดือนแล้ว)" },
+  { id: "last_12m", label: "12 เดือนล่าสุด (ปิดเดือนแล้ว)" },
+  { id: "ytd", label: "ตั้งแต่ต้นปี (YTD)" },
+  { id: "custom", label: "กำหนดช่วงวันที่เอง" },
 ];
 
 const COMPARE_OPTIONS: { id: AnalyticsCompareMode; label: string }[] = [
-  { id: "previous", label: "Previous equivalent period" },
-  { id: "yoy", label: "Same period last year" },
-  { id: "none", label: "No comparison" },
+  { id: "previous", label: "เทียบช่วงเวลาก่อนหน้า" },
+  { id: "yoy", label: "เทียบช่วงเดียวกันปีที่แล้ว" },
+  { id: "none", label: "ไม่เปรียบเทียบ" },
 ];
 
 const TAB_OPTIONS: { id: AnalyticsTab; label: string; icon: string }[] = [
-  { id: "overview", label: "Overview", icon: "bx-grid-alt" },
-  { id: "revenue", label: "Revenue & Finance", icon: "bx-wallet" },
-  { id: "occupancy", label: "Occupancy & Inventory", icon: "bx-bed" },
-  { id: "channels", label: "Channels & Guests", icon: "bx-group" },
+  { id: "overview", label: "ภาพรวม", icon: "bx-grid-alt" },
+  { id: "revenue", label: "รายได้และการเงิน", icon: "bx-wallet" },
+  { id: "occupancy", label: "Occupancy และห้องพัก", icon: "bx-bed" },
+  { id: "channels", label: "ช่องทางและแขก", icon: "bx-group" },
 ];
 
 const dateDiffDays = (startDate: string, endDate: string) => {
@@ -156,9 +156,9 @@ const Analytics = () => {
             key={`${drilldownStart}-${drilldownEnd}-${revenueDetail.groupKey || "all"}`}
             mode="monthly"
             startDate={drilldownStart}
-            endDate={drilldownEnd}
+            inclusiveEndDate={drilldownEnd}
             initialGroupKey={revenueDetail.groupKey}
-            contextNote={`ข้อมูลจริง · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)} · Expected Stay Revenue`}
+            contextNote={`ข้อมูลจริง · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)} · Total Revenue`}
             onClose={closeRevenueBreakdown}
           />
         </Modal>
@@ -234,7 +234,7 @@ const Analytics = () => {
               {preset === "custom" && (
                 <div className="analytics__customRange">
                   <label className="analytics__dateField">
-                    <span>From</span>
+                    <span>ตั้งแต่</span>
                     <PreferredDateInput
                       aria-label="วันเริ่มต้น Analytics"
                       value={customStart}
@@ -244,7 +244,7 @@ const Analytics = () => {
                     />
                   </label>
                   <label className="analytics__dateField">
-                    <span>To</span>
+                    <span>ถึง</span>
                     <PreferredDateInput
                       aria-label="วันสิ้นสุด Analytics"
                       value={customEnd}
@@ -258,7 +258,7 @@ const Analytics = () => {
             </div>
 
             <label className="analytics__compareWrap">
-              <span className="analytics__compareLabel">Compare</span>
+              <span className="analytics__compareLabel">เปรียบเทียบ</span>
               <select
                 className="analytics__select"
                 value={compare}
@@ -280,25 +280,25 @@ const Analytics = () => {
               {data?.period.isCappedAtCompletedDay && data.period.hasCompletedDays && (
                 <>
                   {" "}
-                  (historical through{" "}
+                  (ข้อมูลย้อนหลังถึง{" "}
                   <strong>{analyticsFullDateLabel(data.period.endDate)}</strong>)
                 </>
               )}
             </span>
             {data?.comparison.enabled && data.comparison.startDate && data.comparison.endDate && (
               <span className="analytics__captionDivider">
-                · Compared with{" "}
+                · เทียบกับ{" "}
                 <strong>
                   {analyticsUnambiguousRangeLabel(
                     data.comparison.startDate,
                     data.comparison.endDate,
                   )}
                 </strong>
-                {!data.comparison.hasData && " (no historical data recorded)"}
+                {!data.comparison.hasData && " (ไม่มีข้อมูลย้อนหลัง)"}
               </span>
             )}
             {compare === "none" && (
-              <span className="analytics__captionDivider">· Comparison off</span>
+              <span className="analytics__captionDivider">· ปิดการเปรียบเทียบ</span>
             )}
           </div>
 
@@ -353,7 +353,7 @@ const Analytics = () => {
         >
           {!data.period.hasCompletedDays && (
             <div className="analytics__cutoffBanner" role="status">
-              <i className="bx bx-calendar-exclamation" aria-hidden="true" />
+              <i className="bx bx-info-circle" aria-hidden="true" />
               <span>
                 <strong>{selectedLabel}</strong> ยังไม่มีวันที่เสร็จสิ้นแล้ว (วันนี้คือ{" "}
                 {analyticsFullDateLabel(data.period.today)}) ตัวชี้วัดย้อนหลังจึงแสดงเป็น 0 และแยกยอดการจองที่มีอยู่แล้วไว้ในส่วน{" "}
@@ -364,7 +364,7 @@ const Analytics = () => {
 
           {data.period.hasCompletedDays && data.period.isCappedAtCompletedDay && (
             <div className="analytics__cutoffBanner" role="status">
-              <i className="bx bx-time-five" aria-hidden="true" />
+              <i className="bx bx-info-circle" aria-hidden="true" />
               <span>
                 ตัวชี้วัดย้อนหลังนับเฉพาะวันที่เสร็จสิ้นแล้วจนถึง{" "}
                 <strong>{analyticsFullDateLabel(data.period.endDate)}</strong> ({data.period.days}{" "}

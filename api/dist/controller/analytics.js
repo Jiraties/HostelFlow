@@ -9,7 +9,7 @@ const booking_1 = __importDefault(require("../models/booking"));
 const standaloneSale_1 = __importDefault(require("../models/standaloneSale"));
 const roomBlock_1 = __importDefault(require("../models/roomBlock"));
 const businessDateHelpers_1 = require("../helpers/businessDateHelpers");
-const expectedStayRevenueHelpers_1 = require("../helpers/expectedStayRevenueHelpers");
+const canonicalRevenue_1 = require("../helpers/canonicalRevenue");
 const analyticsPeriod_1 = require("../helpers/analyticsPeriod");
 const analytics_1 = require("../services/analytics");
 const getAnalytics = async (req, res) => {
@@ -97,36 +97,22 @@ const getAnalytics = async (req, res) => {
     const { requestedStart, requestedEnd, start, end, previousStart, previousEnd, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
     const liveCurrentMonthStart = (0, businessDateHelpers_1.businessMonthBounds)(liveCurrentMonth).start;
     const bookingOrConditions = [
-        (0, expectedStayRevenueHelpers_1.expectedStayRevenueBookingQuery)(requestedStart, requestedEnd),
+        (0, canonicalRevenue_1.canonicalRevenueBookingQuery)(requestedStart, requestedEnd),
         { roomStays: { $elemMatch: { from: { $lt: legacyOutlookEnd }, to: { $gt: requestedStart } } } },
         { roomStays: { $elemMatch: { from: { $lt: liveOutlookEnd }, to: { $gt: liveCurrentMonthStart } } } },
         { checkIn: { $gte: requestedStart, $lt: requestedEnd } },
     ];
     const saleOrConditions = [
-        {
-            transactions: {
-                $elemMatch: {
-                    type: { $in: expectedStayRevenueHelpers_1.EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-                    createdAt: { $gte: requestedStart, $lt: requestedEnd },
-                },
-            },
-        },
+        (0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(requestedStart, requestedEnd),
     ];
     if (previousStart && previousEnd) {
-        bookingOrConditions.push((0, expectedStayRevenueHelpers_1.expectedStayRevenueBookingQuery)(previousStart, previousEnd), { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } }, { checkIn: { $gte: previousStart, $lt: previousEnd } });
-        saleOrConditions.push({
-            transactions: {
-                $elemMatch: {
-                    type: { $in: expectedStayRevenueHelpers_1.EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-                    createdAt: { $gte: previousStart, $lt: previousEnd },
-                },
-            },
-        });
+        bookingOrConditions.push((0, canonicalRevenue_1.canonicalRevenueBookingQuery)(previousStart, previousEnd), { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } }, { checkIn: { $gte: previousStart, $lt: previousEnd } });
+        saleOrConditions.push((0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(previousStart, previousEnd));
     }
     try {
         const [bookings, sales, blocks] = await Promise.all([
             booking_1.default.find({ $or: bookingOrConditions })
-                .select("bookingId platformId status voided checkIn checkOut createdAt roomStays commercialSegments transactions transactionCorrections checkout passport.nationality")
+                .select("bookingId platformId status voided checkIn checkOut createdAt roomStays commercialSegments transactions transactionCorrections checkout cancellation resolution passport.nationality")
                 .maxTimeMS(15000)
                 .lean(),
             standaloneSale_1.default.find({ $or: saleOrConditions })

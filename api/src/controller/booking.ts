@@ -108,6 +108,10 @@ import {
   expectedStayRevenueBookingQuery,
   summarizeExpectedStayRevenue,
 } from "../helpers/expectedStayRevenueHelpers";
+import {
+  canonicalRevenueBookingQuery,
+  canonicalRevenueStandaloneSaleQuery,
+} from "../helpers/canonicalRevenue";
 import { assessOrdinaryRefundEntitlements } from "../services/refundEntitlement";
 
 dotenv.config();
@@ -1517,12 +1521,12 @@ export const getAdminDashboardStats = async (req: Request, res: Response) => {
         Booking.find({
           "transactions.createdAt": { $gte: startOfMonth, $lt: startOfNextMonth },
         }).select("transactions transactionCorrections").lean<booking[]>(),
-        StandaloneSale.find({
-          "transactions.createdAt": { $gte: startOfMonth, $lt: startOfNextMonth },
-        }).select("saleId customerName transactions createdBy").lean(),
+        StandaloneSale.find(
+          canonicalRevenueStandaloneSaleQuery(startOfMonth, startOfNextMonth),
+        ).select("saleId customerName transactions transactionCorrections createdBy").lean(),
         Booking.find(
-          expectedStayRevenueBookingQuery(startOfMonth, startOfNextMonth),
-        ).select("bookingId name platformId staffUsername status voided checkIn checkOut commercialSegments transactions transactionCorrections").lean<booking[]>(),
+          canonicalRevenueBookingQuery(startOfMonth, startOfNextMonth),
+        ).select("bookingId name platformId staffUsername status voided checkIn checkOut commercialSegments transactions transactionCorrections cancellation resolution").lean<booking[]>(),
         Booking.find({
           roomStays: {
             $elemMatch: {
@@ -1597,6 +1601,7 @@ export const getAdminDashboardStats = async (req: Request, res: Response) => {
               checkOut: new Date(0),
               status: "checkedOut",
               transactions: sale.transactions || [],
+              transactionCorrections: sale.transactionCorrections || [],
               staffUsername: sale.createdBy,
               sourceType: "standaloneSale",
               saleId: sale.saleId,

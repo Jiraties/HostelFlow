@@ -206,14 +206,32 @@ export type AnalyticsResponse = {
   };
   generatedAt: string;
   capacity: number;
-  revenueBasis: "expected-stay-revenue";
+  revenueBasis: "canonical-revenue" | "expected-stay-revenue";
+  canonicalRevenue?: {
+    totalRevenue: number;
+    accommodationRevenue: number;
+    byGroup: {
+      accommodation: number;
+      services: number;
+      other: number;
+      adjustments: number;
+    };
+    byCategory: Record<string, number>;
+  };
   stats: {
     stayRevenue: number;
+    totalRevenue?: number;
     collectedRevenue: number;
     collectionRate: number;
     outstandingBalance: number;
     roomRevenue: number;
     serviceRevenue: number;
+    otherRevenue?: number;
+    adjustmentsRevenue?: number;
+    noShowFeeRevenue?: number;
+    cancellationFeeRevenue?: number;
+    cardSurchargeRevenue?: number;
+    roundingAdjustmentRevenue?: number;
     occupancy: number;
     revpab: number;
     adr: number;

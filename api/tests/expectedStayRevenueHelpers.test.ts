@@ -231,7 +231,7 @@ test("ESR excludes cancelled, no-show, and voided bookings but preserves lifecyc
   assert.equal(summary.expectedStayRevenue, 3000);
 });
 
-test("ESR includes services but excludes deposits, card surcharge, and rounding adjustments", () => {
+test("canonical revenue includes services, card surcharge, and rounding while excluding deposits", () => {
   const checkIn = new Date("2026-07-10T07:00:00.000Z");
   const currentBooking = esrBooking({
     bookingId: "ROOM-ONLY",
@@ -274,16 +274,19 @@ test("ESR includes services but excludes deposits, card surcharge, and rounding 
     augustStart,
   );
 
-  assert.equal(summary.grossStayCharges, 1100);
+  assert.equal(summary.grossStayCharges, 1131);
   assert.equal(summary.grossRoomCharges, 1000);
   assert.equal(summary.grossServiceRevenue, 100);
-  assert.equal(summary.expectedStayRevenue, 1100);
-  assert.equal(summary.collectedRevenue, 1100);
+  assert.equal(summary.expectedStayRevenue, 1131);
+  assert.equal(summary.collectedRevenue, 1131);
+  assert.equal(summary.canonical.byCategory.card_surcharge, 30);
+  assert.equal(summary.canonical.byCategory.adjustment_rounding, 1);
+  assert.equal(summary.canonical.accommodationRevenue, 1000);
   assert.equal(summary.entries[0].paymentAmounts.Card, 1000);
   assert.equal(summary.serviceEntries[0].paymentAmounts.Cash, 100);
 });
 
-test("linked non-rounding room adjustments follow their segment while rounding stays excluded", () => {
+test("linked non-rounding room adjustments follow their segment while rounding is recorded separately", () => {
   const checkIn = new Date("2026-07-10T07:00:00.000Z");
   const currentBooking = esrBooking({
     bookingId: "ROOM-ADJUST",
@@ -329,10 +332,12 @@ test("linked non-rounding room adjustments follow their segment while rounding s
     augustStart,
   );
 
-  assert.equal(summary.grossStayCharges, 600);
+  assert.equal(summary.grossStayCharges, 600.5);
   assert.equal(summary.reductions, 50);
-  assert.equal(summary.expectedStayRevenue, 550);
-  assert.equal(summary.collectedRevenue, 550);
+  assert.equal(summary.expectedStayRevenue, 550.5);
+  assert.equal(summary.collectedRevenue, 550.5);
+  assert.equal(summary.canonical.accommodationRevenue, 550);
+  assert.equal(summary.canonical.byCategory.adjustment_rounding, 0.5);
   assert.deepEqual(summary.entries[0].paymentAmounts, {
     OTA: 0,
     Cash: 450,
@@ -537,6 +542,7 @@ test("ESR includes booking services on their transaction date", () => {
 test("ESR includes standalone services but excludes non-service transactions", () => {
   const standaloneSale = {
     bookingId: "SALE-1",
+    saleId: "SALE-1",
     name: "Walk-in customer",
     platformId: "WALK",
     staffUsername: "tester",
@@ -566,7 +572,7 @@ test("ESR includes standalone services but excludes non-service transactions", (
         createdAt: new Date("2026-07-11T05:00:00.000Z"),
       },
     ],
-  } as booking;
+  } as unknown as booking;
 
   const summary = summarizeExpectedStayRevenue(
     [standaloneSale],
@@ -575,8 +581,10 @@ test("ESR includes standalone services but excludes non-service transactions", (
   );
 
   assert.equal(summary.serviceEntries.length, 1);
-  assert.equal(summary.expectedStayRevenue, 200);
-  assert.equal(summary.collectedRevenue, 200);
+  assert.equal(summary.expectedStayRevenue, 206);
+  assert.equal(summary.collectedRevenue, 206);
+  assert.equal(summary.canonical.byCategory.standalone_sale, 200);
+  assert.equal(summary.canonical.byCategory.card_surcharge, 6);
 });
 
 test("unpaid services and linked settlements reconcile in ESR", () => {

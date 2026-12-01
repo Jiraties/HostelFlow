@@ -12,12 +12,15 @@ export const exportStatusOptions = [
 export const exportCategoryOptions = [
   { value: "private", label: "ห้องพักส่วนตัว" },
   { value: "dorm", label: "ห้องพักรวม" },
-  { value: "services", label: "บริการเสริม" },
+  { value: "services", label: "บริการเสริมและขายหน้าร้าน" },
+  { value: "other", label: "ค่าธรรมเนียม / ค่าบัตร / ปรับยอด" },
 ];
 
 export const defaultBookingExportFilters = () => ({
   bookingChannels: platformOptions.map((option) => option.value),
-  bookingStatuses: exportStatusOptions.filter((option) => option.value !== "cancelled").map((option) => option.value),
+  bookingStatuses: exportStatusOptions
+    .filter((option) => option.value !== "voided")
+    .map((option) => option.value),
   paymentMethods: paymentMethodOptions.map((option) => option.value),
   categories: exportCategoryOptions.map((option) => option.value),
 });

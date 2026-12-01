@@ -1,19 +1,46 @@
-import type { booking, commercialSegment, transcation } from "../models/booking";
+import type { booking, commercialSegment, PaymentMethod, transcation } from "../models/booking";
 import { ROOM_INVENTORY } from "../config/roomInventory";
-import { commercialRoomSlices, effectiveCommercialSegments, transactionPlatformId } from "./commercialSegmentHelpers";
+import { businessDateKey } from "./businessDateHelpers";
+import {
+  commercialRoomSlices,
+  effectiveCommercialSegments,
+  transactionPlatformId,
+} from "./commercialSegmentHelpers";
 import { effectiveBookingTransactions } from "../services/transactionCorrections";
-import { bookingsReportDepositCollectedTotal, bookingsReportTransactionAmount, bookingsReportUnpaidCancellationAdjustments, isBookingsReportCollectedDeposit } from "./bookingsReportHelpers";
+import {
+  bookingsReportDepositCollectedTotal,
+  bookingsReportTransactionAmount,
+  bookingsReportUnpaidCancellationAdjustments,
+  isBookingsReportCollectedDeposit,
+} from "./bookingsReportHelpers";
 import { EXPECTED_STAY_REVENUE_SERVICE_TYPES } from "./expectedStayRevenueHelpers";
-import { exportFilterValues, hasEmptyExportDimension, matchesExportStatus, type ExportFilters } from "./exportFilters";
+import {
+  fromSatang,
+  summarizeCanonicalRevenue,
+  type CanonicalRevenueCategory,
+  type CanonicalRevenueEntry,
+  type CanonicalRevenueGroup,
+} from "./canonicalRevenue";
+import {
+  exportFilterValues,
+  hasEmptyExportDimension,
+  matchesExportStatus,
+  type ExportFilters,
+} from "./exportFilters";
 
 export type RoomExportCategory = "private" | "dorm" | "mixed" | "unclassified";
 export type BookingExportRow = {
   booking: booking;
-  category: RoomExportCategory | "services";
-  kind: "accommodation" | "service" | "adjustment";
+  sourceType: "booking" | "standaloneSale";
+  category: RoomExportCategory | "services" | "other";
+  canonicalGroup?: CanonicalRevenueGroup;
+  canonicalCategory?: CanonicalRevenueCategory;
+  kind: "accommodation" | "service" | "other" | "adjustment";
   sourceId: string;
   transactionIds: string[];
   channelBookingId: string;
+  revenueDate: Date;
+  revenueDateKey: string;
   from: Date;
   to: Date;
   rooms: string[];
@@ -41,16 +68,37 @@ const matchesRoomCategory = (category: RoomExportCategory, filters: ExportFilter
     ? filters.categories.includes("private") || filters.categories.includes("dorm")
     : filters.categories.includes(category);
 
-const roomsForSegment = (booking: booking, segment?: commercialSegment) =>
-  [...new Set(commercialRoomSlices(booking)
-    .filter((slice) => !segment || (new Date(slice.from) < new Date(segment.to) && new Date(slice.to) > new Date(segment.from)))
-    .flatMap((slice) => slice.roomIds))];
+const roomsForSegment = (booking: booking, segment?: commercialSegment) => [
+  ...new Set(
+    commercialRoomSlices(booking)
+      .filter(
+        (slice) =>
+          !segment ||
+          (new Date(slice.from) < new Date(segment.to) &&
+            new Date(slice.to) > new Date(segment.from)),
+      )
+      .flatMap((slice) => slice.roomIds),
+  ),
+];
 
-const serviceRelated = (transaction: transcation, transactions: transcation[], visited = new Set<string>()): boolean => {
-  if (serviceTypes.has(transaction.type) || (transaction.relatedTransactionType && serviceTypes.has(transaction.relatedTransactionType))) return true;
-  if (!transaction.relatedTransactionId || visited.has(transaction.relatedTransactionId)) return false;
+const serviceRelated = (
+  transaction: transcation,
+  transactions: transcation[],
+  visited = new Set<string>(),
+): boolean => {
+  if (
+    serviceTypes.has(transaction.type) ||
+    (transaction.relatedTransactionType && serviceTypes.has(transaction.relatedTransactionType))
+  ) {
+    return true;
+  }
+  if (!transaction.relatedTransactionId || visited.has(transaction.relatedTransactionId)) {
+    return false;
+  }
   visited.add(transaction.relatedTransactionId);
-  const parent = transactions.find((candidate) => String(candidate._id) === transaction.relatedTransactionId);
+  const parent = transactions.find(
+    (candidate) => String(candidate._id) === transaction.relatedTransactionId,
+  );
   return parent ? serviceRelated(parent, transactions, visited) : false;
 };
 
@@ -65,10 +113,12 @@ const segmentForTransaction = (
   while (!visited.has(current)) {
     visited.add(current);
     const { _id, commercialSegmentId, relatedTransactionId } = current;
-    const segment = segments.find((candidate) =>
-      (commercialSegmentId && String(candidate._id) === commercialSegmentId) ||
-      candidate.transactionId === String(_id) ||
-      candidate.transactionId === relatedTransactionId);
+    const segment = segments.find(
+      (candidate) =>
+        (commercialSegmentId && String(candidate._id) === commercialSegmentId) ||
+        candidate.transactionId === String(_id) ||
+        candidate.transactionId === relatedTransactionId,
+    );
     if (segment) return segment;
     if (!relatedTransactionId) return undefined;
     const parent = transactions.find((candidate) => String(candidate._id) === relatedTransactionId);
@@ -78,21 +128,279 @@ const segmentForTransaction = (
   return undefined;
 };
 
+const rowCategoryForEntry = (
+  entry: CanonicalRevenueEntry,
+): BookingExportRow["category"] => {
+  if (entry.group === "accommodation" || (entry.group === "adjustments" && entry.segment)) {
+    return entry.roomCategory || "unclassified";
+  }
+  if (entry.group === "services") return "services";
+  return "other";
+};
+
+const rowKindForEntry = (entry: CanonicalRevenueEntry): BookingExportRow["kind"] => {
+  if (entry.group === "accommodation") return "accommodation";
+  if (entry.group === "services") return "service";
+  if (entry.group === "other") return "other";
+  return "adjustment";
+};
+
+const matchesCategoryFilter = (
+  category: BookingExportRow["category"],
+  filters: ExportFilters,
+) => {
+  if (category === "services") return filters.categories.includes("services");
+  if (category === "other") return filters.categories.includes("other");
+  return matchesRoomCategory(category, filters);
+};
+
+const resolvePaymentForEntry = (
+  entry: CanonicalRevenueEntry,
+  filters: ExportFilters,
+  allPaymentMethodsSelected: boolean,
+): { matched: boolean; amount: number; paymentMethod: string } => {
+  const activeMethodEntries = (
+    Object.entries(entry.paymentAmountsSatang) as Array<[PaymentMethod, number]>
+  ).filter(([, satang]) => satang !== 0);
+
+  if (allPaymentMethodsSelected) {
+    return {
+      matched: true,
+      amount: entry.amount,
+      paymentMethod:
+        activeMethodEntries.length > 0
+          ? activeMethodEntries.map(([method]) => method).join(" + ")
+          : entry.paymentMethod,
+    };
+  }
+
+  // Segment-linked adjustments/reductions carry zero in paymentAmountsSatang (their effect is
+  // already reflected in the parent segment's normalized paymentAmounts), so match on their own method.
+  if (entry.group === "adjustments" && entry.segment) {
+    return filters.paymentMethods.includes(entry.paymentMethod)
+      ? { matched: true, amount: entry.amount, paymentMethod: entry.paymentMethod }
+      : { matched: false, amount: 0, paymentMethod: "" };
+  }
+
+  if (activeMethodEntries.length === 0) {
+    return filters.paymentMethods.includes(entry.paymentMethod)
+      ? { matched: true, amount: entry.amount, paymentMethod: entry.paymentMethod }
+      : { matched: false, amount: 0, paymentMethod: "" };
+  }
+
+  const matchedEntries = activeMethodEntries.filter(([method]) =>
+    filters.paymentMethods.includes(method),
+  );
+  if (matchedEntries.length === 0) {
+    return { matched: false, amount: 0, paymentMethod: "" };
+  }
+
+  // If all active methods for this entry matched, emit the entry's full signed amount so
+  // room + roomRefund pairs preserve exact component rows.
+  if (matchedEntries.length === activeMethodEntries.length) {
+    return {
+      matched: true,
+      amount: entry.amount,
+      paymentMethod: matchedEntries.map(([method]) => method).join(" + "),
+    };
+  }
+
+  // Split payment filtered to a subset of its methods: emit only the matched methods' satang.
+  const matchedSatang = matchedEntries.reduce((sum, [, satang]) => sum + satang, 0);
+  return {
+    matched: true,
+    amount: fromSatang(matchedSatang),
+    paymentMethod: matchedEntries.map(([method]) => method).join(" + "),
+  };
+};
+
+/**
+ * Canonical Revenue Export row builder.
+ * Uses the single canonical integer-satang revenue engine so unfiltered exports reconcile to the
+ * exact satang (0.00 THB variance) with Analytics, Financial Breakdown, and Home.
+ */
 export const buildBookingExportRows = (
+  records: booking[],
+  bounds: { start: Date; end: Date },
+  filters: ExportFilters,
+): BookingExportRow[] => {
+  if (hasEmptyExportDimension(filters)) return [];
+
+  const allowedMethods = exportFilterValues().paymentMethods;
+  const allPaymentMethodsSelected = filters.paymentMethods.length === allowedMethods.length;
+  const summary = summarizeCanonicalRevenue(records, bounds.start, bounds.end);
+  const rows: BookingExportRow[] = [];
+
+  for (const entry of summary.entries) {
+    if (entry.sourceType === "booking") {
+      if (!matchesExportStatus(entry.booking, filters)) continue;
+    } else {
+      // Standalone sales are completed walk-in sales; include whenever any active/checkedOut status is selected.
+      const includesActiveSaleStatus =
+        filters.bookingStatuses.includes("checkedOut") ||
+        filters.bookingStatuses.some(
+          (status) => status !== "voided" && status !== "cancelled" && status !== "noShow",
+        );
+      if (!includesActiveSaleStatus) continue;
+    }
+
+    if (!filters.bookingChannels.includes(entry.platformId)) continue;
+
+    const category = rowCategoryForEntry(entry);
+    if (!matchesCategoryFilter(category, filters)) continue;
+
+    const payment = resolvePaymentForEntry(entry, filters, allPaymentMethodsSelected);
+    if (!payment.matched) continue;
+
+    const deposits =
+      entry.sourceType === "booking" && entry.category === "accommodation_original"
+        ? (entry.booking.transactions || []).filter(
+            (tx) =>
+              isBookingsReportCollectedDeposit(tx) &&
+              filters.paymentMethods.includes(tx.paymentMethod) &&
+              filters.bookingChannels.includes(transactionPlatformId(entry.booking, tx)),
+          )
+        : [];
+
+    const txIds: string[] = [];
+    if (entry.transactionId) txIds.push(entry.transactionId);
+    for (const dep of deposits) {
+      if (dep._id) txIds.push(String(dep._id));
+    }
+
+    const from =
+      entry.stayFrom ??
+      (entry.sourceType === "standaloneSale"
+        ? entry.revenueDate
+        : entry.booking.checkIn
+          ? new Date(entry.booking.checkIn)
+          : entry.revenueDate);
+    const to =
+      entry.stayTo ??
+      (entry.sourceType === "standaloneSale"
+        ? entry.revenueDate
+        : entry.booking.checkOut
+          ? new Date(entry.booking.checkOut)
+          : entry.revenueDate);
+
+    rows.push({
+      booking: entry.booking,
+      sourceType: entry.sourceType,
+      category,
+      canonicalGroup: entry.group,
+      canonicalCategory: entry.category,
+      kind: rowKindForEntry(entry),
+      sourceId: entry.transactionId || entry.segmentId || entry.id,
+      transactionIds: txIds,
+      channelBookingId: entry.channelBookingId || entry.bookingId || entry.saleId || "",
+      revenueDate: entry.revenueDate,
+      revenueDateKey: entry.revenueDateKey,
+      from,
+      to,
+      rooms: entry.rooms,
+      platformId: entry.platformId,
+      paymentMethod: payment.paymentMethod,
+      amount: payment.amount,
+      depositCollected:
+        entry.sourceType === "booking" && entry.category === "accommodation_original"
+          ? bookingsReportDepositCollectedTotal(deposits)
+          : "",
+      createdBy: entry.createdBy || entry.booking.staffUsername,
+      note: entry.note || "",
+      transactionType:
+        entry.group === "accommodation" ? undefined : entry.transactionType,
+    });
+  }
+
+  // If voided records were explicitly requested (audit inspection only), append them with 0 revenue impact note
+  if (filters.bookingStatuses.includes("voided")) {
+    for (const record of records) {
+      if (!record.voided) continue;
+      const checkIn = record.checkIn ? new Date(record.checkIn) : null;
+      if (!checkIn || checkIn < bounds.start || checkIn >= bounds.end) continue;
+      const transactions = effectiveBookingTransactions(record);
+      const source = typeof record.toObject === "function" ? record.toObject() : record;
+      const financialBooking = {
+        ...source,
+        transactions,
+        roomStays: (source.roomStays || []).map((stay: booking["roomStays"][number]) => ({
+          ...stay,
+          roomIds: stay.roomIds?.length ? stay.roomIds : stay.roomId ? [stay.roomId] : [],
+        })),
+      } as booking;
+      const segments = effectiveCommercialSegments(financialBooking);
+      for (const segment of segments) {
+        const tx = transactions.find((c) => String(c._id) === segment.transactionId);
+        const rooms = roomsForSegment(financialBooking, segment);
+        const category = classifyExportRooms(rooms);
+        if (
+          !matchesRoomCategory(category, filters) ||
+          !filters.bookingChannels.includes(segment.platformId) ||
+          !(tx?.paymentMethod
+            ? filters.paymentMethods.includes(tx.paymentMethod)
+            : allPaymentMethodsSelected)
+        ) {
+          continue;
+        }
+        const segStart = new Date(segment.from);
+        rows.push({
+          booking: record,
+          sourceType: "booking",
+          category,
+          kind: "accommodation",
+          sourceId: String(segment._id || segment.transactionId),
+          transactionIds: tx?._id ? [String(tx._id)] : [],
+          channelBookingId: segment.channelBookingId || record.bookingId,
+          revenueDate: segStart,
+          revenueDateKey: businessDateKey(segStart),
+          from: segStart,
+          to: new Date(segment.to),
+          rooms,
+          platformId: segment.platformId,
+          paymentMethod: tx?.paymentMethod || "",
+          amount: tx?.amount ?? segment.amount,
+          depositCollected: "",
+          createdBy: segment.createdBy || record.staffUsername,
+          note: [segment.note || record.note || "", "Void (ข้อมูลตรวจสอบ ไม่นับเป็นรายได้)"]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      }
+    }
+  }
+
+  rows.sort((a, b) => {
+    if (a.revenueDateKey !== b.revenueDateKey) {
+      return a.revenueDateKey.localeCompare(b.revenueDateKey);
+    }
+    return (a.booking.name || "").localeCompare(b.booking.name || "");
+  });
+
+  return rows;
+};
+
+/**
+ * Optional operational check-in roster row builder (explicitly requested via reportMode=checkIn).
+ */
+export const buildOperationalCheckInExportRows = (
   bookings: booking[],
   bounds: { start: Date; end: Date },
   filters: ExportFilters,
 ): BookingExportRow[] => {
   if (hasEmptyExportDimension(filters)) return [];
-  const matchesPayment = (method?: string) => method
-    ? filters.paymentMethods.includes(method)
-    : filters.paymentMethods.length === exportFilterValues().paymentMethods.length;
+  const matchesPayment = (method?: string) =>
+    method
+      ? filters.paymentMethods.includes(method)
+      : filters.paymentMethods.length === exportFilterValues().paymentMethods.length;
   const rows: BookingExportRow[] = [];
 
   bookings.forEach((booking) => {
     if (!matchesExportStatus(booking, filters)) return;
     const transactions = effectiveBookingTransactions(booking);
-    const { adjustments: cancellationAdjustments, needsReview: cancellationNeedsReview } = bookingsReportUnpaidCancellationAdjustments(booking, transactions);
+    const {
+      adjustments: cancellationAdjustments,
+      needsReview: cancellationNeedsReview,
+    } = bookingsReportUnpaidCancellationAdjustments(booking, transactions);
     const source = typeof booking.toObject === "function" ? booking.toObject() : booking;
     const financialBooking = {
       ...source,
@@ -104,21 +412,36 @@ export const buildBookingExportRows = (
     } as booking;
     const segments = effectiveCommercialSegments(financialBooking);
 
-    segments.filter((segment) => new Date(segment.from) < bounds.end && new Date(segment.to) > bounds.start)
+    segments
+      .filter((segment) => new Date(segment.from) < bounds.end && new Date(segment.to) > bounds.start)
       .forEach((segment) => {
-        const transaction = transactions.find((candidate) => String(candidate._id) === segment.transactionId);
+        const transaction = transactions.find(
+          (candidate) => String(candidate._id) === segment.transactionId,
+        );
         const rooms = roomsForSegment(financialBooking, segment);
         const category = classifyExportRooms(rooms);
-        if (!matchesRoomCategory(category, filters) || !filters.bookingChannels.includes(segment.platformId) || !matchesPayment(transaction?.paymentMethod)) return;
-        const deposits = segment.kind === "original"
-          ? transactions.filter((entry) =>
-              isBookingsReportCollectedDeposit(entry) &&
-              filters.paymentMethods.includes(entry.paymentMethod) &&
-              filters.bookingChannels.includes(transactionPlatformId(financialBooking, entry)),
-            )
-          : [];
+        if (
+          !matchesRoomCategory(category, filters) ||
+          !filters.bookingChannels.includes(segment.platformId) ||
+          !matchesPayment(transaction?.paymentMethod)
+        ) {
+          return;
+        }
+        const deposits =
+          segment.kind === "original"
+            ? transactions.filter(
+                (entry) =>
+                  isBookingsReportCollectedDeposit(entry) &&
+                  filters.paymentMethods.includes(entry.paymentMethod) &&
+                  filters.bookingChannels.includes(
+                    transactionPlatformId(financialBooking, entry),
+                  ),
+              )
+            : [];
+        const segFrom = new Date(segment.from);
         rows.push({
           booking,
+          sourceType: "booking",
           category,
           kind: "accommodation",
           sourceId: String(segment._id || segment.transactionId),
@@ -126,30 +449,50 @@ export const buildBookingExportRows = (
             entry?._id ? [String(entry._id)] : [],
           ),
           channelBookingId: segment.channelBookingId || booking.bookingId,
-          from: new Date(segment.from),
+          revenueDate: segFrom,
+          revenueDateKey: businessDateKey(segFrom),
+          from: segFrom,
           to: new Date(segment.to),
           rooms,
           platformId: segment.platformId,
           paymentMethod: transaction?.paymentMethod || "",
           amount: transaction?.amount ?? segment.amount,
-          depositCollected: segment.kind === "original"
-            ? bookingsReportDepositCollectedTotal(deposits)
-            : "",
+          depositCollected:
+            segment.kind === "original" ? bookingsReportDepositCollectedTotal(deposits) : "",
           createdBy: segment.createdBy || booking.staffUsername,
-          note: [segment.note || booking.note || "", cancellationNeedsReview ? "ตรวจสอบยอดยกเลิก: รายการชำระหรือปิดยอดไม่ระบุค่าห้องที่เกี่ยวข้อง" : ""].filter(Boolean).join(" · "),
+          note: [
+            segment.note || booking.note || "",
+            cancellationNeedsReview
+              ? "ตรวจสอบยอดยกเลิก: รายการชำระหรือปิดยอดไม่ระบุค่าห้องที่เกี่ยวข้อง"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
         });
         const adjustment = cancellationAdjustments.get(segment.transactionId);
-        if (adjustment !== undefined) rows.push({
-          booking, category, kind: "adjustment",
-          sourceId: `cancel-unpaid:${segment.transactionId}`,
-          transactionIds: [],
-          channelBookingId: segment.channelBookingId || booking.bookingId,
-          from: new Date(segment.from), to: new Date(segment.to), rooms,
-          platformId: segment.platformId, paymentMethod: "Unpaid", amount: adjustment,
-          depositCollected: "", createdBy: booking.cancellation?.cancelledByStaffUsername || booking.staffUsername,
-          note: "ยอดค้างรับที่ยกเลิก (คำนวณสำหรับรายงาน ไม่ใช่การคืนเงินจริง)",
-          transactionType: "cancelledUnpaidBalance",
-        });
+        if (adjustment !== undefined) {
+          rows.push({
+            booking,
+            sourceType: "booking",
+            category,
+            kind: "adjustment",
+            sourceId: `cancel-unpaid:${segment.transactionId}`,
+            transactionIds: [],
+            channelBookingId: segment.channelBookingId || booking.bookingId,
+            revenueDate: segFrom,
+            revenueDateKey: businessDateKey(segFrom),
+            from: segFrom,
+            to: new Date(segment.to),
+            rooms,
+            platformId: segment.platformId,
+            paymentMethod: "Unpaid",
+            amount: adjustment,
+            depositCollected: "",
+            createdBy: booking.cancellation?.cancelledByStaffUsername || booking.staffUsername,
+            note: "ยอดค้างรับที่ยกเลิก (คำนวณสำหรับรายงาน ไม่ใช่การคืนเงินจริง)",
+            transactionType: "cancelledUnpaidBalance",
+          });
+        }
       });
 
     transactions.forEach((transaction) => {
@@ -159,17 +502,34 @@ export const buildBookingExportRows = (
       const segment = segmentForTransaction(transaction, transactions, segments);
       const rooms = isService ? [] : roomsForSegment(financialBooking, segment);
       const category = isService ? "services" : classifyExportRooms(rooms);
-      const platformId = segment && !transaction.platformId
-        ? segment.platformId : transactionPlatformId(financialBooking, transaction);
-      if (!filters.bookingChannels.includes(platformId) || !matchesPayment(transaction.paymentMethod)) return;
-      if (category === "services" ? !filters.categories.includes("services") : !matchesRoomCategory(category, filters)) return;
+      const platformId =
+        segment && !transaction.platformId
+          ? segment.platformId
+          : transactionPlatformId(financialBooking, transaction);
+      if (
+        !filters.bookingChannels.includes(platformId) ||
+        !matchesPayment(transaction.paymentMethod)
+      ) {
+        return;
+      }
+      if (
+        category === "services"
+          ? !filters.categories.includes("services")
+          : !matchesRoomCategory(category, filters)
+      ) {
+        return;
+      }
+      const revDate = transaction.createdAt ? new Date(transaction.createdAt) : new Date(booking.checkIn);
       rows.push({
         booking,
+        sourceType: "booking",
         category,
         kind: serviceTypes.has(transaction.type) ? "service" : "adjustment",
         sourceId: String(transaction._id || ""),
         transactionIds: transaction._id ? [String(transaction._id)] : [],
         channelBookingId: booking.bookingId,
+        revenueDate: revDate,
+        revenueDateKey: businessDateKey(revDate),
         from: new Date(booking.checkIn),
         to: new Date(booking.checkOut),
         rooms,

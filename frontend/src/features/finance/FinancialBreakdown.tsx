@@ -11,6 +11,7 @@ import ModalCloseButton from "../../components/ModalCloseButton";
 import Tooltip from "../../components/Tooltip";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useAuth } from "../../context/AuthContext";
+import { useDocumentExport } from "../documents/useDocumentExport";
 import {
   formatDisplayDate,
   formatDisplayDateTime,
@@ -216,14 +217,28 @@ const formatDateTime = (
 const formatDate = (date: string, dateFormat: DateFormatPreference) =>
   formatDisplayDate(`${date}T00:00:00`, dateFormat);
 
+const addOneCalendarDay = (dateKey: string) => {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(
+    2,
+    "0",
+  )}-${String(next.getUTCDate()).padStart(2, "0")}`;
+};
+
+const subtractOneCalendarDay = (dateKey: string) => {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const prev = new Date(Date.UTC(year, month - 1, day - 1));
+  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(
+    2,
+    "0",
+  )}-${String(prev.getUTCDate()).padStart(2, "0")}`;
+};
+
 const formatExclusiveEndDate = (
   date: string,
   dateFormat: DateFormatPreference,
-) => {
-  const exclusiveEnd = new Date(`${date}T00:00:00`);
-  exclusiveEnd.setDate(exclusiveEnd.getDate() - 1);
-  return formatDisplayDate(exclusiveEnd, dateFormat);
-};
+) => formatDate(subtractOneCalendarDay(date), dateFormat);
 
 const localDateKey = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -497,8 +512,8 @@ const BreakdownSection = ({
                         </div>
                         <div className="financialBreakdown__transactionSide">
                           <strong className="financialBreakdown__transactionAmount">
-                            {negative ? "-" : ""}
-                            {formatMoney(transaction.amount)} ฿
+                            {negative || transaction.direction === "out" ? "-" : ""}
+                            {formatMoney(Math.abs(transaction.amount))} ฿
                           </strong>
                           <span className="financialBreakdown__paymentMethod">
                             {transaction.paymentMethodLabel ||
@@ -532,6 +547,7 @@ const FinancialBreakdown = ({
   month,
   startDate,
   endDate,
+  inclusiveEndDate,
   initialType = null,
   initialGroupKey = null,
   contextNote,
@@ -540,14 +556,21 @@ const FinancialBreakdown = ({
   mode?: "monthly" | "today";
   month?: string;
   startDate?: string;
+  /** Exclusive YYYY-MM-DD end date (matches /finance/expected-stay-revenue-breakdown). */
   endDate?: string;
+  /** Inclusive YYYY-MM-DD end date; automatically converted to exclusive endDate (+1 day). */
+  inclusiveEndDate?: string;
   initialType?: TransactionType | null;
   initialGroupKey?: string | null;
   contextNote?: string;
   onClose: () => void;
 }) => {
   const { user } = useAuth();
+  const { busy: exportBusy, download: downloadExport } = useDocumentExport();
   const dateFormat = user?.settings.dateFormat || "dd/MM/yyyy";
+  const resolvedExclusiveEndDate = inclusiveEndDate
+    ? addOneCalendarDay(inclusiveEndDate)
+    : endDate;
   const [breakdown, setBreakdown] =
     useState<ExpectedStayRevenueBreakdownResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -638,8 +661,8 @@ const FinancialBreakdown = ({
             params:
               mode === "today"
                 ? { businessDate: selectedBusinessDate }
-                : startDate && endDate
-                  ? { startDate, endDate }
+                : startDate && resolvedExclusiveEndDate
+                  ? { startDate, endDate: resolvedExclusiveEndDate }
                   : month
                     ? monthDateRange(month)
                     : undefined,
@@ -663,7 +686,32 @@ const FinancialBreakdown = ({
     return () => {
       ignore = true;
     };
-  }, [mode, month, startDate, endDate, selectedBusinessDate]);
+  }, [mode, month, startDate, resolvedExclusiveEndDate, selectedBusinessDate]);
+
+  const handleExportExcel = () => {
+    if (!breakdown || mode !== "monthly") return;
+    const inclusiveEnd = subtractOneCalendarDay(breakdown.period.endDate);
+    const isSingleMonth =
+      breakdown.period.startDate.endsWith("-01") &&
+      breakdown.period.endDate.endsWith("-01") &&
+      breakdown.period.startDate.slice(0, 7) === inclusiveEnd.slice(0, 7);
+    const filename = isSingleMonth
+      ? `bookings-${breakdown.period.startDate.slice(0, 7)}.xlsx`
+      : `bookings-${breakdown.period.startDate}_to_${inclusiveEnd}.xlsx`;
+
+    void downloadExport({
+      key: "breakdown-excel",
+      endpoint: "getBookingsReport",
+      params: {
+        startDate: breakdown.period.startDate,
+        endDate: breakdown.period.endDate,
+        filterVersion: "2",
+      },
+      filename,
+      successMessage: "เริ่มดาวน์โหลดรายงานรายได้แล้ว",
+      failureMessage: "ไม่สามารถส่งออกรายงานรายได้ได้ กรุณาลองใหม่",
+    });
+  };
 
   return (
     <div className="viewBooking__wrapper">
@@ -671,13 +719,13 @@ const FinancialBreakdown = ({
       <div className="financialBreakdown__header">
         <div>
           <h1 className="viewBooking__name">
-            {mode === "today" ? "Today’s Revenue" : "Expected Stay Revenue"}
+            {mode === "today" ? "Today’s Revenue" : "Total Revenue"}
           </h1>
           {contextNote && <p>{contextNote}</p>}
           <p>
             {mode === "today"
               ? "ค่าห้องจากการจองเดิมที่เริ่มเข้าพักวันนี้ รายการเพิ่มคืนที่เริ่มวันนี้ และบริการเสริมที่บันทึกวันนี้ หลังหักรายการลดรายได้"
-              : "ค่าห้องจากการจองเดิมและรายการเพิ่มคืน นับตามวันที่แต่ละช่วงเริ่มต้น ส่วนบริการเสริมนับตามวันที่บันทึกรายการ"}
+              : "ค่าห้องเดิมและขยายคืนนับตามวันเริ่มช่วงพัก · บริการ ขายหน้าร้าน ค่าบัตร และปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)"}
           </p>
         </div>
         {mode === "today" ? (
@@ -694,10 +742,30 @@ const FinancialBreakdown = ({
             />
           </label>
         ) : breakdown ? (
-          <span>
-            {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
-            {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
-          </span>
+          <div className="financialBreakdown__headerActions">
+            <span className="financialBreakdown__periodPill">
+              {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
+              {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
+            </span>
+            <button
+              type="button"
+              className="financialBreakdown__exportBtn"
+              disabled={Boolean(exportBusy["breakdown-excel"])}
+              onClick={handleExportExcel}
+            >
+              <i
+                className={`bx ${
+                  exportBusy["breakdown-excel"]
+                    ? "bx-loader-alt bx-spin"
+                    : "bx-arrow-to-bottom"
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {exportBusy["breakdown-excel"] ? "กำลังส่งออก…" : "Export Excel"}
+              </span>
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -720,7 +788,7 @@ const FinancialBreakdown = ({
           <section className="financialBreakdown__summary">
             <div className="financialBreakdown__summaryPrimary">
               <p>
-                {mode === "today" ? "Today’s Revenue" : "Expected Stay Revenue"}
+                {mode === "today" ? "Today’s Revenue" : "Total Revenue (รายได้รวม)"}
               </p>
               <strong>
                 {formatMoney(breakdown.totals.expectedStayRevenue)} ฿
@@ -775,7 +843,7 @@ const FinancialBreakdown = ({
                   ? "สัดส่วนรายได้และรายละเอียดรายการ"
                   : mode === "today"
                     ? "สัดส่วนช่องทางชำระของรายได้วันที่เลือก (ค่าห้องนับตามวันเริ่มเข้าพัก/ต่อคืน ไม่รวมเงินมัดจำ)"
-                    : "สัดส่วนช่องทางชำระของรายได้เดือนที่เลือก (ค่าห้องนับตามวันเริ่มเข้าพัก/ต่อคืน ไม่รวมเงินมัดจำและค่าธรรมเนียมบัตร)"}
+                    : "สัดส่วนช่องทางชำระของรายได้รวมในช่วงที่เลือก (รวมค่าบริการเสริม ค่าธรรมเนียม และปัดเศษ ไม่รวมเงินมัดจำ)"}
               </p>
             </div>
             <div
@@ -828,7 +896,7 @@ const FinancialBreakdown = ({
                 ? "financialBreakdown__distributionBar"
                 : "financialBreakdown__distributionBar financialBreakdown__distributionBar--empty"
             }
-            aria-label={`${mode === "today" ? "Today’s Revenue" : "Expected Stay Revenue"} distribution across ${activeGroups.length} ${breakdownMode} categories`}
+            aria-label={`${mode === "today" ? "Today’s Revenue" : "Total Revenue"} distribution across ${activeGroups.length} ${breakdownMode} categories`}
           >
             {activeGroups.map((group) => (
               <Tooltip

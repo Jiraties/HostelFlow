@@ -53,7 +53,6 @@
 
 .analytics__change--neutral {
   color: var(--analytics-muted);
-  background: var(--analytics-inset-background);
 }
 
 .analytics__pageMeta {
@@ -160,7 +159,11 @@
 
 .analytics__statCard--interactive {
   position: relative;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--primary-color) 8%, #ffffff), var(--background) 72%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary-color) 8%, #ffffff),
+    var(--background) 72%
+  );
   transition: transform 0.2s ease;
 }
 
@@ -297,11 +300,17 @@
 .analytics__change {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999rem;
+  gap: 0.15rem;
+  padding: 0;
+  background: transparent;
+  font-size: 0.85rem;
   font-weight: 500;
   line-height: 1.35;
+}
+
+.analytics__change i {
+  font-size: 1rem;
+  line-height: 1;
 }
 
 .analytics__change--versus {
@@ -309,13 +318,29 @@
 }
 
 .analytics__change--up {
-  background: color-mix(in srgb, var(--green) 13%, var(--background));
   color: color-mix(in srgb, var(--green) 72%, var(--text));
 }
 
 .analytics__change--down {
-  background: color-mix(in srgb, var(--red) 12%, var(--background));
   color: color-mix(in srgb, var(--red) 78%, var(--text));
+}
+
+.analytics__statCard .analytics__change {
+  padding: 0.2rem 0.55rem;
+  border-radius: 999rem;
+  font-size: 0.9rem;
+}
+
+.analytics__statCard .analytics__change--up {
+  background: color-mix(in srgb, var(--green) 13%, var(--background));
+}
+
+.analytics__statCard .analytics__change--down {
+  background: color-mix(in srgb, var(--red) 12%, var(--background));
+}
+
+.analytics__statCard .analytics__change--neutral {
+  background: var(--analytics-inset-background);
 }
 
 .analytics__detailPanel {
@@ -703,7 +728,6 @@
   }
 }
 
-
 /* ---- Analytics Hub Toolbar, Tabs & Extended Modules ---- */
 .analytics__toolbar {
   display: flex;
@@ -751,7 +775,10 @@
   font-size: 0.9rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .analytics__segmentBtn:hover {
@@ -824,7 +851,9 @@
   font-size: 0.95rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 0.18s ease, color 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .analytics__tabBtn i {
@@ -910,7 +939,10 @@
   font: inherit;
   font-size: 0.85rem;
   font-weight: 500;
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .analytics__overlayToggle--active {
@@ -1185,7 +1217,6 @@
   }
 }
 
-
 /* ---- UX & Temporal Refactor Additions ---- */
 .analytics__srOnly {
   position: absolute;
@@ -1217,12 +1248,18 @@
   color: var(--text);
   cursor: pointer;
   font-size: 1.25rem;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .analytics__navArrow:hover:not(:disabled) {
   background-color: var(--light-background);
-  border-color: color-mix(in srgb, var(--primary-color) 45%, var(--analytics-divider));
+  border-color: color-mix(
+    in srgb,
+    var(--primary-color) 45%,
+    var(--analytics-divider)
+  );
 }
 
 .analytics__navArrow:disabled {
@@ -1284,38 +1321,43 @@
 .analytics__cutoffBanner,
 .analytics__basisBanner {
   display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  padding: 0.85rem 1.15rem;
-  border-radius: 1rem;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.25rem;
+  border-radius: 1.5rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+  color: var(--analytics-muted);
   font-size: 0.9rem;
   line-height: 1.5;
 }
 
-.analytics__cutoffBanner {
-  background-color: color-mix(in srgb, var(--payment-method-transfer) 12%, #ffffff);
-  color: #6b4e16;
+.analytics__cutoffBanner i,
+.analytics__basisBanner i {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 0.75rem;
+  font-size: 1.15rem;
 }
 
 .analytics__cutoffBanner i {
-  font-size: 1.2rem;
-  margin-top: 0.1rem;
-  flex: 0 0 auto;
-}
-
-.analytics__basisBanner {
-  background-color: var(--background);
-  box-shadow: var(--light-shadow);
-  color: var(--analytics-muted);
+  background-color: color-mix(
+    in srgb,
+    var(--payment-method-transfer) 15%,
+    #ffffff
+  );
+  color: var(--payment-method-transfer);
 }
 
 .analytics__basisBanner i {
-  font-size: 1.15rem;
+  background-color: color-mix(in srgb, var(--primary-color) 14%, #ffffff);
   color: var(--primary-color);
-  margin-top: 0.1rem;
-  flex: 0 0 auto;
 }
 
+.analytics__cutoffBanner strong,
 .analytics__basisBanner strong {
   color: var(--text);
   font-weight: 500;
@@ -1327,10 +1369,10 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem 1.5rem;
-  padding: 1.1rem 1.35rem;
-  border-radius: 1.25rem;
-  border: 1px dashed color-mix(in srgb, var(--primary-color) 55%, transparent);
-  background-color: color-mix(in srgb, var(--primary-color) 7%, #ffffff);
+  padding: 1.25rem 1.5rem;
+  border-radius: 1.5rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
 }
 
 .analytics__onTheBooksLead {
@@ -1525,8 +1567,13 @@
   margin-top: 1.25rem;
   padding: 0.9rem 1rem;
   border-radius: 1rem;
-  background-color: color-mix(in srgb, var(--payment-method-unpaid) 7%, #ffffff);
-  border: 1px solid color-mix(in srgb, var(--payment-method-unpaid) 22%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--payment-method-unpaid) 7%,
+    #ffffff
+  );
+  border: 1px solid
+    color-mix(in srgb, var(--payment-method-unpaid) 22%, transparent);
 }
 
 .analytics__unpaidStatusHeader {
@@ -1564,7 +1611,11 @@
 }
 
 .analytics__completenessBadge--low {
-  background-color: color-mix(in srgb, var(--payment-method-transfer) 16%, #ffffff);
+  background-color: color-mix(
+    in srgb,
+    var(--payment-method-transfer) 16%,
+    #ffffff
+  );
   color: #7c5612;
 }
 
@@ -1600,6 +1651,78 @@
 }
 
 @media (max-width: 680px) {
+  .analytics__outlookGrid--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Clean Upcoming Occupancy Cards ---- */
+.analytics__outlookCard--clean {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem;
+}
+
+.analytics__outlookHeading {
+  min-width: 0;
+}
+
+.analytics__outlookHeading h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.analytics__outlookHero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.analytics__outlookPercent {
+  display: block;
+  font-size: 2.15rem;
+  font-weight: 400;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics__miniBars--inline {
+  position: static;
+  flex: 0 0 auto;
+  width: 3.4rem;
+  height: 2.6rem;
+  gap: 3px;
+}
+
+.analytics__outlookMeta--clean {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  padding-right: 0;
+  border-top: 1px solid var(--analytics-divider);
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+
+.analytics__outlookMeta--clean > div {
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.analytics__outlookMeta--clean dt {
+  white-space: nowrap;
+}
+
+.analytics__outlookMeta--clean dd {
+  font-weight: 500;
+  white-space: nowrap;
+  text-align: right;
+}
+
+@media (max-width: 960px) {
   .analytics__outlookGrid--three {
     grid-template-columns: minmax(0, 1fr);
   }

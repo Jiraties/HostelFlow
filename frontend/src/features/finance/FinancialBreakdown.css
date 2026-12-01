@@ -48,7 +48,8 @@
   line-height: 1.5;
 }
 
-.financialBreakdown__header > span {
+.financialBreakdown__header > span,
+.financialBreakdown__periodPill {
   flex: 0 0 auto;
   padding: 0.35rem 0.65rem;
   border-radius: 999rem;
@@ -56,6 +57,41 @@
   color: #555555;
   font-size: 0.82rem;
   font-weight: 500;
+}
+
+.financialBreakdown__headerActions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.financialBreakdown__exportBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 999rem;
+  background-color: var(--background);
+  color: #1e293b;
+  font-family: "IBM Plex Sans Thai", sans-serif;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.financialBreakdown__exportBtn:hover:not(:disabled) {
+  background-color: #f0fdff;
+  border-color: var(--primary-color);
+  color: #0e7490;
+}
+
+.financialBreakdown__exportBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .financialBreakdown__datePicker {

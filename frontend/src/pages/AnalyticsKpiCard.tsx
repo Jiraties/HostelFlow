@@ -74,14 +74,14 @@ const AnalyticsKpiCard = ({
               value={change}
               unit={unit}
               lowerIsBetter={lowerIsBetter}
-              emptyLabel="No prior baseline"
+              emptyLabel="ไม่มีฐานเทียบ"
             />
             {previousValue !== null && (
-              <span className="analytics__change--versus">Previously {previousValue}</span>
+              <span className="analytics__change--versus">ก่อนหน้า {previousValue}</span>
             )}
           </>
         ) : (
-          <span className="analytics__change--versus">No prior data</span>
+          <span className="analytics__change--versus">ไม่มีข้อมูลช่วงก่อนหน้า</span>
         )}
       </div>
     )}

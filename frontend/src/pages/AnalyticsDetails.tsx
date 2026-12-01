@@ -66,7 +66,7 @@ const AnalyticsDetails = ({ data, onOpenRevenueBreakdown }: { data: AnalyticsRes
 
     <section className="analytics__detailPanel" aria-labelledby="analytics-inventory-title">
       <div className="analytics__detailHeader">
-        <h2 className="analytics__title" id="analytics-inventory-title">Inventory Performance <AnalyticsInfo description="Occupancy คิดตามความจุที่จองไว้ต่อคืน · รายได้ค่าห้องสุทธิใช้ฐานเดียวกับ Stay Revenue · การจองที่มีหลายประเภทห้องแบ่งรายได้ตามความจุ × จำนวนคืน เนื่องจากไม่มีราคาต่อห้อง · RevPAB / RevPAR ใช้รายได้ค่าห้องสุทธิ ÷ เตียง / ห้องพร้อมขาย ÷ จำนวนวัน" /></h2>
+        <h2 className="analytics__title" id="analytics-inventory-title">Inventory Performance <AnalyticsInfo description="Occupancy คิดตามความจุที่จองไว้ต่อคืน · รายได้ค่าห้องสุทธิใช้ฐานค่าที่พักของ Total Revenue (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) · การจองที่มีหลายประเภทห้องแบ่งรายได้ตามความจุ × จำนวนคืน เนื่องจากไม่มีราคาต่อห้อง · RevPAB / RevPAR ใช้รายได้ค่าห้องสุทธิ ÷ เตียง / ห้องพร้อมขาย ÷ จำนวนวัน" /></h2>
         <span className="analytics__periodLabel">vs {analyticsMonthLabel(data.previousMonth)}</span>
       </div>
       <div className="analytics__inventoryGrid">

@@ -16,11 +16,11 @@ const AnalyticsForwardOutlook = ({
     <div className="analytics__detailHeader">
       <div>
         <h2 className="analytics__title" id={headingId}>
-          Upcoming Occupancy — Based on Existing Reservations
+          Occupancy ล่วงหน้า — จากการจองที่มีอยู่จริง
           <AnalyticsInfo description="อัตราเข้าพักล่วงหน้าคำนวณจากการจองที่มีอยู่จริงในระบบ ณ วันนี้ (Asia/Bangkok) โดยแยกอิสระจากตัวกรองช่วงเวลาย้อนหลัง ไม่ใช่การพยากรณ์ (Forecast)" />
         </h2>
         <p className="analytics__basisNote">
-          Anchored to {analyticsFullDateLabel(today)} (Asia/Bangkok) · อิสระจากตัวกรองช่วงเวลาย้อนหลัง
+          อ้างอิง ณ วันที่ {analyticsFullDateLabel(today)} (Asia/Bangkok) · อิสระจากตัวกรองช่วงเวลาย้อนหลัง
         </p>
       </div>
     </div>
@@ -29,13 +29,17 @@ const AnalyticsForwardOutlook = ({
       {upcomingMonths.map((item) => {
         const showRemainingSplit =
           item.isCurrentMonth && item.remainingStartDate > item.startDate;
+        const primaryValue = showRemainingSplit
+          ? item.remainingOccupancy
+          : item.bookedOccupancy;
+
         return (
-          <article className="analytics__outlookCard" key={item.month}>
+          <article className="analytics__outlookCard analytics__outlookCard--clean" key={item.month}>
             <div className="analytics__outlookTop">
-              <div>
+              <div className="analytics__outlookHeading">
                 <h3>{analyticsMonthLabel(item.month)}</h3>
                 <p className="analytics__outlookSub">
-                  {item.isCurrentMonth ? "Current month (On-the-books)" : "Upcoming month"}
+                  {item.isCurrentMonth ? "เดือนปัจจุบัน" : "เดือนถัดไป"}
                 </p>
               </div>
               <Link
@@ -47,41 +51,39 @@ const AnalyticsForwardOutlook = ({
               </Link>
             </div>
 
-            <div className="analytics__outlookValue">
-              <strong>
-                {(showRemainingSplit ? item.remainingOccupancy : item.bookedOccupancy).toFixed(1)}%
-              </strong>
-              <span className="analytics__outlookPrimaryLabel">
-                {showRemainingSplit ? "Remaining month" : "Booked occupancy"}
-              </span>
+            <div className="analytics__outlookHero">
+              <div>
+                <strong className="analytics__outlookPercent">{primaryValue.toFixed(1)}%</strong>
+                <span className="analytics__outlookPrimaryLabel">
+                  {showRemainingSplit ? "ช่วงที่เหลือของเดือน" : "Occupancy ตามการจอง"}
+                </span>
+                {showRemainingSplit && (
+                  <p className="analytics__outlookSplitNote">
+                    ทั้งเดือน: <strong>{item.bookedOccupancy.toFixed(1)}%</strong>
+                  </p>
+                )}
+              </div>
+              <div className="analytics__miniBars analytics__miniBars--inline" aria-hidden="true">
+                {item.bars.map((height, index) => (
+                  <span
+                    key={index}
+                    style={{ height: `${Math.max(8, height)}%` }}
+                    title={`${height.toFixed(1)}%`}
+                  />
+                ))}
+              </div>
             </div>
 
-            {showRemainingSplit && (
-              <p className="analytics__outlookSplitNote">
-                Full-month booked: <strong>{item.bookedOccupancy.toFixed(1)}%</strong>
-              </p>
-            )}
-
-            <dl className="analytics__outlookMeta">
+            <dl className="analytics__outlookMeta analytics__outlookMeta--clean">
               <div>
-                <dt>Reserved</dt>
-                <dd>{item.reservedBedNights.toLocaleString("en-US")} bed-nights</dd>
+                <dt>จองแล้ว</dt>
+                <dd>{item.reservedBedNights.toLocaleString("en-US")} เตียง-คืน</dd>
               </div>
               <div>
-                <dt>Remaining avail.</dt>
-                <dd>{item.remainingAvailableBedNights.toLocaleString("en-US")} bed-nights</dd>
+                <dt>ยังว่าง</dt>
+                <dd>{item.remainingAvailableBedNights.toLocaleString("en-US")} เตียง-คืน</dd>
               </div>
             </dl>
-
-            <div className="analytics__miniBars" aria-hidden="true">
-              {item.bars.map((height, index) => (
-                <span
-                  key={index}
-                  style={{ height: `${Math.max(4, height)}%` }}
-                  title={`${height.toFixed(1)}%`}
-                />
-              ))}
-            </div>
           </article>
         );
       })}

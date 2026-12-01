@@ -37,7 +37,10 @@ test("frontend defaults and canonical options match the backend query contract",
   for (const key of ["bookingChannels", "paymentMethods", "categories"] as const) {
     assert.deepEqual([...parsed[key]].sort(), [...allowed[key]].sort());
   }
-  assert.deepEqual([...parsed.bookingStatuses].sort(), allowed.bookingStatuses.filter((value) => value !== "cancelled").sort());
+  assert.deepEqual(
+    [...parsed.bookingStatuses].sort(),
+    allowed.bookingStatuses.filter((value) => value !== "voided").sort(),
+  );
 });
 
 test("frontend empty arrays survive query serialization and are never converted to all-selected", () => {

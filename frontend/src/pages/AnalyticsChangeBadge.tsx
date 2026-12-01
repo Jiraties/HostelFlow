@@ -2,7 +2,7 @@ const AnalyticsChangeBadge = ({
   value,
   unit = "%",
   lowerIsBetter = false,
-  emptyLabel = "No prior data",
+  emptyLabel = "ไม่มีข้อมูลก่อนหน้า",
 }: {
   value: number | null;
   unit?: "%" | "pts";
@@ -24,7 +24,10 @@ const AnalyticsChangeBadge = ({
   const formatted = `${Math.abs(value).toFixed(1)}${unit === "pts" ? " pts" : "%"}`;
   return (
     <span className={`analytics__change analytics__change--${favorable ? "up" : "down"}`}>
-      <span aria-hidden="true">{positive ? "↑" : "↓"}</span>
+      <i
+        className={`bx ${positive ? "bx-arrow-up" : "bx-arrow-down"}`}
+        aria-hidden="true"
+      />
       <span>{formatted}</span>
     </span>
   );

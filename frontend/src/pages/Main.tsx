@@ -188,9 +188,9 @@ const chartMetricOptions: Array<{ value: ChartMetric; label: string }> = [
 
 const dashboardHelpText = {
   bookedRevenue:
-    "รายได้ค่าที่พักของการจองที่เริ่มเข้าพักในเดือนที่เลือก และรายการต่อคืนที่เริ่มในเดือนนั้น หลังหักรายการลด โดยนับเต็มยอดในเดือนที่เริ่มและไม่แบ่งข้ามเดือน",
+    "รายได้รวม (Total Revenue): ค่าห้องเดิมนับตามวันเข้าพัก · ขยายคืนนับตามวันเริ่มขยาย · บริการเสริม ขายหน้าร้าน ค่าบัตร และปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)",
   collectedRevenue:
-    "ส่วนของ ESR เดือนที่เลือกที่รับเงินแล้วจริง ไม่รวมยอดค้างชำระและค่าธรรมเนียมบัตร",
+    "ส่วนของรายได้รวมเดือนที่เลือกที่รับชำระเงินแล้วจริง ไม่รวมยอดค้างชำระและเงินมัดจำ",
   todayCollectedRevenue:
     "เงินที่รับแล้วสำหรับการจองที่เช็คอินวันนี้เท่านั้น ไม่ว่าจะรับชำระวันไหน",
   todayRevenue:
@@ -1279,7 +1279,7 @@ const Main = () => {
                 <div className="main__adminPanelHeader">
                   <div>
                     <div className="main__metricTitle">
-                      <h3>Expected Stay Revenue</h3>
+                      <h3>Total Revenue</h3>
                       <ExpectedStayRevenueInfo />
                     </div>
                   </div>

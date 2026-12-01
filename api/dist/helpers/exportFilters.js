@@ -44,7 +44,7 @@ exports.exportPlatformMap = {
     TRAV: { label: "Traveloka", color: "00ADEF" },
     WALK: { label: "Walk-In", color: "F12424" },
 };
-exports.EXPORT_CATEGORIES = ["private", "dorm", "services"];
+exports.EXPORT_CATEGORIES = ["private", "dorm", "services", "other"];
 const enumValues = (path) => [...(path.options.enum || [])];
 const exportFilterValues = () => ({
     bookingChannels: Object.keys(exports.exportPlatformMap),
@@ -80,7 +80,10 @@ const parseExportFilters = (query) => {
     const allowed = (0, exports.exportFilterValues)();
     const defaults = {
         ...allowed,
-        bookingStatuses: allowed.bookingStatuses.filter((status) => status !== "cancelled"),
+        // Under the canonical revenue policy, non-refundable cancellations with retained fees
+        // are legitimate business revenue (while penalty-free cancellations contribute 0 THB).
+        // Voided records are excluded from default financial exports.
+        bookingStatuses: allowed.bookingStatuses.filter((status) => status !== "voided"),
     };
     const legacyKeys = {
         bookingChannels: "bookingChannel",

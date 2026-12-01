@@ -125,7 +125,7 @@ const ManagementExportPanel = () => {
           </header>
           <div className="documentExport__body" aria-busy={exporting}>
             <div className="documentExport__period">
-              <label htmlFor="export-month">เดือน Check-In</label>
+              <label htmlFor="export-month">เดือนรับรู้รายได้ (Reporting Month)</label>
               <MonthInput
                 id="export-month"
                 value={month}
@@ -202,18 +202,18 @@ const ManagementExportPanel = () => {
               )}
             </div>
             <p className="documentExport__scope" aria-live="polite">
-              {filters.bookingStatuses.includes("cancelled")
-                ? "รวม Booking ที่ยกเลิก"
-                : "ไม่รวม Booking ที่ยกเลิก (ค่าเริ่มต้น)"}
+              {filters.bookingStatuses.includes("voided")
+                ? "รวมรายการ Void (สำหรับตรวจสอบ ไม่นับเป็นรายได้)"
+                : "ยอดรวมตรงกับ Analytics และ Financial Breakdown (ไม่รวม Void)"}
             </p>
             <Tooltip
               className="documentExport__info"
               ariaLabel="เกี่ยวกับข้อมูลในรายงาน"
               content={
                 <>
-                  <span>ตัวกรองทุกช่องทำงานร่วมกัน และต้องเลือกอย่างน้อย 1 รายการต่อช่อง</span>
-                  <span>ช่องทางและการชำระเงินกรองตามแต่ละแถว ส่วนบริการเสริมเฉพาะที่ผูกกับ Booking</span>
-                  <span>ยอดที่พักหลายประเภทแสดงเป็น Mixed โดยนับยอดเต็มเพียงครั้งเดียว ไม่แบ่งยอดตามประเภท</span>
+                  <span>ใช้เกณฑ์รายได้มาตรฐานเดียวกับ Analytics และ Financial Breakdown (ตรงกันถึงหลักสตางค์)</span>
+                  <span>ค่าห้องเดิมนับตามวัน Check-In · ขยายคืนนับตามวันเริ่มขยาย · บริการ ขายหน้าร้าน ค่าบัตร และปัดเศษนับตามวันที่ทำรายการ</span>
+                  <span>ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่โฮสเทลมีสิทธิ์เก็บจริง · เงินมัดจำที่คืนได้ไม่นับเป็นรายได้</span>
                 </>
               }
             >

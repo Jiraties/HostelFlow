@@ -21,6 +21,13 @@ import {
 import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
 import AnalyticsKpiCard, { AnalyticsInfo } from "./AnalyticsKpiCard";
 
+const LOS_BUCKET_LABELS: Record<string, string> = {
+  "1 night": "1 คืน",
+  "2–3 nights": "2–3 คืน",
+  "4–6 nights": "4–6 คืน",
+  "7+ nights": "7+ คืน",
+};
+
 const channelLogos: Record<string, string> = {
   BOOK: bookingLogo,
   HOST: hostelworldLogo,
@@ -116,15 +123,15 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
       <div className="analytics__basisBanner">
         <i className="bx bx-info-circle" aria-hidden="true" />
         <span>
-          <strong>ขอบเขตประชากรข้อมูล (Population Basis):</strong> ตัวชี้วัดพฤติกรรมการจอง อัตราการยกเลิก และสัญชาติแขกคำนวณจากการจองที่ไม่ถูกยกเลิกระบบ (non-voided) ที่มีวันเช็คอินในช่วง{" "}
-          <strong>{effectiveRangeLabel}</strong> ({bookingBehavior.totalAttempts.toLocaleString("en-US")} total bookings; {bookingBehavior.checkInBookings.toLocaleString("en-US")} active stays)
+          <strong>ขอบเขตข้อมูล:</strong> ตัวชี้วัดพฤติกรรมการจอง อัตราการยกเลิก และสัญชาติแขกคำนวณจากการจองที่ไม่ได้ Void ที่มีวันเช็คอินในช่วง{" "}
+          <strong>{effectiveRangeLabel}</strong> ({bookingBehavior.totalAttempts.toLocaleString("en-US")} การจองทั้งหมด · {bookingBehavior.checkInBookings.toLocaleString("en-US")} การเข้าพักจริง)
         </span>
       </div>
 
       <section className="analytics__stats" aria-label="พฤติกรรมการจอง">
         <div className="analytics__statsGrid">
           <AnalyticsKpiCard
-            label="Active Bookings"
+            label="การจองที่มีรายได้"
             value={bookingBehavior.totalBookings.toLocaleString("en-US")}
             helper="จำนวนการจองที่มีรายได้ค่าห้องในช่วงเวลาที่เลือก"
             change={data.stats.changes.bookingsCount}
@@ -134,21 +141,21 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
             compactValue
           />
           <AnalyticsKpiCard
-            label="Avg. Length of Stay"
-            value={`${bookingBehavior.avgLengthOfStay.toFixed(1)} nights`}
+            label="ระยะเวลาพักเฉลี่ย"
+            value={`${bookingBehavior.avgLengthOfStay.toFixed(1)} คืน`}
             helper="จำนวนคืนเข้าพักเฉลี่ยต่อการจองที่เช็คอินในช่วงที่เลือก"
             compactValue
           />
           <AnalyticsKpiCard
-            label="Avg. Lead Time"
-            value={`${bookingBehavior.avgLeadTimeDays.toFixed(1)} days`}
+            label="จองล่วงหน้าเฉลี่ย"
+            value={`${bookingBehavior.avgLeadTimeDays.toFixed(1)} วัน`}
             helper="ระยะเวลาจองล่วงหน้าเฉลี่ย (วันสร้างการจองถึงวันเช็คอิน)"
             compactValue
           />
           <AnalyticsKpiCard
-            label="Cancel & No-Show"
+            label="ยกเลิกและ No-Show"
             value={`${combinedCancelRate.toFixed(1)}%`}
-            subtext={`Cancel ${bookingBehavior.cancelledCount} · No-show ${bookingBehavior.noShowCount}`}
+            subtext={`ยกเลิก ${bookingBehavior.cancelledCount} · No-Show ${bookingBehavior.noShowCount}`}
             helper="สัดส่วนการจองที่ถูกยกเลิกหรือไม่มาเข้าพักจากการจองทั้งหมดที่มีวันเช็คอินในช่วงที่เลือก"
             change={cancelRateDelta}
             unit="pts"
@@ -159,9 +166,9 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
             compactValue
           />
           <AnalyticsKpiCard
-            label="Extension Rate"
+            label="อัตราการต่อคืน"
             value={`${bookingBehavior.extensionRate.toFixed(1)}%`}
-            subtext={`Extended ${bookingBehavior.extensionCount} · Early out ${bookingBehavior.earlyCheckoutCount}`}
+            subtext={`ต่อคืน ${bookingBehavior.extensionCount} · ออกก่อนกำหนด ${bookingBehavior.earlyCheckoutCount}`}
             helper="สัดส่วนการจองที่มีการต่อคืนเพิ่มเติม"
             change={extensionRateDelta}
             unit="pts"
@@ -176,22 +183,22 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
       <section className="analytics__detailPanel" aria-labelledby="analytics-channel-title">
         <div className="analytics__detailHeader">
           <h2 className="analytics__title" id="analytics-channel-title">
-            Channel Performance
+            ผลประกอบการตามช่องทาง
             <AnalyticsInfo description="คลิกหัวคอลัมน์เพื่อเรียงลำดับ · รายได้ค่าห้องสุทธิตามช่องทางของช่วงเข้าพักที่เริ่มในช่วงที่เลือก ไม่รวมบริการ · ADR คำนวณจากรายได้ค่าห้อง ÷ จำนวนคืน" />
           </h2>
-          <span className="analytics__periodLabel">Click column headers to sort</span>
+          <span className="analytics__periodLabel">คลิกหัวคอลัมน์เพื่อเรียงลำดับ</span>
         </div>
         <div className="analytics__tableScroll" tabIndex={0} role="region" aria-label="ตารางผลการดำเนินงานตามช่องทาง">
           <table className="analytics__channelTable">
             <thead>
               <tr>
-                {renderSortHeader("name", "Channel")}
-                {renderSortHeader("bookings", "Bookings")}
-                {renderSortHeader("revenue", "Revenue")}
+                {renderSortHeader("name", "ช่องทาง")}
+                {renderSortHeader("bookings", "จำนวนจอง")}
+                {renderSortHeader("revenue", "รายได้")}
                 {renderSortHeader("adr", "ADR")}
-                {renderSortHeader("averageNights", "Avg. Nights")}
-                {renderSortHeader("cancellationRate", "Cancel / No-Show")}
-                {renderSortHeader("share", "Revenue Share")}
+                {renderSortHeader("averageNights", "คืนเฉลี่ย")}
+                {renderSortHeader("cancellationRate", "ยกเลิก / No-Show")}
+                {renderSortHeader("share", "สัดส่วนรายได้")}
               </tr>
             </thead>
             <tbody>
@@ -248,18 +255,18 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
       <section className="analytics__trendPanel" aria-label="กราฟเปรียบเทียบรายได้ตามช่องทาง">
         <div className="analytics__chartHeader">
           <h2 className="analytics__title">
-            Channel Revenue Comparison
+            เปรียบเทียบรายได้ตามช่องทาง
             <AnalyticsInfo description="เปรียบเทียบรายได้ค่าห้องสุทธิของแต่ละช่องทางระหว่างช่วงที่เลือกกับช่วงเปรียบเทียบ" />
           </h2>
           <div className="analytics__trendLegend">
             <span>
               <i className="analytics__trendLegendBar" />
-              Selected period
+              ช่วงที่เลือก
             </span>
             {showComparison && comparisonHasData && (
               <span>
                 <i className="analytics__trendLegendMutedBar" />
-                {data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+                {data.period.compare === "yoy" ? "ช่วงเดียวกันปีก่อน" : "ช่วงก่อนหน้า"}
               </span>
             )}
           </div>
@@ -296,7 +303,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
               />
               <Bar
                 dataKey="revenue"
-                name="Selected period"
+                name="ช่วงที่เลือก"
                 fill="var(--primary-color)"
                 radius={[8, 8, 0, 0]}
                 maxBarSize={28}
@@ -304,7 +311,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
               {showComparison && comparisonHasData && (
                 <Bar
                   dataKey="previousRevenue"
-                  name={data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+                  name={data.period.compare === "yoy" ? "ช่วงเดียวกันปีก่อน" : "ช่วงก่อนหน้า"}
                   fill="#d4dce3"
                   radius={[8, 8, 0, 0]}
                   maxBarSize={28}
@@ -319,18 +326,18 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
         <section className="analytics__detailPanel" aria-labelledby="analytics-los-title">
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-los-title">
-              Length of Stay Distribution
+              การกระจายจำนวนคืนเข้าพัก
               <AnalyticsInfo description="การกระจายตัวของจำนวนคืนเข้าพักจากการจองที่เช็คอินในช่วงเวลาที่เลือก" />
             </h2>
             <span className="analytics__periodLabel">
-              {bookingBehavior.checkInBookings.toLocaleString("en-US")} stays
+              {bookingBehavior.checkInBookings.toLocaleString("en-US")} การเข้าพัก
             </span>
           </div>
           <div className="analytics__paymentList">
             {bookingBehavior.lengthOfStayDistribution.map((bucket) => (
               <div className="analytics__paymentRow" key={bucket.bucket}>
                 <div className="analytics__paymentRowTop">
-                  <strong>{bucket.bucket}</strong>
+                  <strong>{LOS_BUCKET_LABELS[bucket.bucket] ?? bucket.bucket}</strong>
                   <span className="analytics__paymentValues">
                     <strong>{bucket.count}</strong>
                     <span className="analytics__periodLabel">{bucket.share.toFixed(1)}%</span>
@@ -353,7 +360,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
         <section className="analytics__detailPanel" aria-labelledby="analytics-origins-title">
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-origins-title">
-              Guest Origins
+              สัญชาติแขก
               <AnalyticsInfo description="สัดส่วนสัญชาติของแขกที่บันทึกข้อมูลแล้ว (ข้อมูลรวมแบบไม่ระบุตัวตน)" />
             </h2>
             <span
@@ -361,16 +368,16 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
                 guestOrigins.completenessRate < 50 ? " analytics__completenessBadge--low" : ""
               }`}
             >
-              {guestOrigins.completenessRate.toFixed(0)}% complete
+              บันทึกแล้ว {guestOrigins.completenessRate.toFixed(0)}%
             </span>
           </div>
 
           <div className="analytics__completenessBox">
             <div className="analytics__completenessRow">
-              <span>Nationality recorded</span>
+              <span>บันทึกสัญชาติแล้ว</span>
               <strong>
-                {guestOrigins.recordedCount.toLocaleString("en-US")} of{" "}
-                {guestOrigins.totalCount.toLocaleString("en-US")} stays (
+                {guestOrigins.recordedCount.toLocaleString("en-US")} จาก{" "}
+                {guestOrigins.totalCount.toLocaleString("en-US")} การเข้าพัก (
                 {guestOrigins.completenessRate.toFixed(1)}%)
               </strong>
             </div>

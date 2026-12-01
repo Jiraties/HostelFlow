@@ -99,7 +99,8 @@ test("booking export retains selections across modal closing and sends exact fil
   assert.equal(requests[0].params.month, "2026-08");
   assert.equal(requests[0].params.bookingChannels, "BOOK");
   assert.equal(requests[0].params.filterVersion, "2");
-  assert(!requests[0].params.bookingStatuses.split(",").includes("cancelled"));
+  assert(requests[0].params.bookingStatuses.split(",").includes("cancelled"));
+  assert(!requests[0].params.bookingStatuses.split(",").includes("voided"));
   find(tree, (node) => node.props?.id === "export-categories").props.onChange([]);
   tree = render();
   const exportButton = find(footer(tree), (node) => node.props?.text === "ส่งออก Excel");
@@ -109,5 +110,6 @@ test("booking export retains selections across modal closing and sends exact fil
   find(tree, (node) => node.type === "button" && node.props.children === "คืนค่าเริ่มต้น").props.onClick();
   tree = render();
   assert.equal(find(footer(tree), (node) => node.props?.text === "ส่งออก Excel").props.disabled, false);
-  assert(!find(tree, (node) => node.props?.id === "export-statuses").props.value.includes("cancelled"));
+  assert(find(tree, (node) => node.props?.id === "export-statuses").props.value.includes("cancelled"));
+  assert(!find(tree, (node) => node.props?.id === "export-statuses").props.value.includes("voided"));
 });

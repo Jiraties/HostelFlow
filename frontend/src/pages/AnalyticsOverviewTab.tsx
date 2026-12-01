@@ -37,7 +37,7 @@ const METRIC_CONFIG: Record<
   }
 > = {
   revenue: {
-    label: "Revenue",
+    label: "Total Revenue",
     currentKey: "revenue",
     previousKey: "previousRevenue",
     isPercent: false,
@@ -93,10 +93,10 @@ const AnalyticsOverviewTab = ({
 
   const granularityLabel =
     data.trendSeries.granularity === "month"
-      ? "Monthly"
+      ? "รายเดือน"
       : data.trendSeries.granularity === "week"
-        ? "Weekly"
-        : "Daily";
+        ? "รายสัปดาห์"
+        : "รายวัน";
 
   const chartData = data.trendSeries.points.map((pt) => ({
     ...pt,
@@ -115,12 +115,12 @@ const AnalyticsOverviewTab = ({
   return (
     <>
       {data.onTheBooks && (
-        <section className="analytics__onTheBooksStrip" aria-label="On-the-books future reservations">
+        <section className="analytics__onTheBooksStrip" aria-label="การจองล่วงหน้า On-the-books">
           <div className="analytics__onTheBooksLead">
             <span className="analytics__onTheBooksBadge">On-the-books</span>
             <div>
               <strong>
-                Existing reservations for{" "}
+                การจองที่มีอยู่แล้วสำหรับช่วง{" "}
                 {analyticsUnambiguousRangeLabel(data.onTheBooks.startDate, data.onTheBooks.endDate)}
               </strong>
               <p>
@@ -130,16 +130,16 @@ const AnalyticsOverviewTab = ({
           </div>
           <div className="analytics__onTheBooksMetrics">
             <div>
-              <span>Booked Revenue</span>
+              <span>รายได้ตามการจอง</span>
               <strong>{analyticsWholeMoney(data.onTheBooks.stayRevenue)}</strong>
             </div>
             <div>
-              <span>Booked Occupancy</span>
+              <span>Occupancy ตามการจอง</span>
               <strong>{data.onTheBooks.occupancy.toFixed(1)}%</strong>
             </div>
             <div>
-              <span>Reserved</span>
-              <strong>{data.onTheBooks.reservedBedNights.toLocaleString("en-US")} bed-nights</strong>
+              <span>จองแล้ว</span>
+              <strong>{data.onTheBooks.reservedBedNights.toLocaleString("en-US")} เตียง-คืน</strong>
             </div>
           </div>
         </section>
@@ -148,20 +148,20 @@ const AnalyticsOverviewTab = ({
       <section className="analytics__stats" aria-label="ตัวชี้วัดหลัก Analytics">
         <div className="analytics__statsGrid analytics__statsGrid--six">
           <AnalyticsKpiCard
-            label="Stay Revenue"
-            value={analyticsWholeMoney(data.stats.stayRevenue)}
-            helper="Expected Stay Revenue รวมค่าห้องและบริการ หลังปรับปรุง (เฉพาะวันที่เสร็จสิ้นแล้ว)"
+            label="Total Revenue"
+            value={analyticsWholeMoney(data.stats.totalRevenue ?? data.stats.stayRevenue)}
+            helper="รายได้รวม: ค่าห้องนับตามวันเข้าพัก · ขยายคืนนับตามวันเริ่มขยาย · บริการ ขายหน้าร้าน ค่าบัตร ปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)"
             change={data.stats.changes.stayRevenue}
             previousValue={prev ? analyticsWholeMoney(prev.stayRevenue) : null}
             showComparison={showComparison}
             comparisonHasData={comparisonHasData}
             onClick={() => onOpenRevenueBreakdown()}
-            clickAriaLabel={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
+            clickAriaLabel={`ดูรายละเอียดรายได้รวม ${periodLabel}`}
           />
           <AnalyticsKpiCard
-            label="Collected Revenue"
+            label="ยอดรับชำระแล้ว"
             value={analyticsWholeMoney(data.stats.collectedRevenue)}
-            subtext={`Collection rate ${data.stats.collectionRate.toFixed(1)}%`}
+            subtext={`เก็บได้ ${data.stats.collectionRate.toFixed(1)}%`}
             helper="ยอดที่รับชำระแล้วของรายการรายได้ในช่วงที่เลือก"
             change={data.stats.changes.collectedRevenue}
             previousValue={prev ? analyticsWholeMoney(prev.collectedRevenue) : null}
@@ -169,7 +169,7 @@ const AnalyticsOverviewTab = ({
             comparisonHasData={comparisonHasData}
           />
           <AnalyticsKpiCard
-            label="Outstanding Balance"
+            label="ยอดค้างชำระ"
             value={analyticsWholeMoney(data.stats.outstandingBalance)}
             helper="ยอดที่ยังค้างชำระของรายการรายได้ในช่วงที่เลือก (ลดลงถือว่าดีขึ้น)"
             change={data.stats.changes.outstandingBalance}
@@ -191,7 +191,7 @@ const AnalyticsOverviewTab = ({
           <AnalyticsKpiCard
             label="RevPAB"
             value={analyticsWholeMoney(data.stats.revpab)}
-            helper="รายได้ค่าห้องสุทธิ ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน)"
+            helper="รายได้ค่าห้องสุทธิ (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน)"
             change={data.stats.changes.revpab}
             previousValue={prev ? analyticsWholeMoney(prev.revpab) : null}
             showComparison={showComparison}
@@ -200,7 +200,7 @@ const AnalyticsOverviewTab = ({
           <AnalyticsKpiCard
             label="ADR"
             value={analyticsWholeMoney(data.stats.adr)}
-            helper="Average Daily Rate = รายได้ค่าห้องสุทธิ ÷ จำนวน bed-nights ที่ขายได้"
+            helper="Average Daily Rate = รายได้ค่าห้องสุทธิ (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) ÷ จำนวน bed-nights ที่ขายได้"
             change={data.stats.changes.adr}
             previousValue={prev ? analyticsWholeMoney(prev.adr) : null}
             showComparison={showComparison}
@@ -209,11 +209,11 @@ const AnalyticsOverviewTab = ({
         </div>
       </section>
 
-      <section className="analytics__trendPanel" aria-label="Performance Trend Explorer">
+      <section className="analytics__trendPanel" aria-label="แนวโน้มผลประกอบการ">
         <div className="analytics__chartHeader">
           <div>
             <h2 className="analytics__title">
-              Performance Trend
+              แนวโน้มผลประกอบการ
               <span className="analytics__granularityTag">{granularityLabel}</span>
               <AnalyticsInfo description="เลือกดูแนวโน้มทีละตัวชี้วัดด้วยแกนตั้งเดียวเพื่ออ่านง่าย แสดงเส้นเปรียบเทียบเฉพาะช่วงวันที่เสร็จสิ้นแล้ว และแยกข้อมูลการจองอนาคต (On-the-books) ออกจากข้อมูลย้อนหลังอย่างชัดเจน" />
             </h2>
@@ -239,18 +239,18 @@ const AnalyticsOverviewTab = ({
         <div className="analytics__trendLegend">
           <span>
             <i className="analytics__trendLegendBar" />
-            {activeMetric.label} (Historical)
+            {activeMetric.label} (ย้อนหลัง)
           </span>
           {hasFutureSeries && (
             <span>
               <i className="analytics__trendLegendFuture" />
-              On-the-books (Future)
+              On-the-books (อนาคต)
             </span>
           )}
           {hasComparisonSeries && (
             <span>
               <i className="analytics__trendLegendDashed" />
-              {data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+              {data.period.compare === "yoy" ? "ช่วงเดียวกันปีก่อน" : "ช่วงก่อนหน้า"}
             </span>
           )}
         </div>
@@ -313,16 +313,16 @@ const AnalyticsOverviewTab = ({
                     <div className="analytics__customTooltip">
                       <p className="analytics__customTooltipDate">
                         {currentRange}
-                        {pt.isPartial && <span className="analytics__tooltipTag">Partial</span>}
+                        {pt.isPartial && <span className="analytics__tooltipTag">ไม่เต็มช่วง</span>}
                         {pt.isFuture && <span className="analytics__tooltipTag">On-the-books</span>}
                       </p>
                       <div className="analytics__customTooltipRow">
-                        <span>{pt.isFuture ? `Booked ${activeMetric.label}` : activeMetric.label}</span>
+                        <span>{pt.isFuture ? `${activeMetric.label} (ตามการจอง)` : activeMetric.label}</span>
                         <strong>{activeMetric.formatValue(pt[activeMetric.currentKey])}</strong>
                       </div>
                       {!pt.isFuture && pt.comparisonValue !== null && (
                         <div className="analytics__customTooltipRow analytics__customTooltipRow--muted">
-                          <span>{compRange ? `Prior (${compRange})` : "Comparison"}</span>
+                          <span>{compRange ? `ช่วงก่อนหน้า (${compRange})` : "ช่วงเปรียบเทียบ"}</span>
                           <strong>{activeMetric.formatValue(pt.comparisonValue)}</strong>
                         </div>
                       )}
@@ -336,7 +336,7 @@ const AnalyticsOverviewTab = ({
                   stroke="#727982"
                   strokeDasharray="4 4"
                   label={{
-                    value: "Today",
+                    value: "วันนี้",
                     position: "top",
                     fill: "#727982",
                     fontSize: 11,
@@ -411,118 +411,116 @@ const AnalyticsOverviewTab = ({
         </div>
       </section>
 
-      <div className="analytics__bottomGrid">
-        <section className="analytics__detailPanel" aria-labelledby="analytics-overview-breakdown">
-          <div className="analytics__detailHeader">
-            <h2 className="analytics__title" id="analytics-overview-breakdown">
-              Revenue Breakdown
-              <AnalyticsInfo
-                description={`สัดส่วนรายได้ตามประเภทบริการ · วงแหวนแสดงรายการยอดบวก ยอดติดลบแสดงแยกในรายการด้านข้าง · ยอดรวมหลังปรับปรุง ${analyticsMoney(data.totalRevenue)}`}
-              />
-            </h2>
+      <section className="analytics__detailPanel" aria-labelledby="analytics-overview-breakdown">
+        <div className="analytics__detailHeader">
+          <h2 className="analytics__title" id="analytics-overview-breakdown">
+            สัดส่วนรายได้
+            <AnalyticsInfo
+              description={`สัดส่วนรายได้ตามประเภทบริการ · วงแหวนแสดงรายการยอดบวก ยอดติดลบแสดงแยกในรายการด้านข้าง · ยอดรวมหลังปรับปรุง ${analyticsMoney(data.totalRevenue)}`}
+            />
+          </h2>
+          <button
+            className="analytics__detailButton"
+            type="button"
+            onClick={() => onOpenRevenueBreakdown()}
+          >
+            ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="analytics__breakdownBody">
+          <div
+            className="analytics__donut"
+            role="group"
+            aria-label={`สัดส่วนรายการรายได้ยอดบวก ${analyticsMoney(grossRevenue)}`}
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={positiveRevenue}
+                  dataKey="amount"
+                  nameKey="label"
+                  innerRadius="73%"
+                  outerRadius="98%"
+                  startAngle={90}
+                  endAngle={-270}
+                  paddingAngle={2}
+                  cornerRadius={3}
+                  stroke="none"
+                  isAnimationActive={false}
+                >
+                  {positiveRevenue.map((group) => (
+                    <Cell key={group.label} fill={group.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  wrapperStyle={{ zIndex: 10 }}
+                  contentStyle={{
+                    border: "none",
+                    borderRadius: "1rem",
+                    boxShadow: "var(--main-shadow)",
+                    fontSize: "0.95rem",
+                  }}
+                  formatter={(value, name) => [analyticsMoney(Number(value)), name]}
+                />
+              </PieChart>
+            </ResponsiveContainer>
             <button
-              className="analytics__detailButton"
+              className="analytics__donutLabel"
               type="button"
               onClick={() => onOpenRevenueBreakdown()}
+              aria-label={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
             >
-              ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
+              <strong>{analyticsWholeMoney(data.totalRevenue)}</strong>
+              <span>Total Revenue</span>
             </button>
           </div>
-          <div className="analytics__breakdownBody">
-            <div
-              className="analytics__donut"
-              role="group"
-              aria-label={`สัดส่วนรายการรายได้ยอดบวก ${analyticsMoney(grossRevenue)}`}
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={positiveRevenue}
-                    dataKey="amount"
-                    nameKey="label"
-                    innerRadius="73%"
-                    outerRadius="98%"
-                    startAngle={90}
-                    endAngle={-270}
-                    paddingAngle={2}
-                    cornerRadius={3}
-                    stroke="none"
-                    isAnimationActive={false}
-                  >
-                    {positiveRevenue.map((group) => (
-                      <Cell key={group.label} fill={group.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    wrapperStyle={{ zIndex: 10 }}
-                    contentStyle={{
-                      border: "none",
-                      borderRadius: "1rem",
-                      boxShadow: "var(--main-shadow)",
-                      fontSize: "0.95rem",
-                    }}
-                    formatter={(value, name) => [analyticsMoney(Number(value)), name]}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <button
-                className="analytics__donutLabel"
-                type="button"
-                onClick={() => onOpenRevenueBreakdown()}
-                aria-label={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
-              >
-                <strong>{analyticsWholeMoney(data.totalRevenue)}</strong>
-                <span>Stay Revenue</span>
-              </button>
-            </div>
-            <dl className="analytics__revenueList">
-              {data.revenueGroups.map((group) => (
-                <div key={group.label}>
-                  <dt>
-                    {group.groupKey ? (
-                      <button
-                        className="analytics__categoryButton"
-                        type="button"
-                        onClick={() => onOpenRevenueBreakdown(group.groupKey ?? undefined)}
-                        aria-label={`ดูรายละเอียดรายได้จริง ${group.label}`}
-                      >
-                        <span
-                          className="analytics__colorDot"
-                          style={{ backgroundColor: group.color }}
-                        />
-                        {group.label}
-                        <i className="bx bx-chevron-right" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <>
-                        <span
-                          className="analytics__colorDot"
-                          style={{ backgroundColor: group.color }}
-                        />
-                        {group.label}
-                      </>
-                    )}
-                  </dt>
-                  <dd className={group.amount < 0 ? "analytics__negativeAmount" : undefined}>
-                    {analyticsMoney(group.amount)}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div className="analytics__panelFooterLink">
-            <button type="button" className="analytics__linkAction" onClick={() => onSwitchTab("revenue")}>
-              ดูช่องทางชำระเงินและบริการเสริม <i className="bx bx-right-arrow-alt" aria-hidden="true" />
-            </button>
-          </div>
-        </section>
+          <dl className="analytics__revenueList">
+            {data.revenueGroups.map((group) => (
+              <div key={group.label}>
+                <dt>
+                  {group.groupKey ? (
+                    <button
+                      className="analytics__categoryButton"
+                      type="button"
+                      onClick={() => onOpenRevenueBreakdown(group.groupKey ?? undefined)}
+                      aria-label={`ดูรายละเอียดรายได้จริง ${group.label}`}
+                    >
+                      <span
+                        className="analytics__colorDot"
+                        style={{ backgroundColor: group.color }}
+                      />
+                      {group.label}
+                      <i className="bx bx-chevron-right" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <>
+                      <span
+                        className="analytics__colorDot"
+                        style={{ backgroundColor: group.color }}
+                      />
+                      {group.label}
+                    </>
+                  )}
+                </dt>
+                <dd className={group.amount < 0 ? "analytics__negativeAmount" : undefined}>
+                  {analyticsMoney(group.amount)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="analytics__panelFooterLink">
+          <button type="button" className="analytics__linkAction" onClick={() => onSwitchTab("revenue")}>
+            ดูช่องทางชำระเงินและบริการเสริม <i className="bx bx-right-arrow-alt" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
 
-        <AnalyticsForwardOutlook
-          upcomingMonths={data.upcomingMonths}
-          today={data.period.today}
-          headingId="analytics-overview-upcoming"
-        />
-      </div>
+      <AnalyticsForwardOutlook
+        upcomingMonths={data.upcomingMonths}
+        today={data.period.today}
+        headingId="analytics-overview-upcoming"
+      />
     </>
   );
 };
