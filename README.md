@@ -31,11 +31,9 @@ Create the first development admin interactively:
 pnpm --dir api admin:create-first
 ```
 
-## Continue the unfinished analytics feature
+## Analytics
 
-Analytics source and tests are retained, but navigation, direct page access, and the API are disabled by default. Production builds exclude the analytics page, and the API rejects analytics requests in production even if its preview flag is enabled.
-
-To preview locally, set `ENABLE_ANALYTICS=true` in `api/.env` and `VITE_ENABLE_ANALYTICS=true` in `frontend/.env`, then restart both dev servers. Sign in as a development admin. Remove the flags to hide the feature again. Existing Home and finance tools keep their normal behavior.
+Analytics is available at `/analytics` and `GET /bookings/analytics` for authenticated administrator accounts.
 
 ## Check and build
 

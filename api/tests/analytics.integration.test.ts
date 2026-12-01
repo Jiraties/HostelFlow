@@ -19,7 +19,6 @@ let staffCookie: string;
 
 before(async () => {
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_ANALYTICS = "true";
   process.env.JWT_SECRET = randomBytes(32).toString("hex");
   process.env.CRYPTO_SECRET = randomBytes(32).toString("hex");
   database = await MongoMemoryServer.create();
@@ -49,18 +48,14 @@ after(async () => {
 
 const get = (path: string, cookie = adminCookie) => fetch(`${url}${path}`, { headers: cookie ? { Cookie: cookie } : {} });
 
-test("unfinished analytics is unavailable by default and in production, even for admins", async () => {
+test("analytics is available to admins across environments without preview env flags", async () => {
   const originalEnvironment = process.env.NODE_ENV;
-  const originalFlag = process.env.ENABLE_ANALYTICS;
   try {
-    delete process.env.ENABLE_ANALYTICS;
-    assert.equal((await get("/bookings/analytics?month=2026-09")).status, 404);
-    process.env.ENABLE_ANALYTICS = "true";
     process.env.NODE_ENV = "production";
-    assert.equal((await get("/bookings/analytics?month=2026-09")).status, 404);
+    assert.equal((await get("/bookings/analytics?month=2026-09")).status, 200);
+    assert.equal((await get("/bookings/analytics?month=2026-09", staffCookie)).status, 403);
   } finally {
     process.env.NODE_ENV = originalEnvironment;
-    process.env.ENABLE_ANALYTICS = originalFlag;
   }
 });
 
@@ -142,4 +137,106 @@ test("approved standalone corrections reconcile analytics with operational drill
   const detail = await (await get("/finance/expected-stay-revenue-breakdown?startDate=2026-09-01&endDate=2026-09-30")).json() as any;
   assert.equal(analytics.stats.stayRevenue, 350);
   assert.equal(detail.totals.expectedStayRevenue, 350);
+});
+
+test("flexible date ranges, YoY comparison, and validation work end-to-end without leaking PII", async () => {
+  for (const invalid of [
+    "startDate=2026-09-10&endDate=2026-09-01",
+    "startDate=2025-01-01&endDate=2026-06-01",
+    "startDate=2026-09-01&endDate=2026-09-30&compare=invalid",
+    "startDate=2026-09-01&endDate=2026-09-30&preset=unknown",
+    "startDate=2026-02-30&endDate=2026-03-01",
+  ]) {
+    assert.equal((await get(`/bookings/analytics?${invalid}`)).status, 400);
+  }
+
+  const current = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-CUR",
+    checkIn: date("2026-09-02"),
+    checkOut: date("2026-09-04"),
+    passport: { nationality: "JP" },
+  } as any);
+  const lastYear = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-YOY",
+    checkIn: date("2025-09-02"),
+    checkOut: date("2025-09-04"),
+    roomStays: [{ from: date("2025-09-02"), to: date("2025-09-04"), roomIds: ["Siesta 1"] }],
+  });
+  lastYear.commercialSegments[0].from = date("2025-09-02");
+  lastYear.commercialSegments[0].to = date("2025-09-04");
+  lastYear.transactions[0].amount = 450;
+
+  await Booking.collection.insertMany([current, lastYear] as any[]);
+
+  const response = await get("/bookings/analytics?startDate=2026-07-01&endDate=2026-09-30&compare=yoy&preset=3m");
+  assert.equal(response.status, 200);
+  const body = await response.json() as any;
+  assert.equal(body.period.compare, "yoy");
+  assert.equal(body.period.preset, "3m");
+  assert.equal(body.monthlyTrend.length, 3);
+  assert.equal(body.stats.stayRevenue, 900);
+  assert.equal(body.stats.changes.stayRevenue, 100);
+  assert.equal(body.guestOrigins.topCountries[0].countryCode, "JP");
+  const json = JSON.stringify(body);
+  for (const excluded of [current.name, current.bookingId, "passport", "transactions"]) {
+    assert.equal(json.includes(excluded), false);
+  }
+});
+
+test("flexible date ranges, YoY comparison, room blocks, and validation work end to end", async () => {
+  for (const invalid of [
+    "startDate=2026-09-10&endDate=2026-09-01",
+    "startDate=2025-01-01&endDate=2026-01-10",
+    "startDate=2026-09-01",
+    "startDate=2026-02-30&endDate=2026-03-01",
+    "month=2026-09&compare=invalid",
+    "month=2026-09&preset=bogus",
+  ]) {
+    assert.equal((await get(`/bookings/analytics?${invalid}`)).status, 400);
+  }
+
+  const current = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-2026",
+    checkIn: date("2026-08-10"),
+    checkOut: date("2026-08-12"),
+    roomStays: [{ from: date("2026-08-10"), to: date("2026-08-12"), roomIds: ["Siesta 1"] }],
+    passport: { nationality: "GB" } as any,
+  });
+  current.commercialSegments[0].from = current.checkIn;
+  current.commercialSegments[0].to = current.checkOut;
+  current.transactions[0].amount = 1000;
+  current.transactions[0].paymentMethod = "Card";
+
+  const priorYear = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-2025",
+    checkIn: date("2025-08-10"),
+    checkOut: date("2025-08-12"),
+    roomStays: [{ from: date("2025-08-10"), to: date("2025-08-12"), roomIds: ["Siesta 1"] }],
+  });
+  priorYear.commercialSegments[0].from = priorYear.checkIn;
+  priorYear.commercialSegments[0].to = priorYear.checkOut;
+  priorYear.transactions[0].amount = 500;
+  priorYear.transactions[0].paymentMethod = "Card";
+
+  await Booking.collection.insertMany([current, priorYear] as any[]);
+  await RoomBlock.collection.insertOne({
+    roomIds: ["Window"],
+    from: date("2026-08-01"),
+    to: date("2026-08-03"),
+    reason: "Synthetic maintenance",
+    reasonType: "maintenance",
+    createdBy: "synthetic-admin",
+    createdAt: date("2026-08-01"),
+  });
+
+  const res = await get("/bookings/analytics?startDate=2026-07-01&endDate=2026-09-30&compare=yoy&preset=3m");
+  assert.equal(res.status, 200);
+  const body = await res.json() as any;
+  assert.equal(body.period.compare, "yoy");
+  assert.equal(body.monthlyTrend.length, 3);
+  assert.equal(body.stats.stayRevenue, 1000);
+  assert.equal(body.stats.changes.stayRevenue, 100);
+  assert.equal(body.roomBlocksSummary.totalBlockedBedNights, 4);
+  assert.equal(body.guestOrigins.topCountries[0].countryCode, "GB");
+  assert.equal(JSON.stringify(body).includes("passport"), false);
 });

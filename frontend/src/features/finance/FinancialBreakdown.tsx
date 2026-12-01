@@ -530,6 +530,8 @@ const BreakdownSection = ({
 const FinancialBreakdown = ({
   mode = "monthly",
   month,
+  startDate,
+  endDate,
   initialType = null,
   initialGroupKey = null,
   contextNote,
@@ -537,6 +539,8 @@ const FinancialBreakdown = ({
 }: {
   mode?: "monthly" | "today";
   month?: string;
+  startDate?: string;
+  endDate?: string;
   initialType?: TransactionType | null;
   initialGroupKey?: string | null;
   contextNote?: string;
@@ -634,9 +638,11 @@ const FinancialBreakdown = ({
             params:
               mode === "today"
                 ? { businessDate: selectedBusinessDate }
-                : month
-                  ? monthDateRange(month)
-                  : undefined,
+                : startDate && endDate
+                  ? { startDate, endDate }
+                  : month
+                    ? monthDateRange(month)
+                    : undefined,
             withCredentials: true,
           },
         );
@@ -657,7 +663,7 @@ const FinancialBreakdown = ({
     return () => {
       ignore = true;
     };
-  }, [mode, month, selectedBusinessDate]);
+  }, [mode, month, startDate, endDate, selectedBusinessDate]);
 
   return (
     <div className="viewBooking__wrapper">
