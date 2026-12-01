@@ -14,26 +14,24 @@ import {
 import {
   BUSINESS_DAY_MS,
   businessDateKey,
-  businessDateRangeBounds,
   businessDateStart,
   businessMonthBounds,
   businessMonthDateRange,
-  fullCalendarMonthSpan,
-  shiftBusinessDateKey,
-  shiftBusinessDateYears,
   shiftBusinessMonth,
 } from "../helpers/businessDateHelpers";
+import {
+  MAX_ANALYTICS_RANGE_DAYS,
+  resolveAnalyticsPeriod,
+  type AnalyticsCompareMode,
+  type AnalyticsPeriodInput,
+  type AnalyticsPreset,
+} from "../helpers/analyticsPeriod";
 
-export const MAX_ANALYTICS_RANGE_DAYS = 366;
-export type AnalyticsCompareMode = "previous" | "yoy";
+export { MAX_ANALYTICS_RANGE_DAYS, resolveAnalyticsPeriod };
+export type { AnalyticsCompareMode, AnalyticsPeriodInput, AnalyticsPreset };
 export type AnalyticsGranularity = "day" | "week" | "month";
 
-export type AnalyticsPeriodOptions = {
-  startDate: string;
-  endDate: string;
-  compare?: AnalyticsCompareMode;
-  preset?: string;
-};
+export type AnalyticsPeriodOptions = AnalyticsPeriodInput;
 
 const money = (value: number) => Number(value.toFixed(2));
 const percent = (value: number) => Number((value * 100).toFixed(2));
@@ -48,7 +46,8 @@ const channelNames: Record<string, string> = {
   AGOD: "Agoda",
 };
 
-const PAID_METHODS: PaymentMethod[] = ["OTA", "Cash", "Card", "Transfer", "Unpaid"];
+const ALL_PAYMENT_METHODS: PaymentMethod[] = ["OTA", "Cash", "Card", "Transfer", "Unpaid"];
+const PAID_ONLY_METHODS: Exclude<PaymentMethod, "Unpaid">[] = ["OTA", "Cash", "Card", "Transfer"];
 
 const SERVICE_META: Partial<Record<TransactionType, { label: string; category: "tours" | "rentals" | "extras" }>> = {
   slowBoat: { label: "Slow Boat", category: "tours" },
@@ -121,66 +120,17 @@ const ROOM_GROUPS: RoomGroupDef[] = (() => {
   }));
 })();
 
-export const resolveAnalyticsPeriod = (options: AnalyticsPeriodOptions) => {
-  const compare: AnalyticsCompareMode = options.compare === "yoy" ? "yoy" : "previous";
-  const range = businessDateRangeBounds(options.startDate, options.endDate);
-  if (!range || range.days < 1 || range.days > MAX_ANALYTICS_RANGE_DAYS) {
-    throw new Error("Invalid analytics date range");
-  }
-  if (options.startDate < "1901-01-01" || options.endDate > "9997-12-31") {
-    throw new Error("Analytics date out of supported bounds");
-  }
-
-  let previousStartDate: string;
-  let previousEndDate: string;
-
-  if (compare === "yoy") {
-    previousStartDate = shiftBusinessDateYears(options.startDate, -1);
-    previousEndDate = shiftBusinessDateYears(options.endDate, -1);
-  } else {
-    const monthSpan = fullCalendarMonthSpan(options.startDate, options.endDate);
-    if (monthSpan !== null) {
-      const prevStartMonth = shiftBusinessMonth(options.startDate.slice(0, 7), -monthSpan);
-      const prevEndMonth = shiftBusinessMonth(options.endDate.slice(0, 7), -monthSpan);
-      previousStartDate = businessMonthDateRange(prevStartMonth)!.startDate;
-      previousEndDate = businessMonthDateRange(prevEndMonth)!.endDate;
-    } else {
-      previousStartDate = shiftBusinessDateKey(options.startDate, -range.days);
-      previousEndDate = shiftBusinessDateKey(options.startDate, -1);
-    }
-  }
-
-  const prevRange = businessDateRangeBounds(previousStartDate, previousEndDate);
-  if (!prevRange) throw new Error("Invalid comparison date range");
-
-  const month = options.startDate.slice(0, 7);
-  const previousMonth = previousStartDate.slice(0, 7);
-  const nextMonth = shiftBusinessMonth(options.endDate.slice(0, 7), 1);
-  const nextMonthBounds = businessMonthBounds(nextMonth)!;
-  const outlookEnd = new Date(
-    Math.max(range.end.getTime() + 90 * BUSINESS_DAY_MS, nextMonthBounds.end.getTime()),
-  );
-
-  return {
-    startDate: options.startDate,
-    endDate: options.endDate,
-    start: range.start,
-    end: range.end,
-    days: range.days,
-    compare,
-    preset: options.preset ?? (fullCalendarMonthSpan(options.startDate, options.endDate) === 1 ? "month" : "custom"),
-    previousStartDate,
-    previousEndDate,
-    previousStart: prevRange.start,
-    previousEnd: prevRange.end,
-    previousDays: prevRange.days,
-    month,
-    previousMonth,
-    nextMonth,
-    nextMonthBounds,
-    outlookEnd,
-  };
-};
+const emptyEsrSummary = (): ExpectedStayRevenueSummary => ({
+  entries: [],
+  serviceEntries: [],
+  grossStayCharges: 0,
+  grossRoomCharges: 0,
+  grossServiceRevenue: 0,
+  reductions: 0,
+  expectedStayRevenue: 0,
+  collectedRevenue: 0,
+  unpaidRevenue: 0,
+});
 
 /** Precomputes unique occupied room IDs per Bangkok day across all needed windows in one pass. */
 const buildOccupiedRoomsIndex = (
@@ -208,6 +158,7 @@ const buildOccupiedRoomsIndex = (
       if (roomIds.length === 0) continue;
 
       for (const window of windows) {
+        if (window.end <= window.start) continue;
         if (stayStart >= window.end || stayEnd <= window.start) continue;
         const clampedStart = new Date(
           Math.max(businessDateStart(stayStart).getTime(), window.start.getTime()),
@@ -238,8 +189,10 @@ const summarizeIndexedOccupancy = (
   end: Date,
   roomFilter?: Set<string>,
   filterCapacity = capacity,
+  roomCount = inventory.length,
 ) => {
   let soldBedNights = 0;
+  let soldRoomNights = 0;
   let days = 0;
   for (let ms = start.getTime(); ms < end.getTime(); ms += BUSINESS_DAY_MS) {
     days += 1;
@@ -249,14 +202,19 @@ const summarizeIndexedOccupancy = (
     for (const roomId of rooms) {
       if (roomFilter && !roomFilter.has(roomId)) continue;
       soldBedNights += inventoryById.get(roomId)?.capacity ?? 0;
+      soldRoomNights += 1;
     }
   }
   const availableBedNights = filterCapacity * days;
+  const availableRoomNights = roomCount * days;
   return {
     days,
     soldBedNights,
     availableBedNights,
+    soldRoomNights,
+    availableRoomNights,
     occupancyRate: availableBedNights > 0 ? soldBedNights / availableBedNights : 0,
+    roomOccupancyRate: availableRoomNights > 0 ? soldRoomNights / availableRoomNights : 0,
   };
 };
 
@@ -345,7 +303,7 @@ const summarizePaymentMethods = (summary: ExpectedStayRevenueSummary) => {
     Unpaid: 0,
   };
   for (const entry of [...summary.entries, ...summary.serviceEntries]) {
-    for (const method of PAID_METHODS) {
+    for (const method of ALL_PAYMENT_METHODS) {
       totals[method] += entry.paymentAmounts[method] ?? 0;
     }
   }
@@ -367,6 +325,8 @@ const summarizeServices = (summary: ExpectedStayRevenueSummary) => {
 const summarizeRoomBlocks = (blocks: OccupancyRoomBlock[], start: Date, end: Date) => {
   const byReason = new Map<string, number>();
   let totalBlockedBedNights = 0;
+
+  if (end <= start) return { totalBlockedBedNights: 0, byReason: [] };
 
   for (const block of blocks) {
     const blockStart = assignmentBoundary(new Date(block.from));
@@ -436,500 +396,25 @@ const buildDailyRevenueMaps = (summary: ExpectedStayRevenueSummary) => {
   return { revenue, collected, unpaid, roomRevenue };
 };
 
-export const buildRangeAnalytics = (
+const summarizeBookingBehavior = (
   records: booking[],
-  blocks: OccupancyRoomBlock[],
-  options: AnalyticsPeriodOptions,
-  now = new Date(),
+  summary: ExpectedStayRevenueSummary,
+  start: Date,
+  end: Date,
 ) => {
-  const period = resolveAnalyticsPeriod(options);
-  const {
-    startDate,
-    endDate,
-    start,
-    end,
-    days,
-    compare,
-    preset,
-    previousStartDate,
-    previousEndDate,
-    previousStart,
-    previousEnd,
-    month,
-    previousMonth,
-    nextMonth,
-    nextMonthBounds,
-    outlookEnd,
-  } = period;
-
-  const summary = summarizeExpectedStayRevenue(records, start, end);
-  const previous = summarizeExpectedStayRevenue(records, previousStart, previousEnd);
-
-  const occupiedByDay = buildOccupiedRoomsIndex(records, [
-    { start, end: outlookEnd },
-    { start: previousStart, end: previousEnd },
-  ]);
-
-  const occupancy = summarizeIndexedOccupancy(occupiedByDay, start, end);
-  const priorOccupancy = summarizeIndexedOccupancy(occupiedByDay, previousStart, previousEnd);
-
-  const roomRevenue = money(summary.entries.reduce((sum, entry) => sum + entry.expectedRevenue, 0));
-  const priorRoomRevenue = money(
-    previous.entries.reduce((sum, entry) => sum + entry.expectedRevenue, 0),
-  );
-  const serviceRevenue = money(
-    summary.serviceEntries.reduce((sum, entry) => sum + entry.expectedRevenue, 0),
-  );
-
-  const revpab = occupancy.availableBedNights > 0 ? money(roomRevenue / occupancy.availableBedNights) : 0;
-  const priorRevpab =
-    priorOccupancy.availableBedNights > 0
-      ? money(priorRoomRevenue / priorOccupancy.availableBedNights)
-      : 0;
-
-  const adr = occupancy.soldBedNights > 0 ? money(roomRevenue / occupancy.soldBedNights) : 0;
-  const priorAdr =
-    priorOccupancy.soldBedNights > 0 ? money(priorRoomRevenue / priorOccupancy.soldBedNights) : 0;
-
-  const collectedRevenue = money(summary.collectedRevenue);
-  const priorCollectedRevenue = money(previous.collectedRevenue);
-  const collectionRate =
-    summary.expectedStayRevenue > 0
-      ? percent(summary.collectedRevenue / summary.expectedStayRevenue)
-      : 0;
-
-  const currentDaily = buildDailyRevenueMaps(summary);
-  const previousDaily = buildDailyRevenueMaps(previous);
-
-  // Daily trend for current range
-  const dailyTrend: {
-    date: string;
-    revenue: number;
-    collectedRevenue: number;
-    unpaidRevenue: number;
-    occupancy: number;
-  }[] = [];
-
-  const dowAgg = Array.from({ length: 7 }, () => ({
-    occupancySum: 0,
-    revenueSum: 0,
-    sampleDays: 0,
-  }));
-
-  for (let time = start.getTime(); time < end.getTime(); time += BUSINESS_DAY_MS) {
-    const date = new Date(time);
-    const key = businessDateKey(date);
-    const dayOcc = percent(
-      summarizeIndexedOccupancy(occupiedByDay, date, new Date(time + BUSINESS_DAY_MS)).occupancyRate,
-    );
-    const dayRev = money(currentDaily.revenue.get(key) ?? 0);
-    const dayCollected = money(currentDaily.collected.get(key) ?? 0);
-    const dayUnpaid = money(currentDaily.unpaid.get(key) ?? 0);
-
-    dailyTrend.push({
-      date: key,
-      revenue: dayRev,
-      collectedRevenue: dayCollected,
-      unpaidRevenue: dayUnpaid,
-      occupancy: dayOcc,
-    });
-
-    // Day-of-week index (0 = Mon .. 6 = Sun) in Bangkok date
-    const [y, m, d] = key.split("-").map(Number);
-    const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-    const monIdx = (utcDay + 6) % 7;
-    dowAgg[monIdx].occupancySum += dayOcc;
-    dowAgg[monIdx].revenueSum += dayRev;
-    dowAgg[monIdx].sampleDays += 1;
-  }
-
-  // Daily series for previous range (for aligned comparison points)
-  const previousDailyPoints: { date: string; revenue: number; occupancy: number }[] = [];
-  for (let time = previousStart.getTime(); time < previousEnd.getTime(); time += BUSINESS_DAY_MS) {
-    const date = new Date(time);
-    const key = businessDateKey(date);
-    previousDailyPoints.push({
-      date: key,
-      revenue: money(previousDaily.revenue.get(key) ?? 0),
-      occupancy: percent(
-        summarizeIndexedOccupancy(occupiedByDay, date, new Date(time + BUSINESS_DAY_MS))
-          .occupancyRate,
-      ),
-    });
-  }
-
-  // Build monthlyTrend across months covered by [startDate, endDate]
-  const monthsInSpan: string[] = [];
-  let cursorMonth = startDate.slice(0, 7);
-  const endMonth = endDate.slice(0, 7);
-  while (cursorMonth <= endMonth) {
-    monthsInSpan.push(cursorMonth);
-    cursorMonth = shiftBusinessMonth(cursorMonth, 1);
-  }
-
-  const prevMonthsInSpan: string[] = [];
-  let prevCursorMonth = previousStartDate.slice(0, 7);
-  const prevEndMonth = previousEndDate.slice(0, 7);
-  while (prevCursorMonth <= prevEndMonth) {
-    prevMonthsInSpan.push(prevCursorMonth);
-    prevCursorMonth = shiftBusinessMonth(prevCursorMonth, 1);
-  }
-
-  const monthlyTrend = monthsInSpan.map((mKey, index) => {
-    const mBounds = businessMonthBounds(mKey)!;
-    const mStart = new Date(Math.max(mBounds.start.getTime(), start.getTime()));
-    const mEnd = new Date(Math.min(mBounds.end.getTime(), end.getTime()));
-    const mOcc = summarizeIndexedOccupancy(occupiedByDay, mStart, mEnd);
-
-    let mRev = 0;
-    let mCol = 0;
-    let mUnpaid = 0;
-    let mRoomRev = 0;
-    for (let t = mStart.getTime(); t < mEnd.getTime(); t += BUSINESS_DAY_MS) {
-      const k = businessDateKey(new Date(t));
-      mRev += currentDaily.revenue.get(k) ?? 0;
-      mCol += currentDaily.collected.get(k) ?? 0;
-      mUnpaid += currentDaily.unpaid.get(k) ?? 0;
-      mRoomRev += currentDaily.roomRevenue.get(k) ?? 0;
-    }
-
-    const mBookingIds = new Set(
-      summary.entries
-        .filter((e) => e.start >= mStart && e.start < mEnd)
-        .map((e) => e.booking.bookingId),
-    );
-
-    const prevKey = prevMonthsInSpan[index] ?? null;
-    let prevRev: number | null = null;
-    let prevOccPct: number | null = null;
-    if (prevKey) {
-      const pBounds = businessMonthBounds(prevKey)!;
-      const pStart = new Date(Math.max(pBounds.start.getTime(), previousStart.getTime()));
-      const pEnd = new Date(Math.min(pBounds.end.getTime(), previousEnd.getTime()));
-      if (pEnd > pStart) {
-        let pSum = 0;
-        for (let t = pStart.getTime(); t < pEnd.getTime(); t += BUSINESS_DAY_MS) {
-          pSum += previousDaily.revenue.get(businessDateKey(new Date(t))) ?? 0;
-        }
-        prevRev = money(pSum);
-        prevOccPct = percent(summarizeIndexedOccupancy(occupiedByDay, pStart, pEnd).occupancyRate);
-      }
-    }
-
-    return {
-      month: mKey,
-      revenue: money(mRev),
-      collectedRevenue: money(mCol),
-      unpaidRevenue: money(mUnpaid),
-      occupancy: percent(mOcc.occupancyRate),
-      revpab: mOcc.availableBedNights > 0 ? money(mRoomRev / mOcc.availableBedNights) : 0,
-      adr: mOcc.soldBedNights > 0 ? money(mRoomRev / mOcc.soldBedNights) : 0,
-      bookings: mBookingIds.size,
-      previousMonth: prevKey,
-      previousRevenue: prevRev,
-      previousOccupancy: prevOccPct,
-    };
-  });
-
-  // Adaptive trendSeries (day <= 45d, week <= 120d, month > 120d)
-  const granularity: AnalyticsGranularity =
-    days <= 45 ? "day" : days <= 120 ? "week" : "month";
-
-  const trendPoints = (() => {
-    if (granularity === "day") {
-      return dailyTrend.map((day, idx) => ({
-        key: day.date,
-        label: day.date,
-        startDate: day.date,
-        endDate: day.date,
-        revenue: day.revenue,
-        collectedRevenue: day.collectedRevenue,
-        unpaidRevenue: day.unpaidRevenue,
-        occupancy: day.occupancy,
-        previousRevenue: previousDailyPoints[idx]?.revenue ?? null,
-        previousOccupancy: previousDailyPoints[idx]?.occupancy ?? null,
-      }));
-    }
-    if (granularity === "month") {
-      return monthlyTrend.map((m) => {
-        const range = businessMonthDateRange(m.month)!;
-        return {
-          key: m.month,
-          label: m.month,
-          startDate: range.startDate < startDate ? startDate : range.startDate,
-          endDate: range.endDate > endDate ? endDate : range.endDate,
-          revenue: m.revenue,
-          collectedRevenue: m.collectedRevenue,
-          unpaidRevenue: m.unpaidRevenue,
-          occupancy: m.occupancy,
-          previousRevenue: m.previousRevenue,
-          previousOccupancy: m.previousOccupancy,
-        };
-      });
-    }
-    // Weekly buckets (7-day chunks)
-    const buckets: {
-      key: string;
-      label: string;
-      startDate: string;
-      endDate: string;
-      revenue: number;
-      collectedRevenue: number;
-      unpaidRevenue: number;
-      occupancy: number;
-      previousRevenue: number | null;
-      previousOccupancy: number | null;
-    }[] = [];
-    for (let i = 0; i < dailyTrend.length; i += 7) {
-      const slice = dailyTrend.slice(i, i + 7);
-      const prevSlice = previousDailyPoints.slice(i, i + 7);
-      const rev = money(slice.reduce((s, d) => s + d.revenue, 0));
-      const col = money(slice.reduce((s, d) => s + d.collectedRevenue, 0));
-      const unp = money(slice.reduce((s, d) => s + d.unpaidRevenue, 0));
-      const occ = Number((slice.reduce((s, d) => s + d.occupancy, 0) / slice.length).toFixed(2));
-      const prevRev =
-        prevSlice.length > 0 ? money(prevSlice.reduce((s, d) => s + d.revenue, 0)) : null;
-      const prevOcc =
-        prevSlice.length > 0
-          ? Number((prevSlice.reduce((s, d) => s + d.occupancy, 0) / prevSlice.length).toFixed(2))
-          : null;
-      buckets.push({
-        key: slice[0].date,
-        label: slice[0].date,
-        startDate: slice[0].date,
-        endDate: slice[slice.length - 1].date,
-        revenue: rev,
-        collectedRevenue: col,
-        unpaidRevenue: unp,
-        occupancy: occ,
-        previousRevenue: prevRev,
-        previousOccupancy: prevOcc,
-      });
-    }
-    return buckets;
-  })();
-
-  // Channel summary + cancellations/no-shows by channel
-  const currentChannels = channelSummary(summary.entries);
-  const priorChannels = channelSummary(previous.entries);
-
-  const realBookingsInRange = records.filter(
-    (record) =>
-      !isStandaloneRecord(record) &&
-      !record.voided &&
-      record.checkIn &&
-      new Date(record.checkIn) >= start &&
-      new Date(record.checkIn) < end,
-  );
+  const realBookingsInRange =
+    end <= start
+      ? []
+      : records.filter(
+          (record) =>
+            !isStandaloneRecord(record) &&
+            !record.voided &&
+            record.checkIn &&
+            new Date(record.checkIn) >= start &&
+            new Date(record.checkIn) < end,
+        );
 
   const channelStatusCounts = new Map<string, { total: number; cancelled: number; noShow: number }>();
-  for (const b of realBookingsInRange) {
-    const id = b.platformId || "WALK";
-    const bucket = channelStatusCounts.get(id) ?? { total: 0, cancelled: 0, noShow: 0 };
-    bucket.total += 1;
-    if (b.status === "cancelled") bucket.cancelled += 1;
-    if (b.status === "noShow") bucket.noShow += 1;
-    channelStatusCounts.set(id, bucket);
-  }
-
-  const channels = [...new Set([...Object.keys(channelNames), ...currentChannels.keys()])].map(
-    (id) => {
-      const channel = currentChannels.get(id);
-      const priorChannel = priorChannels.get(id);
-      const bookings = channel?.ids.size ?? 0;
-      const rev = money(channel?.revenue ?? 0);
-      const prevRev = money(priorChannel?.revenue ?? 0);
-      const nights = channel?.nights ?? 0;
-      const statusCounts = channelStatusCounts.get(id) ?? { total: 0, cancelled: 0, noShow: 0 };
-      const cancellationRate =
-        statusCounts.total > 0
-          ? percent((statusCounts.cancelled + statusCounts.noShow) / statusCounts.total)
-          : 0;
-      return {
-        id,
-        name: channelNames[id] ?? id,
-        bookings,
-        revenue: rev,
-        previousRevenue: prevRev,
-        revenueChange: percentageChange(rev, prevRev),
-        averageNights: bookings ? Number((nights / bookings).toFixed(1)) : 0,
-        adr: nights > 0 ? money(rev / nights) : 0,
-        change: percentageChange(bookings, priorChannel?.ids.size ?? 0),
-        cancellations: statusCounts.cancelled,
-        noShows: statusCounts.noShow,
-        cancellationRate,
-      };
-    },
-  );
-
-  // Inventory (Dorm vs Private) & Room Groups
-  const allocated = allocateInventoryRevenue(summary.entries);
-  const priorAllocated = allocateInventoryRevenue(previous.entries);
-
-  const inventoryPerformance = (["dorm", "private"] as const).map((id) => {
-    const rooms = inventory.filter((room) => privateIds.has(room.id) === (id === "private"));
-    const roomSet = new Set(rooms.map((r) => r.id));
-    const groupCap = rooms.reduce((s, r) => s + r.capacity, 0);
-    const current = summarizeIndexedOccupancy(occupiedByDay, start, end, roomSet, groupCap);
-    const prior = summarizeIndexedOccupancy(
-      occupiedByDay,
-      previousStart,
-      previousEnd,
-      roomSet,
-      groupCap,
-    );
-    const availableNights = id === "private" ? rooms.length * current.days : current.availableBedNights;
-    const priorAvailableNights =
-      id === "private" ? rooms.length * prior.days : prior.availableBedNights;
-    const rate = availableNights > 0 ? money(allocated[id] / availableNights) : 0;
-    const priorRate = priorAvailableNights > 0 ? money(priorAllocated[id] / priorAvailableNights) : 0;
-    const invAdr = current.soldBedNights > 0 ? money(allocated[id] / current.soldBedNights) : 0;
-    const trend = dailyTrend.map((day) => {
-      const dayStart = new Date(`${day.date}T00:00:00+07:00`);
-      return {
-        date: day.date,
-        value: percent(
-          summarizeIndexedOccupancy(
-            occupiedByDay,
-            dayStart,
-            new Date(dayStart.getTime() + BUSINESS_DAY_MS),
-            roomSet,
-            groupCap,
-          ).occupancyRate,
-        ),
-      };
-    });
-    return {
-      id,
-      name: id === "private" ? "Private Room" : "Dormitory",
-      occupancy: percent(current.occupancyRate),
-      revenue: allocated[id],
-      rateLabel: id === "private" ? "RevPAR" : "RevPAB",
-      rate,
-      adr: invAdr,
-      soldBedNights: current.soldBedNights,
-      availableBedNights: current.availableBedNights,
-      changes: [
-        Number((percent(current.occupancyRate) - percent(prior.occupancyRate)).toFixed(1)),
-        percentageChange(allocated[id], priorAllocated[id]),
-        percentageChange(rate, priorRate),
-      ],
-      trend,
-    };
-  });
-
-  const roomGroups = ROOM_GROUPS.map((group) => {
-    const current = summarizeIndexedOccupancy(
-      occupiedByDay,
-      start,
-      end,
-      group.roomIds,
-      group.capacity,
-    );
-    const prior = summarizeIndexedOccupancy(
-      occupiedByDay,
-      previousStart,
-      previousEnd,
-      group.roomIds,
-      group.capacity,
-    );
-    const rev = allocated.byGroup.get(group.id) ?? 0;
-    const availableUnits =
-      group.category === "private" ? group.rooms.length * current.days : current.availableBedNights;
-    const rate = availableUnits > 0 ? money(rev / availableUnits) : 0;
-    const groupAdr = current.soldBedNights > 0 ? money(rev / current.soldBedNights) : 0;
-    return {
-      id: group.id,
-      name: group.name,
-      category: group.category,
-      capacity: group.capacity,
-      roomCount: group.rooms.length,
-      soldBedNights: current.soldBedNights,
-      availableBedNights: current.availableBedNights,
-      occupancy: percent(current.occupancyRate),
-      previousOccupancy: percent(prior.occupancyRate),
-      occupancyChange: Number(
-        (percent(current.occupancyRate) - percent(prior.occupancyRate)).toFixed(1),
-      ),
-      revenue: rev,
-      rateLabel: group.category === "private" ? "RevPAR" : "RevPAB",
-      rate,
-      adr: groupAdr,
-    };
-  });
-
-  // Revenue groups (existing breakdown)
-  const serviceTours = summary.serviceEntries
-    .filter((entry) => TOUR_SERVICE_TYPES.has(entry.transaction.type))
-    .reduce((sum, entry) => sum + entry.expectedRevenue, 0);
-  const baseCharges = (kind: "original" | "extension") =>
-    money(
-      summary.entries
-        .filter((entry) => entry.segment.kind === kind)
-        .reduce(
-          (sum, entry) =>
-            sum +
-            entry.grossRevenue -
-            entry.chargeAdjustments.reduce((total, adjustment) => total + adjustment.amount, 0),
-          0,
-        ),
-    );
-  const chargeAdjustments = summary.entries.reduce(
-    (sum, entry) =>
-      sum + entry.chargeAdjustments.reduce((total, adjustment) => total + adjustment.amount, 0),
-    0,
-  );
-  const revenueGroups = [
-    { label: "Accommodation", amount: baseCharges("original"), color: "#67cbd5", groupKey: "roomCharge-original" },
-    { label: "Extensions (Extra Nights)", amount: baseCharges("extension"), color: "#94d4ef", groupKey: "roomCharge-extension" },
-    { label: "Slow Boat / Tours", amount: money(serviceTours), color: "#f7c782", groupKey: null },
-    { label: "Other Services", amount: money(summary.grossServiceRevenue - serviceTours), color: "#b7a1e8", groupKey: null },
-    { label: "Refunds / Adjustments", amount: money(chargeAdjustments - summary.reductions), color: "#e791b1", groupKey: null },
-  ];
-
-  // Payment methods mix
-  const currentPayments = summarizePaymentMethods(summary);
-  const priorPayments = summarizePaymentMethods(previous);
-  const totalPaymentsAmount = PAID_METHODS.reduce((s, m) => s + Math.max(0, currentPayments[m]), 0);
-  const paymentMethods = PAID_METHODS.map((method) => {
-    const amount = money(currentPayments[method]);
-    const previousAmount = money(priorPayments[method]);
-    return {
-      method,
-      amount,
-      share: totalPaymentsAmount > 0 ? percent(Math.max(0, amount) / totalPaymentsAmount) : 0,
-      previousAmount,
-      change: percentageChange(amount, previousAmount),
-    };
-  });
-
-  // Itemized services & extras breakdown
-  const currentServices = summarizeServices(summary);
-  const priorServices = summarizeServices(previous);
-  const totalServicesRev = Array.from(currentServices.values()).reduce((s, v) => s + v.revenue, 0);
-  const serviceBreakdown = Array.from(currentServices.entries())
-    .map(([type, stats]) => {
-      const meta = SERVICE_META[type] ?? { label: type, category: "extras" as const };
-      const rev = money(stats.revenue);
-      const prevRev = money(priorServices.get(type)?.revenue ?? 0);
-      return {
-        type,
-        label: meta.label,
-        category: meta.category,
-        count: stats.count,
-        revenue: rev,
-        share: totalServicesRev > 0 ? percent(rev / totalServicesRev) : 0,
-        previousRevenue: prevRev,
-        change: percentageChange(rev, prevRev),
-      };
-    })
-    .sort((a, b) => b.revenue - a.revenue);
-
-  // Booking behavior & guest origins (privacy-safe aggregates only)
-  const activeBookingIds = new Set(summary.entries.map((e) => e.booking.bookingId));
-  const priorBookingIds = new Set(previous.entries.map((e) => e.booking.bookingId));
-  const totalNights = Array.from(currentChannels.values()).reduce((s, c) => s + c.nights, 0);
-
   let cancelledCount = 0;
   let noShowCount = 0;
   let earlyCheckoutCount = 0;
@@ -944,24 +429,33 @@ export const buildRangeAnalytics = (
   let activeCheckInCount = 0;
 
   for (const b of realBookingsInRange) {
+    const pid = b.platformId || "WALK";
+    const bucket = channelStatusCounts.get(pid) ?? { total: 0, cancelled: 0, noShow: 0 };
+    bucket.total += 1;
     if (b.status === "cancelled") {
+      bucket.cancelled += 1;
       cancelledCount += 1;
+      channelStatusCounts.set(pid, bucket);
       continue;
     }
     if (b.status === "noShow") {
+      bucket.noShow += 1;
       noShowCount += 1;
+      channelStatusCounts.set(pid, bucket);
       continue;
     }
+    channelStatusCounts.set(pid, bucket);
     activeCheckInCount += 1;
+
     if (b.checkout?.earlyCheckOut) earlyCheckoutCount += 1;
     if ((b.commercialSegments || []).some((seg) => seg.kind === "extension")) {
       extensionCount += 1;
     }
-    const createdAtValue =
-      (b as unknown as { createdAt?: Date | string }).createdAt ??
-      b.commercialSegments?.[0]?.createdAt;
-    if (createdAtValue && b.checkIn) {
-      const createdDay = businessDateStart(new Date(createdAtValue)).getTime();
+    const bookedAt =
+      (b as unknown as { createdAt?: Date }).createdAt ??
+      (b.commercialSegments || []).find((seg) => seg.kind === "original")?.createdAt;
+    if (bookedAt && b.checkIn) {
+      const createdDay = businessDateStart(new Date(bookedAt)).getTime();
       const checkInDay = businessDateStart(new Date(b.checkIn)).getTime();
       const leadDays = Math.max(0, Math.round((checkInDay - createdDay) / BUSINESS_DAY_MS));
       leadTimeSum += leadDays;
@@ -991,27 +485,8 @@ export const buildRangeAnalytics = (
     }
   }
 
+  const activeBookingIds = new Set(summary.entries.map((e) => e.booking.bookingId));
   const totalRangeBookings = realBookingsInRange.length;
-  const bookingBehavior = {
-    totalBookings: activeBookingIds.size,
-    checkInBookings: activeCheckInCount,
-    cancelledCount,
-    noShowCount,
-    cancellationRate: totalRangeBookings > 0 ? percent(cancelledCount / totalRangeBookings) : 0,
-    noShowRate: totalRangeBookings > 0 ? percent(noShowCount / totalRangeBookings) : 0,
-    extensionCount,
-    extensionRate: activeCheckInCount > 0 ? percent(extensionCount / activeCheckInCount) : 0,
-    earlyCheckoutCount,
-    avgLeadTimeDays: leadTimeSamples > 0 ? Number((leadTimeSum / leadTimeSamples).toFixed(1)) : 0,
-    avgLengthOfStay: losSamples > 0 ? Number((losSum / losSamples).toFixed(1)) : 0,
-    lengthOfStayDistribution: (
-      ["1 night", "2–3 nights", "4–6 nights", "7+ nights"] as const
-    ).map((bucket) => ({
-      bucket,
-      count: losBuckets[bucket],
-      share: losSamples > 0 ? percent(losBuckets[bucket] / losSamples) : 0,
-    })),
-  };
 
   const sortedNationalities = Array.from(nationalityCounts.entries()).sort((a, b) => b[1] - a[1]);
   const topNationalities = sortedNationalities.slice(0, 10).map(([countryCode, count]) => ({
@@ -1028,13 +503,828 @@ export const buildRangeAnalytics = (
     });
   }
 
-  const guestOrigins = {
-    recordedCount: recordedNationalityCount,
-    totalCount: activeCheckInCount,
-    topCountries: topNationalities,
+  return {
+    activeBookingIds,
+    channelStatusCounts,
+    bookingBehavior: {
+      totalBookings: activeBookingIds.size,
+      checkInBookings: activeCheckInCount,
+      totalAttempts: totalRangeBookings,
+      cancelledCount,
+      noShowCount,
+      cancellationRate: totalRangeBookings > 0 ? percent(cancelledCount / totalRangeBookings) : 0,
+      noShowRate: totalRangeBookings > 0 ? percent(noShowCount / totalRangeBookings) : 0,
+      extensionCount,
+      extensionRate: activeCheckInCount > 0 ? percent(extensionCount / activeCheckInCount) : 0,
+      earlyCheckoutCount,
+      avgLeadTimeDays: leadTimeSamples > 0 ? Number((leadTimeSum / leadTimeSamples).toFixed(1)) : 0,
+      avgLengthOfStay: losSamples > 0 ? Number((losSum / losSamples).toFixed(1)) : 0,
+      lengthOfStayDistribution: (
+        ["1 night", "2–3 nights", "4–6 nights", "7+ nights"] as const
+      ).map((bucket) => ({
+        bucket,
+        count: losBuckets[bucket],
+        share: losSamples > 0 ? percent(losBuckets[bucket] / losSamples) : 0,
+      })),
+    },
+    guestOrigins: {
+      recordedCount: recordedNationalityCount,
+      totalCount: activeCheckInCount,
+      completenessRate:
+        activeCheckInCount > 0 ? percent(recordedNationalityCount / activeCheckInCount) : 0,
+      topCountries: topNationalities,
+    },
+  };
+};
+
+export const buildRangeAnalytics = (
+  records: booking[],
+  blocks: OccupancyRoomBlock[],
+  options: AnalyticsPeriodOptions,
+  now = new Date(),
+) => {
+  const period = resolveAnalyticsPeriod(options, now);
+  const {
+    preset,
+    today,
+    latestCompletedDay,
+    requestedStartDate,
+    requestedEndDate,
+    requestedStart,
+    requestedEnd,
+    requestedDays,
+    hasCompletedDays,
+    isCappedAtCompletedDay,
+    startDate,
+    endDate,
+    start,
+    end,
+    days,
+    hasFuturePortion,
+    futureStartDate,
+    futureEndDate,
+    futureStart,
+    futureEnd,
+    futureDays,
+    compare,
+    previousStartDate,
+    previousEndDate,
+    previousStart,
+    previousEnd,
+    previousDays,
+    month,
+    previousMonth,
+    nextMonth,
+    nextMonthBounds,
+    liveCurrentMonth,
+    liveOutlookEnd,
+    legacyOutlookEnd,
+  } = period;
+
+  const summary = hasCompletedDays
+    ? summarizeExpectedStayRevenue(records, start, end)
+    : emptyEsrSummary();
+
+  const comparisonEnabled = compare !== "none" && hasCompletedDays && previousStart && previousEnd;
+  const previous = comparisonEnabled
+    ? summarizeExpectedStayRevenue(records, previousStart, previousEnd)
+    : emptyEsrSummary();
+
+  const futureSummary =
+    hasFuturePortion && futureStart && futureEnd
+      ? summarizeExpectedStayRevenue(records, futureStart, futureEnd)
+      : emptyEsrSummary();
+
+  const liveCurrentMonthStart = businessMonthBounds(liveCurrentMonth)!.start;
+  const occupancyWindows: Array<{ start: Date; end: Date }> = [
+    { start: requestedStart, end: legacyOutlookEnd },
+    { start: liveCurrentMonthStart, end: liveOutlookEnd },
+  ];
+  if (comparisonEnabled && previousStart && previousEnd) {
+    occupancyWindows.push({ start: previousStart, end: previousEnd });
+  }
+
+  const occupiedByDay = buildOccupiedRoomsIndex(records, occupancyWindows);
+
+  const occupancy = hasCompletedDays
+    ? summarizeIndexedOccupancy(occupiedByDay, start, end)
+    : {
+        days: 0,
+        soldBedNights: 0,
+        availableBedNights: 0,
+        soldRoomNights: 0,
+        availableRoomNights: 0,
+        occupancyRate: 0,
+        roomOccupancyRate: 0,
+      };
+
+  const priorOccupancy =
+    comparisonEnabled && previousStart && previousEnd
+      ? summarizeIndexedOccupancy(occupiedByDay, previousStart, previousEnd)
+      : {
+          days: 0,
+          soldBedNights: 0,
+          availableBedNights: 0,
+          soldRoomNights: 0,
+          availableRoomNights: 0,
+          occupancyRate: 0,
+          roomOccupancyRate: 0,
+        };
+
+  const roomRevenue = money(summary.entries.reduce((sum, entry) => sum + entry.expectedRevenue, 0));
+  const priorRoomRevenue = money(
+    previous.entries.reduce((sum, entry) => sum + entry.expectedRevenue, 0),
+  );
+  const serviceRevenue = money(
+    summary.serviceEntries.reduce((sum, entry) => sum + entry.expectedRevenue, 0),
+  );
+
+  const revpab = occupancy.availableBedNights > 0 ? money(roomRevenue / occupancy.availableBedNights) : 0;
+  const priorRevpab =
+    priorOccupancy.availableBedNights > 0
+      ? money(priorRoomRevenue / priorOccupancy.availableBedNights)
+      : 0;
+
+  const adr = occupancy.soldBedNights > 0 ? money(roomRevenue / occupancy.soldBedNights) : 0;
+  const priorAdr =
+    priorOccupancy.soldBedNights > 0 ? money(priorRoomRevenue / priorOccupancy.soldBedNights) : 0;
+
+  const collectedRevenue = money(summary.collectedRevenue);
+  const priorCollectedRevenue = money(previous.collectedRevenue);
+  const collectionRate =
+    summary.expectedStayRevenue > 0
+      ? percent(summary.collectedRevenue / summary.expectedStayRevenue)
+      : 0;
+
+  const currentBehavior = summarizeBookingBehavior(records, summary, start, end);
+  const priorBehavior =
+    comparisonEnabled && previousStart && previousEnd
+      ? summarizeBookingBehavior(records, previous, previousStart, previousEnd)
+      : summarizeBookingBehavior([], emptyEsrSummary(), start, start);
+
+  const comparisonHasData = Boolean(
+    comparisonEnabled &&
+      (previous.expectedStayRevenue !== 0 ||
+        priorOccupancy.soldBedNights > 0 ||
+        priorBehavior.activeBookingIds.size > 0),
+  );
+
+  const currentDaily = buildDailyRevenueMaps(summary);
+  const previousDaily = buildDailyRevenueMaps(previous);
+  const futureDaily = buildDailyRevenueMaps(futureSummary);
+
+  // Historical daily trend (strictly completed days in [start, end))
+  const dailyTrend: {
+    date: string;
+    revenue: number;
+    collectedRevenue: number;
+    unpaidRevenue: number;
+    occupancy: number;
+    adr: number;
+    revpab: number;
+    isFuture?: boolean;
+  }[] = [];
+
+  const dowAgg = Array.from({ length: 7 }, () => ({
+    occupancySum: 0,
+    revenueSum: 0,
+    sampleDays: 0,
+  }));
+
+  for (let time = start.getTime(); time < end.getTime(); time += BUSINESS_DAY_MS) {
+    const date = new Date(time);
+    const key = businessDateKey(date);
+    const dayOccObj = summarizeIndexedOccupancy(occupiedByDay, date, new Date(time + BUSINESS_DAY_MS));
+    const dayOcc = percent(dayOccObj.occupancyRate);
+    const dayRev = money(currentDaily.revenue.get(key) ?? 0);
+    const dayRoomRev = money(currentDaily.roomRevenue.get(key) ?? 0);
+    const dayCollected = money(currentDaily.collected.get(key) ?? 0);
+    const dayUnpaid = money(currentDaily.unpaid.get(key) ?? 0);
+    const dayAdr = dayOccObj.soldBedNights > 0 ? money(dayRoomRev / dayOccObj.soldBedNights) : 0;
+    const dayRevpab =
+      dayOccObj.availableBedNights > 0 ? money(dayRoomRev / dayOccObj.availableBedNights) : 0;
+
+    dailyTrend.push({
+      date: key,
+      revenue: dayRev,
+      collectedRevenue: dayCollected,
+      unpaidRevenue: dayUnpaid,
+      occupancy: dayOcc,
+      adr: dayAdr,
+      revpab: dayRevpab,
+    });
+
+    const [y, m, d] = key.split("-").map(Number);
+    const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    const monIdx = (utcDay + 6) % 7;
+    dowAgg[monIdx].occupancySum += dayOcc;
+    dowAgg[monIdx].revenueSum += dayRev;
+    dowAgg[monIdx].sampleDays += 1;
+  }
+
+  // Future on-the-books daily points (kept strictly separate from historical KPIs)
+  const futureDailyPoints: {
+    date: string;
+    revenue: number;
+    collectedRevenue: number;
+    unpaidRevenue: number;
+    occupancy: number;
+    adr: number;
+    revpab: number;
+  }[] = [];
+
+  if (hasFuturePortion && futureStart && futureEnd) {
+    for (let time = futureStart.getTime(); time < futureEnd.getTime(); time += BUSINESS_DAY_MS) {
+      const date = new Date(time);
+      const key = businessDateKey(date);
+      const dayOccObj = summarizeIndexedOccupancy(
+        occupiedByDay,
+        date,
+        new Date(time + BUSINESS_DAY_MS),
+      );
+      const dayRev = money(futureDaily.revenue.get(key) ?? 0);
+      const dayRoomRev = money(futureDaily.roomRevenue.get(key) ?? 0);
+      futureDailyPoints.push({
+        date: key,
+        revenue: dayRev,
+        collectedRevenue: money(futureDaily.collected.get(key) ?? 0),
+        unpaidRevenue: money(futureDaily.unpaid.get(key) ?? 0),
+        occupancy: percent(dayOccObj.occupancyRate),
+        adr: dayOccObj.soldBedNights > 0 ? money(dayRoomRev / dayOccObj.soldBedNights) : 0,
+        revpab:
+          dayOccObj.availableBedNights > 0 ? money(dayRoomRev / dayOccObj.availableBedNights) : 0,
+      });
+    }
+  }
+
+  // Previous daily series aligned to historical period
+  const previousDailyPoints: {
+    date: string;
+    revenue: number;
+    occupancy: number;
+    adr: number;
+    revpab: number;
+  }[] = [];
+
+  if (comparisonEnabled && previousStart && previousEnd) {
+    for (let time = previousStart.getTime(); time < previousEnd.getTime(); time += BUSINESS_DAY_MS) {
+      const date = new Date(time);
+      const key = businessDateKey(date);
+      const dayOccObj = summarizeIndexedOccupancy(
+        occupiedByDay,
+        date,
+        new Date(time + BUSINESS_DAY_MS),
+      );
+      const dayRoomRev = money(previousDaily.roomRevenue.get(key) ?? 0);
+      previousDailyPoints.push({
+        date: key,
+        revenue: money(previousDaily.revenue.get(key) ?? 0),
+        occupancy: percent(dayOccObj.occupancyRate),
+        adr: dayOccObj.soldBedNights > 0 ? money(dayRoomRev / dayOccObj.soldBedNights) : 0,
+        revpab:
+          dayOccObj.availableBedNights > 0 ? money(dayRoomRev / dayOccObj.availableBedNights) : 0,
+      });
+    }
+  }
+
+  // Monthly trend across historical completed months
+  const monthsInSpan: string[] = [];
+  if (hasCompletedDays) {
+    let cursorMonth = startDate.slice(0, 7);
+    const endMonthKey = endDate.slice(0, 7);
+    while (cursorMonth <= endMonthKey) {
+      monthsInSpan.push(cursorMonth);
+      cursorMonth = shiftBusinessMonth(cursorMonth, 1);
+    }
+  }
+
+  const prevMonthsInSpan: string[] = [];
+  if (comparisonEnabled && previousStartDate && previousEndDate) {
+    let prevCursorMonth = previousStartDate.slice(0, 7);
+    const prevEndMonthKey = previousEndDate.slice(0, 7);
+    while (prevCursorMonth <= prevEndMonthKey) {
+      prevMonthsInSpan.push(prevCursorMonth);
+      prevCursorMonth = shiftBusinessMonth(prevCursorMonth, 1);
+    }
+  }
+
+  const monthlyTrend = monthsInSpan.map((mKey, index) => {
+    const mBounds = businessMonthBounds(mKey)!;
+    const mStart = new Date(Math.max(mBounds.start.getTime(), start.getTime()));
+    const mEnd = new Date(Math.min(mBounds.end.getTime(), end.getTime()));
+    const mOcc = summarizeIndexedOccupancy(occupiedByDay, mStart, mEnd);
+    const fullMonthDays = Math.round((mBounds.end.getTime() - mBounds.start.getTime()) / BUSINESS_DAY_MS);
+    const isPartial = mOcc.days < fullMonthDays;
+
+    let mRev = 0;
+    let mCol = 0;
+    let mUnpaid = 0;
+    let mRoomRev = 0;
+    for (let t = mStart.getTime(); t < mEnd.getTime(); t += BUSINESS_DAY_MS) {
+      const k = businessDateKey(new Date(t));
+      mRev += currentDaily.revenue.get(k) ?? 0;
+      mCol += currentDaily.collected.get(k) ?? 0;
+      mUnpaid += currentDaily.unpaid.get(k) ?? 0;
+      mRoomRev += currentDaily.roomRevenue.get(k) ?? 0;
+    }
+
+    const mBookingIds = new Set(
+      summary.entries
+        .filter((e) => e.start >= mStart && e.start < mEnd)
+        .map((e) => e.booking.bookingId),
+    );
+
+    const prevKey = comparisonEnabled ? (prevMonthsInSpan[index] ?? null) : null;
+    let prevRev: number | null = null;
+    let prevOccPct: number | null = null;
+    let prevAdrVal: number | null = null;
+    let prevRevpabVal: number | null = null;
+    let prevSliceStartDate: string | null = null;
+    let prevSliceEndDate: string | null = null;
+
+    if (prevKey && previousStart && previousEnd) {
+      const pBounds = businessMonthBounds(prevKey)!;
+      const pStart = new Date(Math.max(pBounds.start.getTime(), previousStart.getTime()));
+      const pEnd = new Date(Math.min(pBounds.end.getTime(), previousEnd.getTime()));
+      if (pEnd > pStart) {
+        let pSum = 0;
+        let pRoomSum = 0;
+        for (let t = pStart.getTime(); t < pEnd.getTime(); t += BUSINESS_DAY_MS) {
+          const pk = businessDateKey(new Date(t));
+          pSum += previousDaily.revenue.get(pk) ?? 0;
+          pRoomSum += previousDaily.roomRevenue.get(pk) ?? 0;
+        }
+        const pOcc = summarizeIndexedOccupancy(occupiedByDay, pStart, pEnd);
+        prevRev = money(pSum);
+        prevOccPct = percent(pOcc.occupancyRate);
+        prevAdrVal = pOcc.soldBedNights > 0 ? money(pRoomSum / pOcc.soldBedNights) : 0;
+        prevRevpabVal = pOcc.availableBedNights > 0 ? money(pRoomSum / pOcc.availableBedNights) : 0;
+        prevSliceStartDate = businessDateKey(pStart);
+        prevSliceEndDate = businessDateKey(new Date(pEnd.getTime() - BUSINESS_DAY_MS));
+      }
+    }
+
+    return {
+      month: mKey,
+      revenue: money(mRev),
+      collectedRevenue: money(mCol),
+      unpaidRevenue: money(mUnpaid),
+      occupancy: percent(mOcc.occupancyRate),
+      revpab: mOcc.availableBedNights > 0 ? money(mRoomRev / mOcc.availableBedNights) : 0,
+      adr: mOcc.soldBedNights > 0 ? money(mRoomRev / mOcc.soldBedNights) : 0,
+      bookings: mBookingIds.size,
+      isPartial,
+      previousMonth: prevKey,
+      previousStartDate: prevSliceStartDate,
+      previousEndDate: prevSliceEndDate,
+      previousRevenue: prevRev,
+      previousOccupancy: prevOccPct,
+      previousAdr: prevAdrVal,
+      previousRevpab: prevRevpabVal,
+    };
+  });
+
+  // Granularity: <= 31 days -> day, 32..95 days (2-3 months) -> week, > 95 days -> month
+  const granularity: AnalyticsGranularity =
+    requestedDays <= 31 ? "day" : requestedDays <= 95 ? "week" : "month";
+
+  const trendPoints = (() => {
+    if (granularity === "day") {
+      const historicalPoints = dailyTrend.map((day, idx) => {
+        const prev = comparisonEnabled ? previousDailyPoints[idx] : undefined;
+        return {
+          key: day.date,
+          label: day.date,
+          startDate: day.date,
+          endDate: day.date,
+          revenue: day.revenue,
+          collectedRevenue: day.collectedRevenue,
+          unpaidRevenue: day.unpaidRevenue,
+          occupancy: day.occupancy,
+          adr: day.adr,
+          revpab: day.revpab,
+          previousRevenue: prev?.revenue ?? null,
+          previousOccupancy: prev?.occupancy ?? null,
+          previousAdr: prev?.adr ?? null,
+          previousRevpab: prev?.revpab ?? null,
+          previousStartDate: prev?.date ?? null,
+          previousEndDate: prev?.date ?? null,
+          isPartial: false,
+          isFuture: false,
+        };
+      });
+      const futurePoints = futureDailyPoints.map((day) => ({
+        key: day.date,
+        label: day.date,
+        startDate: day.date,
+        endDate: day.date,
+        revenue: day.revenue,
+        collectedRevenue: day.collectedRevenue,
+        unpaidRevenue: day.unpaidRevenue,
+        occupancy: day.occupancy,
+        adr: day.adr,
+        revpab: day.revpab,
+        previousRevenue: null,
+        previousOccupancy: null,
+        previousAdr: null,
+        previousRevpab: null,
+        previousStartDate: null,
+        previousEndDate: null,
+        isPartial: false,
+        isFuture: true,
+      }));
+      return [...historicalPoints, ...futurePoints];
+    }
+
+    if (granularity === "month") {
+      return monthlyTrend.map((m) => {
+        const range = businessMonthDateRange(m.month)!;
+        return {
+          key: m.month,
+          label: m.month,
+          startDate: range.startDate < startDate ? startDate : range.startDate,
+          endDate: range.endDate > endDate ? endDate : range.endDate,
+          revenue: m.revenue,
+          collectedRevenue: m.collectedRevenue,
+          unpaidRevenue: m.unpaidRevenue,
+          occupancy: m.occupancy,
+          adr: m.adr,
+          revpab: m.revpab,
+          previousRevenue: m.previousRevenue,
+          previousOccupancy: m.previousOccupancy,
+          previousAdr: m.previousAdr,
+          previousRevpab: m.previousRevpab,
+          previousStartDate: m.previousStartDate,
+          previousEndDate: m.previousEndDate,
+          isPartial: m.isPartial,
+          isFuture: false,
+        };
+      });
+    }
+
+    // Weekly buckets (7-day chunks) over historical completed days
+    const buckets: {
+      key: string;
+      label: string;
+      startDate: string;
+      endDate: string;
+      revenue: number;
+      collectedRevenue: number;
+      unpaidRevenue: number;
+      occupancy: number;
+      adr: number;
+      revpab: number;
+      previousRevenue: number | null;
+      previousOccupancy: number | null;
+      previousAdr: number | null;
+      previousRevpab: number | null;
+      previousStartDate: string | null;
+      previousEndDate: string | null;
+      isPartial: boolean;
+      isFuture: boolean;
+    }[] = [];
+
+    for (let i = 0; i < dailyTrend.length; i += 7) {
+      const slice = dailyTrend.slice(i, i + 7);
+      const prevSlice = comparisonEnabled ? previousDailyPoints.slice(i, i + 7) : [];
+      const bStart = new Date(`${slice[0].date}T00:00:00+07:00`);
+      const bEnd = new Date(new Date(`${slice[slice.length - 1].date}T00:00:00+07:00`).getTime() + BUSINESS_DAY_MS);
+      const bOcc = summarizeIndexedOccupancy(occupiedByDay, bStart, bEnd);
+      const bRoomRev = slice.reduce((s, d) => s + (currentDaily.roomRevenue.get(d.date) ?? 0), 0);
+
+      let prevRev: number | null = null;
+      let prevOcc: number | null = null;
+      let prevAdrVal: number | null = null;
+      let prevRevpabVal: number | null = null;
+      if (prevSlice.length > 0) {
+        const pStart = new Date(`${prevSlice[0].date}T00:00:00+07:00`);
+        const pEnd = new Date(
+          new Date(`${prevSlice[prevSlice.length - 1].date}T00:00:00+07:00`).getTime() + BUSINESS_DAY_MS,
+        );
+        const pOccObj = summarizeIndexedOccupancy(occupiedByDay, pStart, pEnd);
+        const pRoomRev = prevSlice.reduce((s, d) => s + (previousDaily.roomRevenue.get(d.date) ?? 0), 0);
+        prevRev = money(prevSlice.reduce((s, d) => s + d.revenue, 0));
+        prevOcc = percent(pOccObj.occupancyRate);
+        prevAdrVal = pOccObj.soldBedNights > 0 ? money(pRoomRev / pOccObj.soldBedNights) : 0;
+        prevRevpabVal = pOccObj.availableBedNights > 0 ? money(pRoomRev / pOccObj.availableBedNights) : 0;
+      }
+
+      buckets.push({
+        key: slice[0].date,
+        label: slice[0].date,
+        startDate: slice[0].date,
+        endDate: slice[slice.length - 1].date,
+        revenue: money(slice.reduce((s, d) => s + d.revenue, 0)),
+        collectedRevenue: money(slice.reduce((s, d) => s + d.collectedRevenue, 0)),
+        unpaidRevenue: money(slice.reduce((s, d) => s + d.unpaidRevenue, 0)),
+        occupancy: percent(bOcc.occupancyRate),
+        adr: bOcc.soldBedNights > 0 ? money(bRoomRev / bOcc.soldBedNights) : 0,
+        revpab: bOcc.availableBedNights > 0 ? money(bRoomRev / bOcc.availableBedNights) : 0,
+        previousRevenue: prevRev,
+        previousOccupancy: prevOcc,
+        previousAdr: prevAdrVal,
+        previousRevpab: prevRevpabVal,
+        previousStartDate: prevSlice[0]?.date ?? null,
+        previousEndDate: prevSlice[prevSlice.length - 1]?.date ?? null,
+        isPartial: slice.length < 7,
+        isFuture: false,
+      });
+    }
+
+    return buckets;
+  })();
+
+  // Channels
+  const currentChannels = channelSummary(summary.entries);
+  const priorChannels = channelSummary(previous.entries);
+  const channels = [...new Set([...Object.keys(channelNames), ...currentChannels.keys()])].map(
+    (id) => {
+      const channel = currentChannels.get(id);
+      const priorChannel = priorChannels.get(id);
+      const bookings = channel?.ids.size ?? 0;
+      const rev = money(channel?.revenue ?? 0);
+      const prevRev = money(priorChannel?.revenue ?? 0);
+      const nights = channel?.nights ?? 0;
+      const statusCounts = currentBehavior.channelStatusCounts.get(id) ?? {
+        total: 0,
+        cancelled: 0,
+        noShow: 0,
+      };
+      const cancellationRate =
+        statusCounts.total > 0
+          ? percent((statusCounts.cancelled + statusCounts.noShow) / statusCounts.total)
+          : 0;
+      return {
+        id,
+        name: channelNames[id] ?? id,
+        bookings,
+        previousBookings: comparisonEnabled ? (priorChannel?.ids.size ?? 0) : null,
+        revenue: rev,
+        previousRevenue: comparisonEnabled ? prevRev : 0,
+        revenueChange: comparisonEnabled ? percentageChange(rev, prevRev) : null,
+        averageNights: bookings ? Number((nights / bookings).toFixed(1)) : 0,
+        adr: nights > 0 ? money(rev / nights) : 0,
+        change: comparisonEnabled ? percentageChange(bookings, priorChannel?.ids.size ?? 0) : null,
+        cancellations: statusCounts.cancelled,
+        noShows: statusCounts.noShow,
+        cancellationRate,
+      };
+    },
+  );
+
+  // Inventory (Dorm vs Private) & Room Groups with clear bed-nights vs room-nights units
+  const allocated = allocateInventoryRevenue(summary.entries);
+  const priorAllocated = allocateInventoryRevenue(previous.entries);
+
+  const inventoryPerformance = (["dorm", "private"] as const).map((id) => {
+    const rooms = inventory.filter((room) => privateIds.has(room.id) === (id === "private"));
+    const roomSet = new Set(rooms.map((r) => r.id));
+    const groupCap = rooms.reduce((s, r) => s + r.capacity, 0);
+    const current = hasCompletedDays
+      ? summarizeIndexedOccupancy(occupiedByDay, start, end, roomSet, groupCap, rooms.length)
+      : {
+          days: 0,
+          soldBedNights: 0,
+          availableBedNights: 0,
+          soldRoomNights: 0,
+          availableRoomNights: 0,
+          occupancyRate: 0,
+          roomOccupancyRate: 0,
+        };
+    const prior =
+      comparisonEnabled && previousStart && previousEnd
+        ? summarizeIndexedOccupancy(
+            occupiedByDay,
+            previousStart,
+            previousEnd,
+            roomSet,
+            groupCap,
+            rooms.length,
+          )
+        : {
+            days: 0,
+            soldBedNights: 0,
+            availableBedNights: 0,
+            soldRoomNights: 0,
+            availableRoomNights: 0,
+            occupancyRate: 0,
+            roomOccupancyRate: 0,
+          };
+
+    const isPrivate = id === "private";
+    const soldUnits = isPrivate ? current.soldRoomNights : current.soldBedNights;
+    const availableUnits = isPrivate ? current.availableRoomNights : current.availableBedNights;
+    const priorAvailableUnits = isPrivate ? prior.availableRoomNights : prior.availableBedNights;
+    const rate = availableUnits > 0 ? money(allocated[id] / availableUnits) : 0;
+    const priorRate = priorAvailableUnits > 0 ? money(priorAllocated[id] / priorAvailableUnits) : 0;
+    const invAdr = soldUnits > 0 ? money(allocated[id] / soldUnits) : 0;
+
+    const trend = dailyTrend.map((day) => {
+      const dayStart = new Date(`${day.date}T00:00:00+07:00`);
+      const occ = summarizeIndexedOccupancy(
+        occupiedByDay,
+        dayStart,
+        new Date(dayStart.getTime() + BUSINESS_DAY_MS),
+        roomSet,
+        groupCap,
+        rooms.length,
+      );
+      return {
+        date: day.date,
+        value: percent(occ.occupancyRate),
+      };
+    });
+
+    return {
+      id,
+      name: isPrivate ? "Private Room" : "Dormitory",
+      occupancy: percent(current.occupancyRate),
+      roomOccupancy: percent(current.roomOccupancyRate),
+      previousOccupancy: comparisonEnabled ? percent(prior.occupancyRate) : null,
+      revenue: allocated[id],
+      previousRevenue: comparisonEnabled ? priorAllocated[id] : null,
+      rateLabel: isPrivate ? "RevPAR" : "RevPAB",
+      rate,
+      previousRate: comparisonEnabled ? priorRate : null,
+      adr: invAdr,
+      soldBedNights: current.soldBedNights,
+      availableBedNights: current.availableBedNights,
+      soldUnits,
+      availableUnits,
+      unitLabel: isPrivate ? ("room-nights" as const) : ("bed-nights" as const),
+      changes: comparisonEnabled
+        ? [
+            Number((percent(current.occupancyRate) - percent(prior.occupancyRate)).toFixed(1)),
+            percentageChange(allocated[id], priorAllocated[id]),
+            percentageChange(rate, priorRate),
+          ]
+        : [null, null, null],
+      trend,
+    };
+  });
+
+  const roomGroups = ROOM_GROUPS.map((group) => {
+    const current = hasCompletedDays
+      ? summarizeIndexedOccupancy(
+          occupiedByDay,
+          start,
+          end,
+          group.roomIds,
+          group.capacity,
+          group.rooms.length,
+        )
+      : {
+          days: 0,
+          soldBedNights: 0,
+          availableBedNights: 0,
+          soldRoomNights: 0,
+          availableRoomNights: 0,
+          occupancyRate: 0,
+          roomOccupancyRate: 0,
+        };
+    const prior =
+      comparisonEnabled && previousStart && previousEnd
+        ? summarizeIndexedOccupancy(
+            occupiedByDay,
+            previousStart,
+            previousEnd,
+            group.roomIds,
+            group.capacity,
+            group.rooms.length,
+          )
+        : {
+            days: 0,
+            soldBedNights: 0,
+            availableBedNights: 0,
+            soldRoomNights: 0,
+            availableRoomNights: 0,
+            occupancyRate: 0,
+            roomOccupancyRate: 0,
+          };
+
+    const isPrivate = group.category === "private";
+    const rev = allocated.byGroup.get(group.id) ?? 0;
+    const soldUnits = isPrivate ? current.soldRoomNights : current.soldBedNights;
+    const availableUnits = isPrivate ? current.availableRoomNights : current.availableBedNights;
+    const rate = availableUnits > 0 ? money(rev / availableUnits) : 0;
+    const groupAdr = soldUnits > 0 ? money(rev / soldUnits) : 0;
+
+    return {
+      id: group.id,
+      name: group.name,
+      category: group.category,
+      capacity: group.capacity,
+      roomCount: group.rooms.length,
+      soldBedNights: current.soldBedNights,
+      availableBedNights: current.availableBedNights,
+      soldUnits,
+      availableUnits,
+      unitLabel: isPrivate ? ("room-nights" as const) : ("bed-nights" as const),
+      occupancy: percent(current.occupancyRate),
+      previousOccupancy: comparisonEnabled ? percent(prior.occupancyRate) : null,
+      occupancyChange: comparisonEnabled
+        ? Number((percent(current.occupancyRate) - percent(prior.occupancyRate)).toFixed(1))
+        : null,
+      revenue: rev,
+      rateLabel: isPrivate ? "RevPAR" : "RevPAB",
+      rate,
+      adr: groupAdr,
+    };
+  });
+
+  // Revenue breakdown groups
+  const serviceTours = summary.serviceEntries
+    .filter((entry) => TOUR_SERVICE_TYPES.has(entry.transaction.type))
+    .reduce((sum, entry) => sum + entry.expectedRevenue, 0);
+  const baseCharges = (kind: "original" | "extension") =>
+    money(
+      summary.entries
+        .filter((entry) => entry.segment.kind === kind)
+        .reduce(
+          (sum, entry) =>
+            sum +
+            entry.grossRevenue -
+            entry.chargeAdjustments.reduce((total, adjustment) => total + adjustment.amount, 0),
+          0,
+        ),
+    );
+  const chargeAdjustments = summary.entries.reduce(
+    (sum, entry) =>
+      sum + entry.chargeAdjustments.reduce((total, adjustment) => total + adjustment.amount, 0),
+    0,
+  );
+  const revenueGroups = [
+    { label: "Accommodation", amount: baseCharges("original"), color: "#67cbd5", groupKey: "roomCharge-original" },
+    { label: "Extensions (Extra Nights)", amount: baseCharges("extension"), color: "#94d4ef", groupKey: "roomCharge-extension" },
+    { label: "Slow Boat / Tours", amount: money(serviceTours), color: "#f7c782", groupKey: null },
+    { label: "Other Services", amount: money(summary.grossServiceRevenue - serviceTours), color: "#b7a1e8", groupKey: null },
+    { label: "Refunds / Adjustments", amount: money(chargeAdjustments - summary.reductions), color: "#e791b1", groupKey: null },
+  ];
+
+  // Payment methods (legacy all-5 + clean paid-only vs unpaid status separation)
+  const currentPayments = summarizePaymentMethods(summary);
+  const priorPayments = summarizePaymentMethods(previous);
+  const totalAllPayments = ALL_PAYMENT_METHODS.reduce((s, m) => s + Math.max(0, currentPayments[m]), 0);
+  const paymentMethods = ALL_PAYMENT_METHODS.map((method) => {
+    const amount = money(currentPayments[method]);
+    const previousAmount = money(priorPayments[method]);
+    return {
+      method,
+      amount,
+      share: totalAllPayments > 0 ? percent(Math.max(0, amount) / totalAllPayments) : 0,
+      previousAmount: comparisonEnabled ? previousAmount : 0,
+      change: comparisonEnabled ? percentageChange(amount, previousAmount) : null,
+    };
+  });
+
+  const totalPaidAmount = PAID_ONLY_METHODS.reduce((s, m) => s + Math.max(0, currentPayments[m]), 0);
+  const paidPaymentMethods = PAID_ONLY_METHODS.map((method) => {
+    const amount = money(currentPayments[method]);
+    const previousAmount = money(priorPayments[method]);
+    return {
+      method,
+      amount,
+      share: totalPaidAmount > 0 ? percent(Math.max(0, amount) / totalPaidAmount) : 0,
+      previousAmount: comparisonEnabled ? previousAmount : null,
+      change: comparisonEnabled ? percentageChange(amount, previousAmount) : null,
+    };
+  });
+
+  const unpaidSummary = {
+    amount: money(currentPayments.Unpaid),
+    shareOfStayRevenue:
+      summary.expectedStayRevenue > 0
+        ? percent(Math.max(0, currentPayments.Unpaid) / summary.expectedStayRevenue)
+        : 0,
+    previousAmount: comparisonEnabled ? money(priorPayments.Unpaid) : null,
+    change: comparisonEnabled
+      ? percentageChange(money(currentPayments.Unpaid), money(priorPayments.Unpaid))
+      : null,
   };
 
-  // Day-of-week patterns
+  // Itemized services & extras breakdown
+  const currentServices = summarizeServices(summary);
+  const priorServices = summarizeServices(previous);
+  const totalServicesRev = Array.from(currentServices.values()).reduce((s, v) => s + v.revenue, 0);
+  const serviceBreakdown = Array.from(currentServices.entries())
+    .map(([type, stats]) => {
+      const meta = SERVICE_META[type] ?? { label: type, category: "extras" as const };
+      const rev = money(stats.revenue);
+      const prevRev = money(priorServices.get(type)?.revenue ?? 0);
+      return {
+        type,
+        label: meta.label,
+        category: meta.category,
+        count: stats.count,
+        revenue: rev,
+        share: totalServicesRev > 0 ? percent(rev / totalServicesRev) : 0,
+        previousRevenue: comparisonEnabled ? prevRev : 0,
+        change: comparisonEnabled ? percentageChange(rev, prevRev) : null,
+      };
+    })
+    .sort((a, b) => b.revenue - a.revenue);
+
+  // Day-of-week patterns (historical completed days only)
   const dayOfWeek = DAY_OF_WEEK_LABELS.map((label, idx) => ({
     dayIndex: idx,
     label,
@@ -1047,13 +1337,71 @@ export const buildRangeAnalytics = (
     sampleDays: dowAgg[idx].sampleDays,
   }));
 
-  // Forward outlook (anchored to end of selected range)
+  // On-the-books summary for future portion of requested range (when range includes today/future)
+  const onTheBooks =
+    hasFuturePortion && futureStart && futureEnd && futureStartDate && futureEndDate
+      ? (() => {
+          const futOcc = summarizeIndexedOccupancy(occupiedByDay, futureStart, futureEnd);
+          const futBookingIds = new Set(futureSummary.entries.map((e) => e.booking.bookingId));
+          return {
+            startDate: futureStartDate,
+            endDate: futureEndDate,
+            days: futureDays,
+            stayRevenue: futureSummary.expectedStayRevenue,
+            occupancy: percent(futOcc.occupancyRate),
+            reservedBedNights: futOcc.soldBedNights,
+            availableBedNights: futOcc.availableBedNights,
+            remainingAvailableBedNights: Math.max(0, futOcc.availableBedNights - futOcc.soldBedNights),
+            bookingsCount: futBookingIds.size,
+          };
+        })()
+      : null;
+
+  // DECOUPLED LIVE FORWARD OUTLOOK — ALWAYS anchored to today in Asia/Bangkok (3 non-overlapping calendar months)
+  const todayStart = new Date(`${today}T00:00:00+07:00`);
+  const upcomingMonths = [0, 1, 2].map((offset) => {
+    const mKey = shiftBusinessMonth(liveCurrentMonth, offset);
+    const bounds = businessMonthBounds(mKey)!;
+    const range = businessMonthDateRange(mKey)!;
+    const isCurrentMonth = offset === 0;
+    const fullOcc = summarizeIndexedOccupancy(occupiedByDay, bounds.start, bounds.end);
+    const remainingStart = isCurrentMonth && todayStart > bounds.start ? todayStart : bounds.start;
+    const remOcc = summarizeIndexedOccupancy(occupiedByDay, remainingStart, bounds.end);
+    const totalDays = (bounds.end.getTime() - bounds.start.getTime()) / BUSINESS_DAY_MS;
+    const bars = Array.from({ length: 7 }, (_, index) => {
+      const from = new Date(
+        bounds.start.getTime() + Math.floor((index * totalDays) / 7) * BUSINESS_DAY_MS,
+      );
+      const to = new Date(
+        bounds.start.getTime() + Math.floor(((index + 1) * totalDays) / 7) * BUSINESS_DAY_MS,
+      );
+      return percent(summarizeIndexedOccupancy(occupiedByDay, from, to).occupancyRate);
+    });
+    return {
+      month: mKey,
+      isCurrentMonth,
+      startDate: range.startDate,
+      endDate: range.endDate,
+      remainingStartDate: businessDateKey(remainingStart),
+      bookedOccupancy: percent(fullOcc.occupancyRate),
+      remainingOccupancy: percent(remOcc.occupancyRate),
+      reservedBedNights: remOcc.soldBedNights,
+      availableBedNights: remOcc.availableBedNights,
+      remainingAvailableBedNights: Math.max(0, remOcc.availableBedNights - remOcc.soldBedNights),
+      fullMonthReservedBedNights: fullOcc.soldBedNights,
+      fullMonthAvailableBedNights: fullOcc.availableBedNights,
+      calendarDate: isCurrentMonth ? today : range.startDate,
+      bars,
+    };
+  });
+
+  // Legacy outlook kept for backwards compatibility with existing unit/integration tests
   const outlook = [
     { title: "Next Month", start: nextMonthBounds.start, end: nextMonthBounds.end },
     ...[30, 60, 90].map((windowDays) => ({
       title: `${windowDays} Days`,
-      start: end,
-      end: new Date(end.getTime() + windowDays * BUSINESS_DAY_MS),
+      start: requestedEnd,
+      end: new Date(requestedEnd.getTime() + windowDays * BUSINESS_DAY_MS),
     })),
   ].map((window) => {
     const totalDays = (window.end.getTime() - window.start.getTime()) / BUSINESS_DAY_MS;
@@ -1076,6 +1424,7 @@ export const buildRangeAnalytics = (
   });
 
   const roomBlocksSummary = summarizeRoomBlocks(blocks, start, end);
+  const totalNights = Array.from(currentChannels.values()).reduce((s, c) => s + c.nights, 0);
 
   return {
     month,
@@ -1085,10 +1434,29 @@ export const buildRangeAnalytics = (
       startDate,
       endDate,
       days,
+      requestedStartDate,
+      requestedEndDate,
+      requestedDays,
+      today,
+      latestCompletedDay,
+      hasCompletedDays,
+      isCappedAtCompletedDay,
+      hasFuturePortion,
+      futureStartDate,
+      futureEndDate,
       preset,
       compare,
       previousStartDate,
       previousEndDate,
+      previousDays,
+    },
+    comparison: {
+      mode: compare,
+      enabled: Boolean(comparisonEnabled),
+      startDate: previousStartDate,
+      endDate: previousEndDate,
+      days: previousDays,
+      hasData: comparisonHasData,
     },
     generatedAt: now.toISOString(),
     capacity,
@@ -1103,24 +1471,48 @@ export const buildRangeAnalytics = (
       occupancy: percent(occupancy.occupancyRate),
       revpab,
       adr,
-      bookingsCount: activeBookingIds.size,
+      bookingsCount: currentBehavior.activeBookingIds.size,
       totalNights: Number(totalNights.toFixed(1)),
       forwardOccupancy: outlook[0].occupancy,
+      previous: comparisonEnabled
+        ? {
+            stayRevenue: previous.expectedStayRevenue,
+            collectedRevenue: priorCollectedRevenue,
+            outstandingBalance: previous.unpaidRevenue,
+            occupancy: percent(priorOccupancy.occupancyRate),
+            revpab: priorRevpab,
+            adr: priorAdr,
+            bookingsCount: priorBehavior.activeBookingIds.size,
+            cancellationRate: priorBehavior.bookingBehavior.cancellationRate,
+            noShowRate: priorBehavior.bookingBehavior.noShowRate,
+            extensionRate: priorBehavior.bookingBehavior.extensionRate,
+          }
+        : null,
       changes: {
-        stayRevenue: percentageChange(summary.expectedStayRevenue, previous.expectedStayRevenue),
-        collectedRevenue: percentageChange(collectedRevenue, priorCollectedRevenue),
-        outstandingBalance: percentageChange(summary.unpaidRevenue, previous.unpaidRevenue),
-        occupancy: Number(
-          (percent(occupancy.occupancyRate) - percent(priorOccupancy.occupancyRate)).toFixed(1),
-        ),
-        revpab: percentageChange(revpab, priorRevpab),
-        adr: percentageChange(adr, priorAdr),
-        bookingsCount: percentageChange(activeBookingIds.size, priorBookingIds.size),
+        stayRevenue: comparisonEnabled
+          ? percentageChange(summary.expectedStayRevenue, previous.expectedStayRevenue)
+          : null,
+        collectedRevenue: comparisonEnabled
+          ? percentageChange(collectedRevenue, priorCollectedRevenue)
+          : null,
+        outstandingBalance: comparisonEnabled
+          ? percentageChange(summary.unpaidRevenue, previous.unpaidRevenue)
+          : null,
+        occupancy: comparisonEnabled
+          ? Number((percent(occupancy.occupancyRate) - percent(priorOccupancy.occupancyRate)).toFixed(1))
+          : null,
+        revpab: comparisonEnabled ? percentageChange(revpab, priorRevpab) : null,
+        adr: comparisonEnabled ? percentageChange(adr, priorAdr) : null,
+        bookingsCount: comparisonEnabled
+          ? percentageChange(currentBehavior.activeBookingIds.size, priorBehavior.activeBookingIds.size)
+          : null,
       },
     },
+    onTheBooks,
     dailyTrend,
     trendSeries: {
       granularity,
+      todayBoundaryKey: hasFuturePortion ? today : null,
       points: trendPoints,
     },
     monthlyTrend,
@@ -1132,10 +1524,13 @@ export const buildRangeAnalytics = (
     unallocatedRoomRevenue: allocated.unallocated,
     revenueGroups,
     paymentMethods,
+    paidPaymentMethods,
+    unpaidSummary,
     serviceBreakdown,
-    bookingBehavior,
-    guestOrigins,
+    bookingBehavior: currentBehavior.bookingBehavior,
+    guestOrigins: currentBehavior.guestOrigins,
     totalRevenue: summary.expectedStayRevenue,
+    upcomingMonths,
     outlook,
   };
 };
@@ -1152,7 +1547,13 @@ export const buildAnalytics = (
   return buildRangeAnalytics(
     records,
     blocks,
-    { startDate: range.startDate, endDate: range.endDate, compare: "previous", preset: "month" },
+    {
+      startDate: range.startDate,
+      endDate: range.endDate,
+      compare: "previous",
+      preset: "month",
+      enforceHistoricalCutoff: false,
+    },
     now,
   );
 };

@@ -45,8 +45,8 @@ export const useAnalytics = (query: AnalyticsQuery, enabled: boolean) => {
   }, [enabled, startDate, endDate, compare, preset, refreshTick]);
 
   const matchesActiveQuery =
-    data?.period?.startDate === startDate &&
-    data?.period?.endDate === endDate &&
+    data?.period?.requestedStartDate === startDate &&
+    data?.period?.requestedEndDate === endDate &&
     data?.period?.compare === compare;
 
   return {

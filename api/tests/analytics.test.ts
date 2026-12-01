@@ -126,7 +126,10 @@ test("multi-month ranges, YoY comparison, and leap-year clamping resolve accurat
   assert.equal(q3.previousStartDate, "2026-04-01");
   assert.equal(q3.previousEndDate, "2026-06-30");
 
-  const yoyLeap = resolveAnalyticsPeriod({ startDate: "2028-02-01", endDate: "2028-02-29", compare: "yoy", preset: "month" });
+  const yoyLeap = resolveAnalyticsPeriod(
+    { startDate: "2028-02-01", endDate: "2028-02-29", compare: "yoy", preset: "month" },
+    new Date("2028-03-05T12:00:00+07:00"),
+  );
   assert.equal(yoyLeap.previousStartDate, "2027-02-01");
   assert.equal(yoyLeap.previousEndDate, "2027-02-28");
 
@@ -223,7 +226,10 @@ test("flexible period resolution supports multi-month, YoY, leap-year clamping, 
   assert.equal(q3.previousEndDate, "2026-06-30");
   assert.equal(q3.days, 92);
 
-  const yoyLeap = resolveAnalyticsPeriod({ startDate: "2028-02-01", endDate: "2028-02-29", compare: "yoy", preset: "month" });
+  const yoyLeap = resolveAnalyticsPeriod(
+    { startDate: "2028-02-01", endDate: "2028-02-29", compare: "yoy", preset: "month" },
+    new Date("2028-03-05T12:00:00+07:00"),
+  );
   assert.equal(yoyLeap.previousStartDate, "2027-02-01");
   assert.equal(yoyLeap.previousEndDate, "2027-02-28");
 
@@ -304,4 +310,122 @@ test("multi-month YoY analytics computes trend granularity, payment mix, service
   assert.equal(result.guestOrigins.recordedCount, 1);
   assert.equal(result.guestOrigins.topCountries[0].countryCode, "DE");
   assert.equal(JSON.stringify(result).includes("passport"), false);
+});
+
+
+test("default period resolves to latest completed Bangkok month and separates historical vs future stays", () => {
+  const dec1 = new Date("2026-12-01T10:00:00+07:00");
+  const defaultPeriod = resolveAnalyticsPeriod({}, dec1);
+  assert.equal(defaultPeriod.preset, "last_month");
+  assert.equal(defaultPeriod.startDate, "2026-11-01");
+  assert.equal(defaultPeriod.endDate, "2026-11-30");
+  assert.equal(defaultPeriod.previousStartDate, "2026-10-01");
+  assert.equal(defaultPeriod.previousEndDate, "2026-10-31");
+  assert.equal(defaultPeriod.hasFuturePortion, false);
+
+  // On Dec 1, "this_month" has 0 completed historical days and puts Dec 1-31 into future on-the-books
+  const dec1ThisMonth = resolveAnalyticsPeriod({ preset: "this_month" }, dec1);
+  assert.equal(dec1ThisMonth.hasCompletedDays, false);
+  assert.equal(dec1ThisMonth.hasFuturePortion, true);
+  assert.equal(dec1ThisMonth.futureStartDate, "2026-12-01");
+  assert.equal(dec1ThisMonth.futureEndDate, "2026-12-31");
+
+  // On Dec 15, "this_month" caps historical at Dec 1-14 and compares against Nov 1-14 (NOT full Nov)
+  const dec15 = new Date("2026-12-15T10:00:00+07:00");
+  const dec15ThisMonth = resolveAnalyticsPeriod({ preset: "this_month" }, dec15);
+  assert.equal(dec15ThisMonth.hasCompletedDays, true);
+  assert.equal(dec15ThisMonth.isCappedAtCompletedDay, true);
+  assert.equal(dec15ThisMonth.startDate, "2026-12-01");
+  assert.equal(dec15ThisMonth.endDate, "2026-12-14");
+  assert.equal(dec15ThisMonth.previousStartDate, "2026-11-01");
+  assert.equal(dec15ThisMonth.previousEndDate, "2026-11-14");
+  assert.equal(dec15ThisMonth.futureStartDate, "2026-12-15");
+  assert.equal(dec15ThisMonth.futureEndDate, "2026-12-31");
+
+  // Last 3 completed months on Dec 1 -> Sep-Nov 2026 vs Jun-Aug 2026
+  const last3m = resolveAnalyticsPeriod({ preset: "last_3m" }, dec1);
+  assert.equal(last3m.startDate, "2026-09-01");
+  assert.equal(last3m.endDate, "2026-11-30");
+  assert.equal(last3m.previousStartDate, "2026-06-01");
+  assert.equal(last3m.previousEndDate, "2026-08-31");
+
+  // YTD on Dec 1 -> Jan 1-Nov 30, 2026 vs Jan 1-Nov 30, 2025
+  const ytd = resolveAnalyticsPeriod({ preset: "ytd" }, dec1);
+  assert.equal(ytd.startDate, "2026-01-01");
+  assert.equal(ytd.endDate, "2026-11-30");
+  assert.equal(ytd.previousStartDate, "2025-01-01");
+  assert.equal(ytd.previousEndDate, "2025-11-30");
+});
+
+test("historical KPIs exclude future reservations, onTheBooks captures them, and upcomingMonths stays anchored to today", () => {
+  const dec15 = new Date("2026-12-15T10:00:00+07:00");
+
+  // Completed stay Dec 2-4
+  const pastStay = fixture({
+    bookingId: "SYNTHETIC-PAST-DEC",
+    checkIn: date("2026-12-02"),
+    checkOut: date("2026-12-04"),
+    roomStays: [{ from: date("2026-12-02"), to: date("2026-12-04"), roomIds: ["Siesta 1"] }],
+  });
+  pastStay.commercialSegments[0].from = date("2026-12-02");
+  pastStay.commercialSegments[0].to = date("2026-12-04");
+  pastStay.transactions[0].amount = 800;
+  pastStay.transactions[0].paymentMethod = "Cash";
+
+  // Future stay Dec 20-22 (must NOT enter historical KPIs)
+  const futureStay = fixture({
+    bookingId: "SYNTHETIC-FUTURE-DEC",
+    checkIn: date("2026-12-20"),
+    checkOut: date("2026-12-22"),
+    roomStays: [{ from: date("2026-12-20"), to: date("2026-12-22"), roomIds: ["Siesta 1"] }],
+  });
+  futureStay.commercialSegments[0].from = date("2026-12-20");
+  futureStay.commercialSegments[0].to = date("2026-12-22");
+  futureStay.transactions[0].amount = 1500;
+  futureStay.transactions[0].paymentMethod = "Unpaid";
+
+  // Live January reservation (must appear in upcomingMonths even when viewing historical August)
+  const janStay = fixture({
+    bookingId: "SYNTHETIC-FUTURE-JAN",
+    checkIn: date("2027-01-05"),
+    checkOut: date("2027-01-10"),
+    roomStays: [{ from: date("2027-01-05"), to: date("2027-01-10"), roomIds: ["Balcony"] }],
+  });
+  janStay.commercialSegments[0].from = date("2027-01-05");
+  janStay.commercialSegments[0].to = date("2027-01-10");
+
+  const decReport = buildRangeAnalytics(
+    [pastStay, futureStay, janStay],
+    [],
+    { preset: "this_month", compare: "previous" },
+    dec15,
+  );
+  // Historical KPIs ONLY count pastStay (800), NOT futureStay (1500)
+  assert.equal(decReport.stats.stayRevenue, 800);
+  assert.equal(decReport.stats.collectedRevenue, 800);
+  assert.equal(decReport.stats.outstandingBalance, 0);
+  assert.equal(decReport.onTheBooks?.stayRevenue, 1500);
+  assert.equal(decReport.onTheBooks?.reservedBedNights, 2);
+  assert.equal(decReport.trendSeries.todayBoundaryKey, "2026-12-15");
+  assert.equal(decReport.trendSeries.points.filter((p) => p.isFuture).length, 17); // Dec 15..31
+  assert.equal(decReport.paidPaymentMethods.every((m) => (m.method as string) !== "Unpaid"), true);
+  assert.equal(decReport.paidPaymentMethods.find((m) => m.method === "Cash")!.share, 100);
+  assert.equal(decReport.unpaidSummary.amount, 0);
+
+  // Viewing historical August 2026 still anchors upcomingMonths to Dec 2026, Jan 2027, Feb 2027
+  const augReport = buildRangeAnalytics(
+    [pastStay, futureStay, janStay],
+    [],
+    { startDate: "2026-08-01", endDate: "2026-08-31", compare: "none" },
+    dec15,
+  );
+  assert.equal(augReport.comparison.enabled, false);
+  assert.equal(augReport.stats.previous, null);
+  assert.deepEqual(
+    augReport.upcomingMonths.map((m) => m.month),
+    ["2026-12", "2027-01", "2027-02"],
+  );
+  assert.equal(augReport.upcomingMonths[0].isCurrentMonth, true);
+  assert.equal(augReport.upcomingMonths[0].reservedBedNights, 2); // Dec 20-22 remaining from Dec 15
+  assert.equal(augReport.upcomingMonths[1].reservedBedNights, 10); // Balcony cap 2 x 5 nights in Jan
 });

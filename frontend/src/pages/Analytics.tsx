@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import MonthInput from "../components/MonthInput";
 import { PreferredDateInput } from "../components/PreferredDateInput";
 import Modal from "../components/MotionModal";
 import PageHeader from "../components/PageHeader";
@@ -8,9 +7,11 @@ import FinancialBreakdown from "../features/finance/FinancialBreakdown";
 import { useAuth } from "../context/AuthContext";
 import { useAnalytics } from "../hooks/useAnalytics";
 import {
-  analyticsPeriodLabel,
-  computeAnalyticsPresetRange,
-  currentAnalyticsMonth,
+  analyticsFullDateLabel,
+  analyticsUnambiguousRangeLabel,
+  canShiftAnalyticsForward,
+  computePresetRange,
+  shiftAnalyticsPeriod,
 } from "../helpers/analyticsFormatting";
 import type {
   AnalyticsCompareMode,
@@ -26,12 +27,19 @@ import "./Home.css";
 import "./Analytics.css";
 
 const PRESET_OPTIONS: { id: AnalyticsPreset; label: string }[] = [
-  { id: "month", label: "รายเดือน" },
-  { id: "3m", label: "3 เดือน" },
-  { id: "6m", label: "6 เดือน" },
-  { id: "12m", label: "12 เดือน" },
-  { id: "ytd", label: "YTD" },
-  { id: "custom", label: "กำหนดเอง" },
+  { id: "this_month", label: "This month" },
+  { id: "last_month", label: "Last month" },
+  { id: "last_3m", label: "Last 3 completed months" },
+  { id: "last_6m", label: "Last 6 completed months" },
+  { id: "last_12m", label: "Last 12 completed months" },
+  { id: "ytd", label: "Year to date" },
+  { id: "custom", label: "Custom date range" },
+];
+
+const COMPARE_OPTIONS: { id: AnalyticsCompareMode; label: string }[] = [
+  { id: "previous", label: "Previous equivalent period" },
+  { id: "yoy", label: "Same period last year" },
+  { id: "none", label: "No comparison" },
 ];
 
 const TAB_OPTIONS: { id: AnalyticsTab; label: string; icon: string }[] = [
@@ -52,15 +60,11 @@ const Analytics = () => {
   usePageTitle("HostelFlow · Analytics");
   const { user } = useAuth();
 
-  const initialMonth = useMemo(() => currentAnalyticsMonth(), []);
-  const initialRange = useMemo(
-    () => computeAnalyticsPresetRange("month", initialMonth),
-    [initialMonth],
-  );
+  // Default to latest completed calendar month in Asia/Bangkok
+  const initialRange = useMemo(() => computePresetRange("last_month"), []);
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("overview");
-  const [preset, setPreset] = useState<AnalyticsPreset>("month");
-  const [anchorMonth, setAnchorMonth] = useState(initialMonth);
+  const [preset, setPreset] = useState<AnalyticsPreset>("last_month");
   const [compare, setCompare] = useState<AnalyticsCompareMode>("previous");
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -75,9 +79,11 @@ const Analytics = () => {
   );
 
   const { data, loading, error, refresh } = useAnalytics(query, Boolean(user?.admin));
-  const periodLabel = analyticsPeriodLabel(startDate, endDate, preset);
 
-  const selectPreset = (nextPreset: AnalyticsPreset) => {
+  const selectedLabel = analyticsUnambiguousRangeLabel(startDate, endDate);
+  const canGoNext = canShiftAnalyticsForward(endDate);
+
+  const handlePresetChange = (nextPreset: AnalyticsPreset) => {
     setRevenueDetail(null);
     setRangeError("");
     setPreset(nextPreset);
@@ -86,23 +92,21 @@ const Analytics = () => {
       setCustomEnd(endDate);
       return;
     }
-    const nextRange = computeAnalyticsPresetRange(nextPreset, anchorMonth);
+    const nextRange = computePresetRange(nextPreset);
     setStartDate(nextRange.startDate);
     setEndDate(nextRange.endDate);
   };
 
-  const selectMonth = (nextMonth: string) => {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth) || nextMonth < "1901-01" || nextMonth > "9997-12") {
-      return;
-    }
+  const handleNavigate = (direction: -1 | 1) => {
+    if (direction === 1 && !canGoNext) return;
     setRevenueDetail(null);
     setRangeError("");
-    setAnchorMonth(nextMonth);
-    const activePreset = preset === "custom" || preset === "ytd" ? "month" : preset;
-    if (preset === "custom" || preset === "ytd") setPreset("month");
-    const nextRange = computeAnalyticsPresetRange(activePreset, nextMonth);
-    setStartDate(nextRange.startDate);
-    setEndDate(nextRange.endDate);
+    const shifted = shiftAnalyticsPeriod(startDate, endDate, preset, direction);
+    setStartDate(shifted.startDate);
+    setEndDate(shifted.endDate);
+    setCustomStart(shifted.startDate);
+    setCustomEnd(shifted.endDate);
+    setPreset(shifted.preset);
   };
 
   const applyCustomRange = (nextStart: string, nextEnd: string) => {
@@ -116,8 +120,7 @@ const Analytics = () => {
       setRangeError("วันเริ่มต้นต้องไม่มากกว่าวันสิ้นสุด");
       return;
     }
-    const days = dateDiffDays(nextStart, nextEnd);
-    if (days > 366) {
+    if (dateDiffDays(nextStart, nextEnd) > 366) {
       setRangeError("ช่วงวันที่ต้องไม่เกิน 366 วัน");
       return;
     }
@@ -130,8 +133,12 @@ const Analytics = () => {
   const openRevenueBreakdown = (groupKey?: string) => setRevenueDetail({ groupKey });
   const closeRevenueBreakdown = () => setRevenueDetail(null);
 
+  const drilldownStart = data?.period.hasCompletedDays ? data.period.startDate : startDate;
+  const drilldownEnd = data?.period.hasCompletedDays ? data.period.endDate : endDate;
+
   const isEmptyPeriod =
     data &&
+    data.period.hasCompletedDays &&
     data.totalRevenue === 0 &&
     data.channels.every((channel) => channel.bookings === 0) &&
     data.dailyTrend.every((day) => day.occupancy === 0);
@@ -143,22 +150,22 @@ const Analytics = () => {
           open
           className="home__modalCenter"
           onClose={closeRevenueBreakdown}
-          aria-label={`รายละเอียดรายได้ ${periodLabel}`}
+          aria-label={`รายละเอียดรายได้ ${selectedLabel}`}
         >
           <FinancialBreakdown
-            key={`${startDate}-${endDate}-${revenueDetail.groupKey || "all"}`}
+            key={`${drilldownStart}-${drilldownEnd}-${revenueDetail.groupKey || "all"}`}
             mode="monthly"
-            startDate={startDate}
-            endDate={endDate}
+            startDate={drilldownStart}
+            endDate={drilldownEnd}
             initialGroupKey={revenueDetail.groupKey}
-            contextNote={`ข้อมูลจริง · ${periodLabel} · Expected Stay Revenue`}
+            contextNote={`ข้อมูลจริง · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)} · Expected Stay Revenue`}
             onClose={closeRevenueBreakdown}
           />
         </Modal>
       )}
 
       <PageHeader
-        title={`Analytics | ${periodLabel}`}
+        title="Analytics"
         meta={
           <div className="analytics__pageMeta">
             <span>
@@ -184,41 +191,50 @@ const Analytics = () => {
       )}
 
       {user?.admin && (
-        <section className="analytics__toolbar" aria-label="ตัวกรองช่วงเวลาและการเปรียบเทียบ">
+        <section className="analytics__toolbar" aria-label="ตัวเลือกช่วงเวลาและการเปรียบเทียบ">
           <div className="analytics__toolbarRow">
-            <div className="analytics__segmented" role="group" aria-label="ช่วงเวลาที่ต้องการดู">
-              {PRESET_OPTIONS.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={`analytics__segmentBtn${preset === option.id ? " analytics__segmentBtn--active" : ""}`}
-                  aria-pressed={preset === option.id}
-                  onClick={() => selectPreset(option.id)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <div className="analytics__periodGroup">
+              <button
+                type="button"
+                className="analytics__navArrow"
+                onClick={() => handleNavigate(-1)}
+                aria-label="ช่วงเวลาก่อนหน้า"
+                title="ช่วงเวลาก่อนหน้า"
+              >
+                <i className="bx bx-chevron-left" aria-hidden="true" />
+              </button>
 
-            <div className="analytics__toolbarControls">
-              {preset !== "custom" && preset !== "ytd" && (
-                <label className="analytics__monthControl">
-                  <span>{preset === "month" ? "เดือน" : "สิ้นสุดเดือน"}</span>
-                  <MonthInput
-                    aria-label="เลือกเดือน Analytics"
-                    value={anchorMonth}
-                    min="1901-01"
-                    max="9997-12"
-                    allowClear={false}
-                    onChange={selectMonth}
-                  />
-                </label>
-              )}
+              <label className="analytics__selectWrap">
+                <span className="analytics__srOnly">ช่วงเวลา</span>
+                <select
+                  className="analytics__select"
+                  value={preset}
+                  onChange={(e) => handlePresetChange(e.target.value as AnalyticsPreset)}
+                  aria-label="เลือกช่วงเวลา"
+                >
+                  {PRESET_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                className="analytics__navArrow"
+                onClick={() => handleNavigate(1)}
+                disabled={!canGoNext}
+                aria-label="ช่วงเวลาถัดไป"
+                title={canGoNext ? "ช่วงเวลาถัดไป" : "ไม่สามารถเลื่อนไปช่วงเวลาในอนาคตได้"}
+              >
+                <i className="bx bx-chevron-right" aria-hidden="true" />
+              </button>
 
               {preset === "custom" && (
                 <div className="analytics__customRange">
                   <label className="analytics__dateField">
-                    <span>ตั้งแต่</span>
+                    <span>From</span>
                     <PreferredDateInput
                       aria-label="วันเริ่มต้น Analytics"
                       value={customStart}
@@ -228,7 +244,7 @@ const Analytics = () => {
                     />
                   </label>
                   <label className="analytics__dateField">
-                    <span>ถึง</span>
+                    <span>To</span>
                     <PreferredDateInput
                       aria-label="วันสิ้นสุด Analytics"
                       value={customEnd}
@@ -239,26 +255,51 @@ const Analytics = () => {
                   </label>
                 </div>
               )}
-
-              <div className="analytics__segmented" role="group" aria-label="รูปแบบการเปรียบเทียบ">
-                <button
-                  type="button"
-                  className={`analytics__segmentBtn${compare === "previous" ? " analytics__segmentBtn--active" : ""}`}
-                  aria-pressed={compare === "previous"}
-                  onClick={() => setCompare("previous")}
-                >
-                  ช่วงก่อนหน้า
-                </button>
-                <button
-                  type="button"
-                  className={`analytics__segmentBtn${compare === "yoy" ? " analytics__segmentBtn--active" : ""}`}
-                  aria-pressed={compare === "yoy"}
-                  onClick={() => setCompare("yoy")}
-                >
-                  เทียบปีก่อน (YoY)
-                </button>
-              </div>
             </div>
+
+            <label className="analytics__compareWrap">
+              <span className="analytics__compareLabel">Compare</span>
+              <select
+                className="analytics__select"
+                value={compare}
+                onChange={(e) => setCompare(e.target.value as AnalyticsCompareMode)}
+                aria-label="เลือกรูปแบบการเปรียบเทียบ"
+              >
+                {COMPARE_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="analytics__periodCaption">
+            <span>
+              <strong>{selectedLabel}</strong>
+              {data?.period.isCappedAtCompletedDay && data.period.hasCompletedDays && (
+                <>
+                  {" "}
+                  (historical through{" "}
+                  <strong>{analyticsFullDateLabel(data.period.endDate)}</strong>)
+                </>
+              )}
+            </span>
+            {data?.comparison.enabled && data.comparison.startDate && data.comparison.endDate && (
+              <span className="analytics__captionDivider">
+                · Compared with{" "}
+                <strong>
+                  {analyticsUnambiguousRangeLabel(
+                    data.comparison.startDate,
+                    data.comparison.endDate,
+                  )}
+                </strong>
+                {!data.comparison.hasData && " (no historical data recorded)"}
+              </span>
+            )}
+            {compare === "none" && (
+              <span className="analytics__captionDivider">· Comparison off</span>
+            )}
           </div>
 
           {rangeError && (
@@ -310,19 +351,38 @@ const Analytics = () => {
           aria-labelledby={`analytics-tab-${activeTab}`}
           aria-busy={loading}
         >
+          {!data.period.hasCompletedDays && (
+            <div className="analytics__cutoffBanner" role="status">
+              <i className="bx bx-calendar-exclamation" aria-hidden="true" />
+              <span>
+                <strong>{selectedLabel}</strong> ยังไม่มีวันที่เสร็จสิ้นแล้ว (วันนี้คือ{" "}
+                {analyticsFullDateLabel(data.period.today)}) ตัวชี้วัดย้อนหลังจึงแสดงเป็น 0 และแยกยอดการจองที่มีอยู่แล้วไว้ในส่วน{" "}
+                <strong>On-the-books</strong> ด้านล่าง
+              </span>
+            </div>
+          )}
+
+          {data.period.hasCompletedDays && data.period.isCappedAtCompletedDay && (
+            <div className="analytics__cutoffBanner" role="status">
+              <i className="bx bx-time-five" aria-hidden="true" />
+              <span>
+                ตัวชี้วัดย้อนหลังนับเฉพาะวันที่เสร็จสิ้นแล้วจนถึง{" "}
+                <strong>{analyticsFullDateLabel(data.period.endDate)}</strong> ({data.period.days}{" "}
+                วัน) และเปรียบเทียบกับจำนวนวันที่เท่ากัน เพื่อไม่ให้นำการจองอนาคตมารวมกับผลประกอบการจริง
+              </span>
+            </div>
+          )}
+
           {isEmptyPeriod && (
             <p className="analytics__state" role="status">
               ยังไม่มีข้อมูลรายได้หรือการเข้าพักในช่วงเวลานี้
             </p>
           )}
-          <p className="analytics__basisNote">
-            {periodLabel} ({data.period.days} วัน) · Expected Stay Revenue: ค่าห้องลงวันที่เริ่มเข้าพัก / เริ่มต่อคืน บริการลงวันที่ทำรายการ รวมยอดค้างชำระและหักรายการคืนเงินที่เกี่ยวข้อง · Occupancy คิดตามความจุ {data.capacity} เตียง
-          </p>
 
           {activeTab === "overview" && (
             <AnalyticsOverviewTab
               data={data}
-              periodLabel={periodLabel}
+              periodLabel={selectedLabel}
               onOpenRevenueBreakdown={openRevenueBreakdown}
               onSwitchTab={setActiveTab}
             />
@@ -330,12 +390,12 @@ const Analytics = () => {
           {activeTab === "revenue" && (
             <AnalyticsRevenueTab
               data={data}
-              periodLabel={periodLabel}
+              periodLabel={selectedLabel}
               onOpenRevenueBreakdown={openRevenueBreakdown}
             />
           )}
           {activeTab === "occupancy" && (
-            <AnalyticsOccupancyTab data={data} periodLabel={periodLabel} />
+            <AnalyticsOccupancyTab data={data} periodLabel={selectedLabel} />
           )}
           {activeTab === "channels" && <AnalyticsChannelsTab data={data} />}
         </div>

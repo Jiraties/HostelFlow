@@ -1184,3 +1184,423 @@
     transition: none;
   }
 }
+
+
+/* ---- UX & Temporal Refactor Additions ---- */
+.analytics__srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.analytics__periodGroup {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.analytics__navArrow {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--analytics-divider);
+  border-radius: 999rem;
+  background-color: var(--background);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 1.25rem;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.analytics__navArrow:hover:not(:disabled) {
+  background-color: var(--light-background);
+  border-color: color-mix(in srgb, var(--primary-color) 45%, var(--analytics-divider));
+}
+
+.analytics__navArrow:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.analytics__selectWrap,
+.analytics__compareWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.analytics__compareLabel {
+  color: var(--analytics-muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.analytics__select {
+  padding: 0.48rem 0.95rem;
+  border: 1px solid var(--analytics-divider);
+  border-radius: 999rem;
+  background-color: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.analytics__select:focus-visible,
+.analytics__navArrow:focus-visible,
+.analytics__sortBtn:focus-visible,
+.analytics__calendarLink:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.analytics__periodCaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  color: var(--analytics-muted);
+  font-size: 0.88rem;
+}
+
+.analytics__periodCaption strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.analytics__captionDivider {
+  color: var(--analytics-muted);
+}
+
+.analytics__cutoffBanner,
+.analytics__basisBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 1.15rem;
+  border-radius: 1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.analytics__cutoffBanner {
+  background-color: color-mix(in srgb, var(--payment-method-transfer) 12%, #ffffff);
+  color: #6b4e16;
+}
+
+.analytics__cutoffBanner i {
+  font-size: 1.2rem;
+  margin-top: 0.1rem;
+  flex: 0 0 auto;
+}
+
+.analytics__basisBanner {
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+  color: var(--analytics-muted);
+}
+
+.analytics__basisBanner i {
+  font-size: 1.15rem;
+  color: var(--primary-color);
+  margin-top: 0.1rem;
+  flex: 0 0 auto;
+}
+
+.analytics__basisBanner strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.analytics__onTheBooksStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  padding: 1.1rem 1.35rem;
+  border-radius: 1.25rem;
+  border: 1px dashed color-mix(in srgb, var(--primary-color) 55%, transparent);
+  background-color: color-mix(in srgb, var(--primary-color) 7%, #ffffff);
+}
+
+.analytics__onTheBooksLead {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.analytics__onTheBooksLead strong {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.analytics__onTheBooksLead p {
+  margin-top: 0.15rem;
+  color: var(--analytics-muted);
+  font-size: 0.84rem;
+}
+
+.analytics__onTheBooksBadge {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999rem;
+  background-color: color-mix(in srgb, var(--primary-color) 18%, #ffffff);
+  color: #1f6b71;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.analytics__onTheBooksMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.75rem;
+}
+
+.analytics__onTheBooksMetrics span {
+  display: block;
+  color: var(--analytics-muted);
+  font-size: 0.8rem;
+}
+
+.analytics__onTheBooksMetrics strong {
+  font-size: 1.1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics__statHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.analytics__statHeader .analytics__statLabel {
+  margin-bottom: 0;
+}
+
+.analytics__statCard--interactive .analytics__statHeader {
+  padding-right: 1.4rem;
+}
+
+.analytics__trendLegendFuture {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.15rem;
+  border: 1.5px dashed var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 20%, #ffffff);
+}
+
+.analytics__customTooltip {
+  padding: 0.75rem 0.95rem;
+  border-radius: 1rem;
+  background-color: var(--background);
+  box-shadow: var(--main-shadow);
+  font-size: 0.9rem;
+  min-width: 11.5rem;
+}
+
+.analytics__customTooltipDate {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+  color: var(--analytics-muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.analytics__tooltipTag {
+  padding: 0.08rem 0.45rem;
+  border-radius: 999rem;
+  background-color: var(--light-background);
+  color: var(--text);
+  font-size: 0.72rem;
+}
+
+.analytics__customTooltipRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics__customTooltipRow strong {
+  font-weight: 600;
+}
+
+.analytics__customTooltipRow--muted {
+  color: var(--analytics-muted);
+  font-size: 0.84rem;
+}
+
+.analytics__outlookGrid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.analytics__outlookTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.analytics__outlookSub {
+  margin-top: 0.15rem;
+  color: var(--analytics-muted);
+  font-size: 0.82rem;
+}
+
+.analytics__calendarLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999rem;
+  background-color: color-mix(in srgb, var(--primary-color) 12%, #ffffff);
+  color: #1f6b71;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.analytics__calendarLink:hover {
+  background-color: color-mix(in srgb, var(--primary-color) 20%, #ffffff);
+}
+
+.analytics__outlookPrimaryLabel {
+  color: var(--analytics-muted);
+  font-size: 0.82rem;
+}
+
+.analytics__outlookSplitNote {
+  margin-top: 0.3rem;
+  color: var(--analytics-muted);
+  font-size: 0.82rem;
+}
+
+.analytics__outlookSplitNote strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.analytics__outlookMeta {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--analytics-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-right: 3rem;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics__outlookMeta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.analytics__outlookMeta dt {
+  color: var(--analytics-muted);
+}
+
+.analytics__unpaidStatusBox {
+  margin-top: 1.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: 1rem;
+  background-color: color-mix(in srgb, var(--payment-method-unpaid) 7%, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--payment-method-unpaid) 22%, transparent);
+}
+
+.analytics__unpaidStatusHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.analytics__sortBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+}
+
+.analytics__sortBtn--active {
+  color: #1f6b71;
+}
+
+.analytics__completenessBadge {
+  padding: 0.22rem 0.65rem;
+  border-radius: 999rem;
+  background-color: color-mix(in srgb, var(--payment-method-cash) 14%, #ffffff);
+  color: #1f6b4b;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.analytics__completenessBadge--low {
+  background-color: color-mix(in srgb, var(--payment-method-transfer) 16%, #ffffff);
+  color: #7c5612;
+}
+
+.analytics__completenessBox {
+  margin-bottom: 1.1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.9rem;
+  background-color: var(--analytics-inset-background);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.analytics__completenessRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--analytics-muted);
+}
+
+.analytics__completenessRow strong {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .analytics__outlookGrid--three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .analytics__outlookGrid--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -8,27 +8,26 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { AnalyticsPaymentMethodItem, AnalyticsResponse } from "../types/analytics";
+import type { AnalyticsPaidMethodItem, AnalyticsResponse } from "../types/analytics";
 import {
   analyticsCompactMoney,
-  analyticsComparisonLabel,
   analyticsDateLabel,
   analyticsMoney,
-  analyticsShortMonthLabel,
+  analyticsShortMonthYear,
   analyticsTrendAxisLabel,
+  analyticsWholeMoney,
 } from "../helpers/analyticsFormatting";
 import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
-import { AnalyticsInfo } from "./AnalyticsOverviewTab";
+import AnalyticsKpiCard, { AnalyticsInfo } from "./AnalyticsKpiCard";
 
-const PAYMENT_METHOD_META: Record<
-  AnalyticsPaymentMethodItem["method"],
+const PAID_METHOD_META: Record<
+  AnalyticsPaidMethodItem["method"],
   { label: string; color: string; icon: string }
 > = {
   OTA: { label: "OTA", color: "var(--payment-method-ota)", icon: "bx-buildings" },
   Cash: { label: "Cash", color: "var(--payment-method-cash)", icon: "bx-money" },
   Card: { label: "Card", color: "var(--payment-method-card)", icon: "bx-credit-card" },
   Transfer: { label: "Transfer", color: "var(--payment-method-transfer)", icon: "bx-transfer" },
-  Unpaid: { label: "Unpaid", color: "var(--payment-method-unpaid)", icon: "bx-time-five" },
 };
 
 const SERVICE_CATEGORY_LABELS: Record<string, string> = {
@@ -46,67 +45,72 @@ const AnalyticsRevenueTab = ({
   periodLabel: string;
   onOpenRevenueBreakdown: (groupKey?: string) => void;
 }) => {
-  const comparisonLabel = analyticsComparisonLabel(data.period);
+  const showComparison = data.comparison.enabled;
+  const comparisonHasData = data.comparison.hasData;
+  const prev = data.stats.previous;
   const showMonthlyChart = data.monthlyTrend.length > 1;
+
   const chartData = showMonthlyChart
     ? data.monthlyTrend.map((m) => ({
         xKey: m.month,
         revenue: m.revenue,
         collectedRevenue: m.collectedRevenue,
-        previousRevenue: m.previousRevenue,
+        previousRevenue: showComparison && comparisonHasData ? m.previousRevenue : null,
+        isPartial: m.isPartial,
       }))
-    : data.trendSeries.points.map((p) => ({
-        xKey: p.key,
-        revenue: p.revenue,
-        collectedRevenue: p.collectedRevenue,
-        previousRevenue: p.previousRevenue,
-      }));
-
-  const financeStats = [
-    {
-      label: "Room Revenue",
-      value: analyticsMoney(data.stats.roomRevenue),
-      helper: "รายได้ค่าห้องสุทธิ (รวมการต่อคืนและหักส่วนลด/คืนเงินค่าห้อง)",
-    },
-    {
-      label: "Services & Extras",
-      value: analyticsMoney(data.stats.serviceRevenue),
-      helper: "รายได้จากทัวร์ เช่ารถ ซักรีด และบริการเสริม (รวมแขกนอก)",
-    },
-    {
-      label: "Collected Revenue",
-      value: analyticsMoney(data.stats.collectedRevenue),
-      change: data.stats.changes.collectedRevenue,
-      helper: `เก็บเงินได้ ${data.stats.collectionRate.toFixed(1)}% ของ Stay Revenue`,
-      subtext: `Collection Rate ${data.stats.collectionRate.toFixed(1)}%`,
-    },
-    {
-      label: "ADR",
-      value: analyticsMoney(data.stats.adr),
-      change: data.stats.changes.adr,
-      helper: "Average Daily Rate = รายได้ค่าห้องสุทธิ ÷ จำนวนคืนที่ขายได้",
-    },
-  ];
+    : data.trendSeries.points
+        .filter((p) => !p.isFuture)
+        .map((p) => ({
+          xKey: p.key,
+          revenue: p.revenue,
+          collectedRevenue: p.collectedRevenue,
+          previousRevenue: showComparison && comparisonHasData ? p.previousRevenue : null,
+          isPartial: p.isPartial,
+        }));
 
   return (
     <>
+      <div className="analytics__basisBanner">
+        <i className="bx bx-info-circle" aria-hidden="true" />
+        <span>
+          <strong>เกณฑ์การนับวันที่ (Date Basis):</strong> ค่าห้องและการต่อคืนลงวันที่เริ่มเข้าพัก / เริ่มต่อคืน (Expected Stay Revenue) · รายการคืนเงินและส่วนลดหักออกจากช่วงเข้าพักที่เกี่ยวข้อง · บริการเสริมลงวันที่ทำรายการ
+        </span>
+      </div>
+
       <section className="analytics__stats" aria-label="สรุปรายได้และการรับชำระ">
         <div className="analytics__statsGrid analytics__statsGrid--four">
-          {financeStats.map((stat) => (
-            <div className="analytics__statCard" key={stat.label}>
-              <p className="analytics__statLabel" title={stat.helper}>
-                {stat.label}
-              </p>
-              <strong className="analytics__statValue">{stat.value}</strong>
-              {stat.subtext && <span className="analytics__statSubtext">{stat.subtext}</span>}
-              {"change" in stat && (
-                <div className="analytics__comparison">
-                  <AnalyticsChangeBadge value={stat.change ?? null} />
-                  <span className="analytics__change--versus">{comparisonLabel}</span>
-                </div>
-              )}
-            </div>
-          ))}
+          <AnalyticsKpiCard
+            label="Room Revenue"
+            value={analyticsWholeMoney(data.stats.roomRevenue)}
+            subtext={`ADR ${analyticsWholeMoney(data.stats.adr)}`}
+            helper="รายได้ค่าห้องสุทธิ (รวมการต่อคืนและหักส่วนลด/คืนเงินค่าห้อง)"
+          />
+          <AnalyticsKpiCard
+            label="Services & Extras"
+            value={analyticsWholeMoney(data.stats.serviceRevenue)}
+            helper="รายได้จากทัวร์ เช่ารถ ซักรีด และบริการเสริม (รวมแขกนอก)"
+          />
+          <AnalyticsKpiCard
+            label="Collected Payments"
+            value={analyticsWholeMoney(data.stats.collectedRevenue)}
+            subtext={`เก็บได้ ${data.stats.collectionRate.toFixed(1)}% ของ Stay Revenue`}
+            helper="ยอดเงินที่รับชำระจริงแล้วของรายการรายได้ในช่วงที่เลือก"
+            change={data.stats.changes.collectedRevenue}
+            previousValue={prev ? analyticsWholeMoney(prev.collectedRevenue) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
+          <AnalyticsKpiCard
+            label="Outstanding Balance"
+            value={analyticsWholeMoney(data.stats.outstandingBalance)}
+            subtext={`${data.unpaidSummary.shareOfStayRevenue.toFixed(1)}% ของ Stay Revenue`}
+            helper="ยอดที่ยังไม่ได้รับชำระ (Unpaid) ของรายการรายได้ในช่วงที่เลือก"
+            change={data.stats.changes.outstandingBalance}
+            lowerIsBetter
+            previousValue={prev ? analyticsWholeMoney(prev.outstandingBalance) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
         </div>
       </section>
 
@@ -114,8 +118,8 @@ const AnalyticsRevenueTab = ({
         <div className="analytics__chartHeader">
           <div>
             <h2 className="analytics__title">
-              {showMonthlyChart ? "Monthly Revenue & Collection" : "Expected vs Collected Revenue"}
-              <AnalyticsInfo description="เปรียบเทียบยอด Expected Stay Revenue กับยอดที่รับชำระแล้ว (Collected) และยอดค้างชำระ (Unpaid)" />
+              {showMonthlyChart ? "Monthly Stay Revenue vs Collected" : "Stay Revenue vs Collected Payments"}
+              <AnalyticsInfo description="เปรียบเทียบรายได้ตามสิทธิ์การเข้าพัก (Stay Revenue) กับยอดเงินที่รับชำระแล้ว (Collected)" />
             </h2>
           </div>
           <div className="analytics__chartControls">
@@ -128,10 +132,10 @@ const AnalyticsRevenueTab = ({
                 <i className="analytics__trendLegendCollected" />
                 Collected
               </span>
-              {showMonthlyChart && (
+              {showMonthlyChart && showComparison && comparisonHasData && (
                 <span>
                   <i className="analytics__trendLegendDashed" />
-                  {data.period.compare === "yoy" ? "ปีก่อน" : "ช่วงก่อน"}
+                  {data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
                 </span>
               )}
             </div>
@@ -165,7 +169,7 @@ const AnalyticsRevenueTab = ({
                 dataKey="xKey"
                 tickFormatter={(value) =>
                   showMonthlyChart
-                    ? analyticsShortMonthLabel(String(value))
+                    ? analyticsShortMonthYear(String(value))
                     : analyticsTrendAxisLabel(String(value), data.trendSeries.granularity)
                 }
                 minTickGap={24}
@@ -189,7 +193,7 @@ const AnalyticsRevenueTab = ({
                 }}
                 labelFormatter={(value) =>
                   showMonthlyChart
-                    ? analyticsShortMonthLabel(String(value))
+                    ? analyticsShortMonthYear(String(value))
                     : analyticsDateLabel(String(value))
                 }
                 formatter={(value, name) => [analyticsMoney(Number(value)), String(name)]}
@@ -205,16 +209,16 @@ const AnalyticsRevenueTab = ({
                 dataKey="collectedRevenue"
                 name="Collected"
                 fill="var(--payment-method-cash)"
-                fillOpacity={0.8}
+                fillOpacity={0.82}
                 radius={[8, 8, 0, 0]}
                 maxBarSize={22}
               />
-              {showMonthlyChart && (
+              {showMonthlyChart && showComparison && comparisonHasData && (
                 <Line
                   type="monotone"
                   dataKey="previousRevenue"
-                  name={data.period.compare === "yoy" ? "ปีก่อน" : "ช่วงก่อน"}
-                  stroke="#9aa3ad"
+                  name={data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+                  stroke="#94a0ad"
                   strokeWidth={2}
                   strokeDasharray="5 4"
                   dot={{ r: 3, fill: "#727982" }}
@@ -230,13 +234,13 @@ const AnalyticsRevenueTab = ({
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-payment-mix">
               Payment Method Mix
-              <AnalyticsInfo description="สัดส่วนยอดรายได้ตามช่องทางชำระเงิน (OTA, Cash, Card, Transfer และ Unpaid) ในช่วงเวลาที่เลือก" />
+              <AnalyticsInfo description="สัดส่วนเฉพาะยอดที่รับชำระแล้วแยกตามช่องทาง (OTA, Cash, Card, Transfer) ไม่รวมยอดค้างชำระซึ่งแสดงแยกเป็นสถานะด้านล่าง" />
             </h2>
-            <span className="analytics__periodLabel">{comparisonLabel}</span>
+            <span className="analytics__periodLabel">Collected payments only</span>
           </div>
           <div className="analytics__paymentList">
-            {data.paymentMethods.map((item) => {
-              const meta = PAYMENT_METHOD_META[item.method];
+            {data.paidPaymentMethods.map((item) => {
+              const meta = PAID_METHOD_META[item.method];
               return (
                 <div className="analytics__paymentRow" key={item.method}>
                   <div className="analytics__paymentRowTop">
@@ -252,15 +256,14 @@ const AnalyticsRevenueTab = ({
                       </span>
                       <span>
                         <strong>{meta.label}</strong>
-                        <small>{item.share.toFixed(1)}%</small>
+                        <small>{item.share.toFixed(1)}% of collected</small>
                       </span>
                     </span>
                     <span className="analytics__paymentValues">
                       <strong>{analyticsMoney(item.amount)}</strong>
-                      <AnalyticsChangeBadge
-                        value={item.change}
-                        lowerIsBetter={item.method === "Unpaid"}
-                      />
+                      {showComparison && comparisonHasData && (
+                        <AnalyticsChangeBadge value={item.change} emptyLabel="—" />
+                      )}
                     </span>
                   </div>
                   <div className="analytics__progressTrack" aria-hidden="true">
@@ -276,15 +279,47 @@ const AnalyticsRevenueTab = ({
               );
             })}
           </div>
+
+          <div className="analytics__unpaidStatusBox">
+            <div className="analytics__unpaidStatusHeader">
+              <span className="analytics__paymentIdentity">
+                <span
+                  className="analytics__paymentIcon"
+                  style={{
+                    backgroundColor: "color-mix(in srgb, var(--payment-method-unpaid) 15%, #ffffff)",
+                    color: "var(--payment-method-unpaid)",
+                  }}
+                >
+                  <i className="bx bx-time-five" aria-hidden="true" />
+                </span>
+                <span>
+                  <strong>Unpaid Balance (Payment Status)</strong>
+                  <small>
+                    {data.unpaidSummary.shareOfStayRevenue.toFixed(1)}% of Stay Revenue · แยกจากช่องทางชำระเงิน
+                  </small>
+                </span>
+              </span>
+              <span className="analytics__paymentValues">
+                <strong>{analyticsMoney(data.unpaidSummary.amount)}</strong>
+                {showComparison && comparisonHasData && (
+                  <AnalyticsChangeBadge
+                    value={data.unpaidSummary.change}
+                    lowerIsBetter
+                    emptyLabel="—"
+                  />
+                )}
+              </span>
+            </div>
+          </div>
         </section>
 
         <section className="analytics__detailPanel" aria-labelledby="analytics-services-title">
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-services-title">
               Services &amp; Extras Breakdown
-              <AnalyticsInfo description="รายได้แยกตามรายการบริการเสริมและทัวร์ (รวมการขายให้แขกนอก) เรียงตามยอดรายได้สูงสุด" />
+              <AnalyticsInfo description="รายได้แยกตามรายการบริการเสริมและทัวร์ (รวมการขายให้แขกนอก) ลงวันที่ทำรายการ เรียงตามยอดรายได้สูงสุด" />
             </h2>
-            <span className="analytics__periodLabel">{data.serviceBreakdown.length} รายการ</span>
+            <span className="analytics__periodLabel">{data.serviceBreakdown.length} items</span>
           </div>
           {data.serviceBreakdown.length === 0 ? (
             <p className="analytics__emptyInline">ยังไม่มีรายการบริการเสริมในช่วงเวลานี้</p>
@@ -313,7 +348,9 @@ const AnalyticsRevenueTab = ({
                       <td>
                         <span className="analytics__tableMetric">
                           {analyticsMoney(service.revenue)}
-                          <AnalyticsChangeBadge value={service.change} />
+                          {showComparison && comparisonHasData && (
+                            <AnalyticsChangeBadge value={service.change} emptyLabel="—" />
+                          )}
                         </span>
                       </td>
                       <td>{service.share.toFixed(1)}%</td>

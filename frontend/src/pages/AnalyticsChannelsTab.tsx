@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -13,12 +14,12 @@ import walkInLogo from "../../assets/images/WalkIn.png";
 import type { AnalyticsResponse } from "../types/analytics";
 import {
   analyticsCompactMoney,
-  analyticsComparisonLabel,
   analyticsCountryLabel,
   analyticsMoney,
+  analyticsUnambiguousRangeLabel,
 } from "../helpers/analyticsFormatting";
 import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
-import { AnalyticsInfo } from "./AnalyticsOverviewTab";
+import AnalyticsKpiCard, { AnalyticsInfo } from "./AnalyticsKpiCard";
 
 const channelLogos: Record<string, string> = {
   BOOK: bookingLogo,
@@ -26,63 +27,149 @@ const channelLogos: Record<string, string> = {
   WALK: walkInLogo,
 };
 
-const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
-  const comparisonLabel = analyticsComparisonLabel(data.period);
-  const totalChannelRevenue = data.channels.reduce((sum, ch) => sum + ch.revenue, 0);
-  const { bookingBehavior, guestOrigins } = data;
+type ChannelSortKey =
+  | "name"
+  | "bookings"
+  | "revenue"
+  | "adr"
+  | "averageNights"
+  | "cancellationRate"
+  | "share";
 
-  const behaviorCards = [
-    {
-      label: "Active Bookings",
-      value: bookingBehavior.totalBookings.toLocaleString("en-US"),
-      change: data.stats.changes.bookingsCount,
-      helper: "จำนวนการจองที่มีรายได้ค่าห้องในช่วงเวลาที่เลือก",
-    },
-    {
-      label: "Avg. Length of Stay",
-      value: `${bookingBehavior.avgLengthOfStay.toFixed(1)} nights`,
-      helper: "จำนวนคืนเข้าพักเฉลี่ยต่อการจอง",
-    },
-    {
-      label: "Avg. Lead Time",
-      value: `${bookingBehavior.avgLeadTimeDays.toFixed(1)} days`,
-      helper: "ระยะเวลาจองล่วงหน้าเฉลี่ย (วันสร้างการจองถึงวันเช็คอิน)",
-    },
-    {
-      label: "Cancellation & No-Show",
-      value: `${(bookingBehavior.cancellationRate + bookingBehavior.noShowRate).toFixed(1)}%`,
-      subtext: `ยกเลิก ${bookingBehavior.cancelledCount} · No-show ${bookingBehavior.noShowCount}`,
-      helper: "สัดส่วนการจองที่ถูกยกเลิกหรือไม่มาเข้าพักในช่วงที่เลือก",
-    },
-    {
-      label: "Extension Rate",
-      value: `${bookingBehavior.extensionRate.toFixed(1)}%`,
-      subtext: `ต่อคืน ${bookingBehavior.extensionCount} · ออกก่อน ${bookingBehavior.earlyCheckoutCount}`,
-      helper: "สัดส่วนการจองที่มีการต่อคืนเพิ่มเติม",
-    },
-  ];
+const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
+  const [sortKey, setSortKey] = useState<ChannelSortKey>("revenue");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const showComparison = data.comparison.enabled;
+  const comparisonHasData = data.comparison.hasData;
+  const prev = data.stats.previous;
+  const { bookingBehavior, guestOrigins } = data;
+  const totalChannelRevenue = data.channels.reduce((sum, ch) => sum + ch.revenue, 0);
+
+  const toggleSort = (nextKey: ChannelSortKey) => {
+    if (sortKey === nextKey) {
+      setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(nextKey);
+      setSortDir(nextKey === "name" ? "asc" : "desc");
+    }
+  };
+
+  const sortedChannels = useMemo(() => {
+    const withShare = data.channels.map((channel) => ({
+      ...channel,
+      share: totalChannelRevenue > 0 ? (channel.revenue / totalChannelRevenue) * 100 : 0,
+    }));
+    return withShare.sort((a, b) => {
+      const mul = sortDir === "asc" ? 1 : -1;
+      if (sortKey === "name") return a.name.localeCompare(b.name) * mul;
+      return (a[sortKey] - b[sortKey]) * mul;
+    });
+  }, [data.channels, sortKey, sortDir, totalChannelRevenue]);
+
+  const combinedCancelRate = Number(
+    (bookingBehavior.cancellationRate + bookingBehavior.noShowRate).toFixed(1),
+  );
+  const prevCombinedCancelRate = prev
+    ? Number((prev.cancellationRate + prev.noShowRate).toFixed(1))
+    : null;
+  const cancelRateDelta =
+    prevCombinedCancelRate !== null
+      ? Number((combinedCancelRate - prevCombinedCancelRate).toFixed(1))
+      : null;
+
+  const extensionRateDelta =
+    prev !== null
+      ? Number((bookingBehavior.extensionRate - prev.extensionRate).toFixed(1))
+      : null;
+
+  const effectiveRangeLabel = data.period.hasCompletedDays
+    ? analyticsUnambiguousRangeLabel(data.period.startDate, data.period.endDate)
+    : analyticsUnambiguousRangeLabel(data.period.requestedStartDate, data.period.requestedEndDate);
+
+  const renderSortHeader = (key: ChannelSortKey, label: string) => {
+    const active = sortKey === key;
+    return (
+      <th
+        scope="col"
+        aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+      >
+        <button
+          type="button"
+          className={`analytics__sortBtn${active ? " analytics__sortBtn--active" : ""}`}
+          onClick={() => toggleSort(key)}
+        >
+          <span>{label}</span>
+          <i
+            className={`bx ${
+              active ? (sortDir === "asc" ? "bx-chevron-up" : "bx-chevron-down") : "bx-sort-alt-2"
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+      </th>
+    );
+  };
 
   return (
     <>
+      <div className="analytics__basisBanner">
+        <i className="bx bx-info-circle" aria-hidden="true" />
+        <span>
+          <strong>ขอบเขตประชากรข้อมูล (Population Basis):</strong> ตัวชี้วัดพฤติกรรมการจอง อัตราการยกเลิก และสัญชาติแขกคำนวณจากการจองที่ไม่ถูกยกเลิกระบบ (non-voided) ที่มีวันเช็คอินในช่วง{" "}
+          <strong>{effectiveRangeLabel}</strong> ({bookingBehavior.totalAttempts.toLocaleString("en-US")} total bookings; {bookingBehavior.checkInBookings.toLocaleString("en-US")} active stays)
+        </span>
+      </div>
+
       <section className="analytics__stats" aria-label="พฤติกรรมการจอง">
         <div className="analytics__statsGrid">
-          {behaviorCards.map((card) => (
-            <div className="analytics__statCard" key={card.label}>
-              <p className="analytics__statLabel" title={card.helper}>
-                {card.label}
-              </p>
-              <strong className="analytics__statValue analytics__statValue--compact">
-                {card.value}
-              </strong>
-              {card.subtext && <span className="analytics__statSubtext">{card.subtext}</span>}
-              {"change" in card && (
-                <div className="analytics__comparison">
-                  <AnalyticsChangeBadge value={card.change ?? null} />
-                  <span className="analytics__change--versus">{comparisonLabel}</span>
-                </div>
-              )}
-            </div>
-          ))}
+          <AnalyticsKpiCard
+            label="Active Bookings"
+            value={bookingBehavior.totalBookings.toLocaleString("en-US")}
+            helper="จำนวนการจองที่มีรายได้ค่าห้องในช่วงเวลาที่เลือก"
+            change={data.stats.changes.bookingsCount}
+            previousValue={prev ? prev.bookingsCount.toLocaleString("en-US") : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+            compactValue
+          />
+          <AnalyticsKpiCard
+            label="Avg. Length of Stay"
+            value={`${bookingBehavior.avgLengthOfStay.toFixed(1)} nights`}
+            helper="จำนวนคืนเข้าพักเฉลี่ยต่อการจองที่เช็คอินในช่วงที่เลือก"
+            compactValue
+          />
+          <AnalyticsKpiCard
+            label="Avg. Lead Time"
+            value={`${bookingBehavior.avgLeadTimeDays.toFixed(1)} days`}
+            helper="ระยะเวลาจองล่วงหน้าเฉลี่ย (วันสร้างการจองถึงวันเช็คอิน)"
+            compactValue
+          />
+          <AnalyticsKpiCard
+            label="Cancel & No-Show"
+            value={`${combinedCancelRate.toFixed(1)}%`}
+            subtext={`Cancel ${bookingBehavior.cancelledCount} · No-show ${bookingBehavior.noShowCount}`}
+            helper="สัดส่วนการจองที่ถูกยกเลิกหรือไม่มาเข้าพักจากการจองทั้งหมดที่มีวันเช็คอินในช่วงที่เลือก"
+            change={cancelRateDelta}
+            unit="pts"
+            lowerIsBetter
+            previousValue={prevCombinedCancelRate !== null ? `${prevCombinedCancelRate.toFixed(1)}%` : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+            compactValue
+          />
+          <AnalyticsKpiCard
+            label="Extension Rate"
+            value={`${bookingBehavior.extensionRate.toFixed(1)}%`}
+            subtext={`Extended ${bookingBehavior.extensionCount} · Early out ${bookingBehavior.earlyCheckoutCount}`}
+            helper="สัดส่วนการจองที่มีการต่อคืนเพิ่มเติม"
+            change={extensionRateDelta}
+            unit="pts"
+            previousValue={prev ? `${prev.extensionRate.toFixed(1)}%` : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+            compactValue
+          />
         </div>
       </section>
 
@@ -90,27 +177,25 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
         <div className="analytics__detailHeader">
           <h2 className="analytics__title" id="analytics-channel-title">
             Channel Performance
-            <AnalyticsInfo description="รายได้ค่าห้องสุทธิตามช่องทางของช่วงเข้าพักที่เริ่มในช่วงที่เลือก ไม่รวมบริการ · ADR คำนวณจากรายได้ค่าห้อง ÷ จำนวนคืน · Cancel/No-Show คิดจากการจองที่มีวันเช็คอินในช่วงที่เลือก" />
+            <AnalyticsInfo description="คลิกหัวคอลัมน์เพื่อเรียงลำดับ · รายได้ค่าห้องสุทธิตามช่องทางของช่วงเข้าพักที่เริ่มในช่วงที่เลือก ไม่รวมบริการ · ADR คำนวณจากรายได้ค่าห้อง ÷ จำนวนคืน" />
           </h2>
-          <span className="analytics__periodLabel">{comparisonLabel}</span>
+          <span className="analytics__periodLabel">Click column headers to sort</span>
         </div>
         <div className="analytics__tableScroll" tabIndex={0} role="region" aria-label="ตารางผลการดำเนินงานตามช่องทาง">
           <table className="analytics__channelTable">
             <thead>
               <tr>
-                <th scope="col">Channel</th>
-                <th scope="col">Bookings</th>
-                <th scope="col">Revenue</th>
-                <th scope="col">ADR</th>
-                <th scope="col">Avg. Nights</th>
-                <th scope="col">Cancel / No-Show</th>
-                <th scope="col">Revenue Share</th>
+                {renderSortHeader("name", "Channel")}
+                {renderSortHeader("bookings", "Bookings")}
+                {renderSortHeader("revenue", "Revenue")}
+                {renderSortHeader("adr", "ADR")}
+                {renderSortHeader("averageNights", "Avg. Nights")}
+                {renderSortHeader("cancellationRate", "Cancel / No-Show")}
+                {renderSortHeader("share", "Revenue Share")}
               </tr>
             </thead>
             <tbody>
-              {data.channels.map((channel) => {
-                const revenueShare =
-                  totalChannelRevenue > 0 ? (channel.revenue / totalChannelRevenue) * 100 : 0;
+              {sortedChannels.map((channel) => {
                 const logo = channelLogos[channel.id];
                 return (
                   <tr key={channel.name}>
@@ -135,19 +220,23 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
                     <td>
                       <span className="analytics__tableMetric">
                         {channel.bookings}
-                        <AnalyticsChangeBadge value={channel.change} />
+                        {showComparison && comparisonHasData && (
+                          <AnalyticsChangeBadge value={channel.change} emptyLabel="—" />
+                        )}
                       </span>
                     </td>
                     <td>
                       <span className="analytics__tableMetric">
                         {analyticsMoney(channel.revenue)}
-                        <AnalyticsChangeBadge value={channel.revenueChange} />
+                        {showComparison && comparisonHasData && (
+                          <AnalyticsChangeBadge value={channel.revenueChange} emptyLabel="—" />
+                        )}
                       </span>
                     </td>
                     <td>{analyticsMoney(channel.adr)}</td>
                     <td>{channel.averageNights.toFixed(1)}</td>
                     <td>{channel.cancellationRate.toFixed(1)}%</td>
-                    <td>{revenueShare.toFixed(1)}%</td>
+                    <td>{channel.share.toFixed(1)}%</td>
                   </tr>
                 );
               })}
@@ -165,12 +254,14 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
           <div className="analytics__trendLegend">
             <span>
               <i className="analytics__trendLegendBar" />
-              ช่วงที่เลือก
+              Selected period
             </span>
-            <span>
-              <i className="analytics__trendLegendMutedBar" />
-              {data.period.compare === "yoy" ? "ปีก่อน" : "ช่วงก่อนหน้า"}
-            </span>
+            {showComparison && comparisonHasData && (
+              <span>
+                <i className="analytics__trendLegendMutedBar" />
+                {data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+              </span>
+            )}
           </div>
         </div>
         <div className="analytics__chartWrapper" role="img" aria-label="เปรียบเทียบรายได้ตามช่องทาง">
@@ -205,18 +296,20 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
               />
               <Bar
                 dataKey="revenue"
-                name="ช่วงที่เลือก"
+                name="Selected period"
                 fill="var(--primary-color)"
                 radius={[8, 8, 0, 0]}
                 maxBarSize={28}
               />
-              <Bar
-                dataKey="previousRevenue"
-                name={data.period.compare === "yoy" ? "ปีก่อน" : "ช่วงก่อนหน้า"}
-                fill="#d4dce3"
-                radius={[8, 8, 0, 0]}
-                maxBarSize={28}
-              />
+              {showComparison && comparisonHasData && (
+                <Bar
+                  dataKey="previousRevenue"
+                  name={data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+                  fill="#d4dce3"
+                  radius={[8, 8, 0, 0]}
+                  maxBarSize={28}
+                />
+              )}
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -230,7 +323,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
               <AnalyticsInfo description="การกระจายตัวของจำนวนคืนเข้าพักจากการจองที่เช็คอินในช่วงเวลาที่เลือก" />
             </h2>
             <span className="analytics__periodLabel">
-              {bookingBehavior.checkInBookings.toLocaleString("en-US")} bookings
+              {bookingBehavior.checkInBookings.toLocaleString("en-US")} stays
             </span>
           </div>
           <div className="analytics__paymentList">
@@ -263,10 +356,38 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
               Guest Origins
               <AnalyticsInfo description="สัดส่วนสัญชาติของแขกที่บันทึกข้อมูลแล้ว (ข้อมูลรวมแบบไม่ระบุตัวตน)" />
             </h2>
-            <span className="analytics__periodLabel">
-              บันทึกแล้ว {guestOrigins.recordedCount} / {guestOrigins.totalCount}
+            <span
+              className={`analytics__completenessBadge${
+                guestOrigins.completenessRate < 50 ? " analytics__completenessBadge--low" : ""
+              }`}
+            >
+              {guestOrigins.completenessRate.toFixed(0)}% complete
             </span>
           </div>
+
+          <div className="analytics__completenessBox">
+            <div className="analytics__completenessRow">
+              <span>Nationality recorded</span>
+              <strong>
+                {guestOrigins.recordedCount.toLocaleString("en-US")} of{" "}
+                {guestOrigins.totalCount.toLocaleString("en-US")} stays (
+                {guestOrigins.completenessRate.toFixed(1)}%)
+              </strong>
+            </div>
+            <div className="analytics__progressTrack" aria-hidden="true">
+              <div
+                className="analytics__progressFill"
+                style={{
+                  width: `${Math.min(100, Math.max(0, guestOrigins.completenessRate))}%`,
+                  backgroundColor:
+                    guestOrigins.completenessRate < 50
+                      ? "var(--payment-method-transfer)"
+                      : "var(--payment-method-cash)",
+                }}
+              />
+            </div>
+          </div>
+
           {guestOrigins.topCountries.length === 0 ? (
             <p className="analytics__emptyInline">ยังไม่มีข้อมูลสัญชาติแขกในช่วงเวลานี้</p>
           ) : (

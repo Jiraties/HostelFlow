@@ -7,33 +7,68 @@ import {
   Line,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import AppTooltip from "../components/Tooltip";
-import type { AnalyticsResponse } from "../types/analytics";
+import type { AnalyticsResponse, AnalyticsTrendMetric, AnalyticsTrendPoint } from "../types/analytics";
 import {
   analyticsCompactMoney,
-  analyticsComparisonLabel,
   analyticsDateLabel,
   analyticsMoney,
-  analyticsMonthLabel,
   analyticsTrendAxisLabel,
+  analyticsUnambiguousRangeLabel,
+  analyticsWholeMoney,
 } from "../helpers/analyticsFormatting";
-import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
+import AnalyticsKpiCard, { AnalyticsInfo } from "./AnalyticsKpiCard";
+import AnalyticsForwardOutlook from "./AnalyticsForwardOutlook";
 
-export const AnalyticsInfo = ({ description }: { description: string }) => (
-  <AppTooltip
-    className="analytics__info"
-    content={<span className="analytics__tooltipText">{description}</span>}
-    ariaLabel={description}
-    stopClickPropagation
-  >
-    <i className="bx bx-info-circle" aria-hidden="true" />
-  </AppTooltip>
-);
+const METRIC_CONFIG: Record<
+  AnalyticsTrendMetric,
+  {
+    label: string;
+    currentKey: "revenue" | "occupancy" | "adr" | "revpab";
+    previousKey: "previousRevenue" | "previousOccupancy" | "previousAdr" | "previousRevpab";
+    isPercent: boolean;
+    formatValue: (v: number) => string;
+    formatAxis: (v: number) => string;
+  }
+> = {
+  revenue: {
+    label: "Revenue",
+    currentKey: "revenue",
+    previousKey: "previousRevenue",
+    isPercent: false,
+    formatValue: (v) => analyticsMoney(v),
+    formatAxis: (v) => analyticsCompactMoney(v),
+  },
+  occupancy: {
+    label: "Occupancy",
+    currentKey: "occupancy",
+    previousKey: "previousOccupancy",
+    isPercent: true,
+    formatValue: (v) => `${v.toFixed(1)}%`,
+    formatAxis: (v) => `${v}%`,
+  },
+  adr: {
+    label: "ADR",
+    currentKey: "adr",
+    previousKey: "previousAdr",
+    isPercent: false,
+    formatValue: (v) => analyticsMoney(v),
+    formatAxis: (v) => analyticsCompactMoney(v),
+  },
+  revpab: {
+    label: "RevPAB",
+    currentKey: "revpab",
+    previousKey: "previousRevpab",
+    isPercent: false,
+    formatValue: (v) => analyticsMoney(v),
+    formatAxis: (v) => analyticsCompactMoney(v),
+  },
+};
 
 const AnalyticsOverviewTab = ({
   data,
@@ -46,155 +81,190 @@ const AnalyticsOverviewTab = ({
   onOpenRevenueBreakdown: (groupKey?: string) => void;
   onSwitchTab: (tab: "revenue" | "occupancy" | "channels") => void;
 }) => {
-  const [showComparisonOverlay, setShowComparisonOverlay] = useState(true);
-  const comparisonLabel = analyticsComparisonLabel(data.period);
+  const [metric, setMetric] = useState<AnalyticsTrendMetric>("revenue");
+  const activeMetric = METRIC_CONFIG[metric];
+
+  const showComparison = data.comparison.enabled;
+  const comparisonHasData = data.comparison.hasData;
+  const prev = data.stats.previous;
+
   const positiveRevenue = data.revenueGroups.filter((group) => group.amount > 0);
   const grossRevenue = positiveRevenue.reduce((sum, group) => sum + group.amount, 0);
+
   const granularityLabel =
     data.trendSeries.granularity === "month"
-      ? "รายเดือน"
+      ? "Monthly"
       : data.trendSeries.granularity === "week"
-        ? "รายสัปดาห์"
-        : "รายวัน";
+        ? "Weekly"
+        : "Daily";
 
-  const stats = [
-    {
-      label: "Stay Revenue",
-      value: analyticsMoney(data.stats.stayRevenue),
-      change: data.stats.changes.stayRevenue,
-      helper: "Expected Stay Revenue รวมค่าห้องและบริการ หลังปรับปรุง",
-      interactive: true,
-    },
-    {
-      label: "Collected Revenue",
-      value: analyticsMoney(data.stats.collectedRevenue),
-      change: data.stats.changes.collectedRevenue,
-      subtext: `เก็บได้ ${data.stats.collectionRate.toFixed(1)}%`,
-      helper: "ยอดที่รับชำระแล้วของรายการรายได้ในช่วงที่เลือก",
-    },
-    {
-      label: "Outstanding Balance",
-      value: analyticsMoney(data.stats.outstandingBalance),
-      change: data.stats.changes.outstandingBalance,
-      lowerIsBetter: true,
-      helper: "ยอดที่ยังค้างชำระของรายการรายได้ในช่วงที่เลือก",
-    },
-    {
-      label: "Occupancy",
-      value: `${data.stats.occupancy.toFixed(1)}%`,
-      change: data.stats.changes.occupancy,
-      unit: "pts" as const,
-      helper: "สัดส่วนความจุที่จองไว้ต่อคืน",
-    },
-    {
-      label: "RevPAB",
-      value: analyticsMoney(data.stats.revpab),
-      change: data.stats.changes.revpab,
-      subtext: `ADR ${analyticsMoney(data.stats.adr)}`,
-      helper: "รายได้ค่าห้องสุทธิ ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน) พร้อมค่าเฉลี่ยต่อคืนที่ขายได้ (ADR)",
-    },
-    {
-      label: "Forward Occupancy",
-      value: `${data.stats.forwardOccupancy.toFixed(1)}%`,
-      change: null,
-      comparison: analyticsMonthLabel(data.nextMonth),
-      helper: "อัตราเข้าพักเดือนถัดไป จากข้อมูลที่มีอยู่ขณะนี้",
-    },
-  ];
+  const chartData = data.trendSeries.points.map((pt) => ({
+    ...pt,
+    historicalValue: pt.isFuture ? null : pt[activeMetric.currentKey],
+    futureValue: pt.isFuture ? pt[activeMetric.currentKey] : null,
+    comparisonValue: pt.isFuture ? null : pt[activeMetric.previousKey],
+  }));
 
-  const hasComparisonData = data.trendSeries.points.some(
-    (point) => point.previousRevenue !== null,
-  );
+  const hasComparisonSeries =
+    showComparison &&
+    comparisonHasData &&
+    chartData.some((pt) => pt.comparisonValue !== null);
+
+  const hasFutureSeries = chartData.some((pt) => pt.isFuture);
 
   return (
     <>
+      {data.onTheBooks && (
+        <section className="analytics__onTheBooksStrip" aria-label="On-the-books future reservations">
+          <div className="analytics__onTheBooksLead">
+            <span className="analytics__onTheBooksBadge">On-the-books</span>
+            <div>
+              <strong>
+                Existing reservations for{" "}
+                {analyticsUnambiguousRangeLabel(data.onTheBooks.startDate, data.onTheBooks.endDate)}
+              </strong>
+              <p>
+                แยกออกจากตัวเลขย้อนหลังด้านล่าง เพื่อไม่ให้นำการจองอนาคตมารวมกับผลประกอบการที่เกิดขึ้นแล้ว
+              </p>
+            </div>
+          </div>
+          <div className="analytics__onTheBooksMetrics">
+            <div>
+              <span>Booked Revenue</span>
+              <strong>{analyticsWholeMoney(data.onTheBooks.stayRevenue)}</strong>
+            </div>
+            <div>
+              <span>Booked Occupancy</span>
+              <strong>{data.onTheBooks.occupancy.toFixed(1)}%</strong>
+            </div>
+            <div>
+              <span>Reserved</span>
+              <strong>{data.onTheBooks.reservedBedNights.toLocaleString("en-US")} bed-nights</strong>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="analytics__stats" aria-label="ตัวชี้วัดหลัก Analytics">
         <div className="analytics__statsGrid analytics__statsGrid--six">
-          {stats.map((stat) => (
-            <div
-              className={`analytics__statCard${stat.interactive ? " analytics__statCard--interactive" : ""}`}
-              key={stat.label}
-            >
-              {stat.interactive && (
-                <button
-                  className="analytics__cardTrigger"
-                  type="button"
-                  onClick={() => onOpenRevenueBreakdown()}
-                  aria-label={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
-                >
-                  <i className="bx bx-chevron-right" aria-hidden="true" />
-                </button>
-              )}
-              <p className="analytics__statLabel" title={stat.helper}>
-                {stat.label}
-              </p>
-              <strong className="analytics__statValue">{stat.value}</strong>
-              {stat.subtext && <span className="analytics__statSubtext">{stat.subtext}</span>}
-              <div className="analytics__comparison">
-                {stat.label !== "Forward Occupancy" && (
-                  <AnalyticsChangeBadge
-                    value={stat.change}
-                    unit={stat.unit}
-                    lowerIsBetter={stat.lowerIsBetter}
-                  />
-                )}
-                <span className="analytics__change--versus">
-                  {stat.comparison || comparisonLabel}
-                </span>
-              </div>
-            </div>
-          ))}
+          <AnalyticsKpiCard
+            label="Stay Revenue"
+            value={analyticsWholeMoney(data.stats.stayRevenue)}
+            helper="Expected Stay Revenue รวมค่าห้องและบริการ หลังปรับปรุง (เฉพาะวันที่เสร็จสิ้นแล้ว)"
+            change={data.stats.changes.stayRevenue}
+            previousValue={prev ? analyticsWholeMoney(prev.stayRevenue) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+            onClick={() => onOpenRevenueBreakdown()}
+            clickAriaLabel={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
+          />
+          <AnalyticsKpiCard
+            label="Collected Revenue"
+            value={analyticsWholeMoney(data.stats.collectedRevenue)}
+            subtext={`Collection rate ${data.stats.collectionRate.toFixed(1)}%`}
+            helper="ยอดที่รับชำระแล้วของรายการรายได้ในช่วงที่เลือก"
+            change={data.stats.changes.collectedRevenue}
+            previousValue={prev ? analyticsWholeMoney(prev.collectedRevenue) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
+          <AnalyticsKpiCard
+            label="Outstanding Balance"
+            value={analyticsWholeMoney(data.stats.outstandingBalance)}
+            helper="ยอดที่ยังค้างชำระของรายการรายได้ในช่วงที่เลือก (ลดลงถือว่าดีขึ้น)"
+            change={data.stats.changes.outstandingBalance}
+            lowerIsBetter
+            previousValue={prev ? analyticsWholeMoney(prev.outstandingBalance) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
+          <AnalyticsKpiCard
+            label="Occupancy"
+            value={`${data.stats.occupancy.toFixed(1)}%`}
+            helper="สัดส่วนความจุเตียงที่ขายได้ต่อคืนในช่วงวันที่เสร็จสิ้นแล้ว"
+            change={data.stats.changes.occupancy}
+            unit="pts"
+            previousValue={prev ? `${prev.occupancy.toFixed(1)}%` : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
+          <AnalyticsKpiCard
+            label="RevPAB"
+            value={analyticsWholeMoney(data.stats.revpab)}
+            helper="รายได้ค่าห้องสุทธิ ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน)"
+            change={data.stats.changes.revpab}
+            previousValue={prev ? analyticsWholeMoney(prev.revpab) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
+          <AnalyticsKpiCard
+            label="ADR"
+            value={analyticsWholeMoney(data.stats.adr)}
+            helper="Average Daily Rate = รายได้ค่าห้องสุทธิ ÷ จำนวน bed-nights ที่ขายได้"
+            change={data.stats.changes.adr}
+            previousValue={prev ? analyticsWholeMoney(prev.adr) : null}
+            showComparison={showComparison}
+            comparisonHasData={comparisonHasData}
+          />
         </div>
       </section>
 
-      <section className="analytics__trendPanel" aria-label="กราฟแนวโน้มรายได้และอัตราเข้าพัก">
+      <section className="analytics__trendPanel" aria-label="Performance Trend Explorer">
         <div className="analytics__chartHeader">
           <div>
             <h2 className="analytics__title">
-              Stay Revenue &amp; Occupancy
+              Performance Trend
               <span className="analytics__granularityTag">{granularityLabel}</span>
+              <AnalyticsInfo description="เลือกดูแนวโน้มทีละตัวชี้วัดด้วยแกนตั้งเดียวเพื่ออ่านง่าย แสดงเส้นเปรียบเทียบเฉพาะช่วงวันที่เสร็จสิ้นแล้ว และแยกข้อมูลการจองอนาคต (On-the-books) ออกจากข้อมูลย้อนหลังอย่างชัดเจน" />
             </h2>
           </div>
+
           <div className="analytics__chartControls">
-            <div className="analytics__trendLegend">
-              <span>
-                <i className="analytics__trendLegendBar" />
-                Stay Revenue
-              </span>
-              <span>
-                <i className="analytics__trendLegendLine" />
-                Occupancy
-              </span>
-              {showComparisonOverlay && hasComparisonData && (
-                <span>
-                  <i className="analytics__trendLegendDashed" />
-                  {data.period.compare === "yoy" ? "Revenue (ปีก่อน)" : "Revenue (ช่วงก่อน)"}
-                </span>
-              )}
+            <div className="analytics__segmented" role="group" aria-label="เลือกตัวชี้วัดบนกราฟ">
+              {(["revenue", "occupancy", "adr", "revpab"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`analytics__segmentBtn${metric === m ? " analytics__segmentBtn--active" : ""}`}
+                  aria-pressed={metric === m}
+                  onClick={() => setMetric(m)}
+                >
+                  {METRIC_CONFIG[m].label}
+                </button>
+              ))}
             </div>
-            {hasComparisonData && (
-              <button
-                type="button"
-                className={`analytics__overlayToggle${showComparisonOverlay ? " analytics__overlayToggle--active" : ""}`}
-                aria-pressed={showComparisonOverlay}
-                onClick={() => setShowComparisonOverlay((prev) => !prev)}
-              >
-                <i className="bx bx-git-compare" aria-hidden="true" />
-                {data.period.compare === "yoy" ? "เทียบปีก่อน" : "เทียบช่วงก่อน"}
-              </button>
-            )}
           </div>
         </div>
+
+        <div className="analytics__trendLegend">
+          <span>
+            <i className="analytics__trendLegendBar" />
+            {activeMetric.label} (Historical)
+          </span>
+          {hasFutureSeries && (
+            <span>
+              <i className="analytics__trendLegendFuture" />
+              On-the-books (Future)
+            </span>
+          )}
+          {hasComparisonSeries && (
+            <span>
+              <i className="analytics__trendLegendDashed" />
+              {data.period.compare === "yoy" ? "Same period last year" : "Previous period"}
+            </span>
+          )}
+        </div>
+
         <div
           className="analytics__chartWrapper"
           role="img"
-          aria-label={`รายได้และอัตราเข้าพัก ${periodLabel}`}
+          aria-label={`แนวโน้ม ${activeMetric.label} ${periodLabel}`}
         >
           <ResponsiveContainer width="100%" height={280}>
             <ComposedChart
-              data={data.trendSeries.points}
-              barCategoryGap="28%"
-              margin={{ top: 12, right: 12, bottom: 0, left: 0 }}
+              data={chartData}
+              barCategoryGap="26%"
+              margin={{ top: 16, right: 16, bottom: 0, left: 0 }}
             >
               <CartesianGrid
                 stroke="#e7e7e7"
@@ -213,83 +283,129 @@ const AnalyticsOverviewTab = ({
                 tick={{ fill: "#777777", fontSize: 12 }}
               />
               <YAxis
-                yAxisId="revenue"
                 axisLine={false}
                 tickLine={false}
                 width={58}
+                domain={activeMetric.isPercent ? [0, 100] : [0, "auto"]}
                 tick={{ fill: "#777777", fontSize: 12 }}
-                tickFormatter={(value: number) => analyticsCompactMoney(value)}
-              />
-              <YAxis
-                yAxisId="occupancy"
-                orientation="right"
-                axisLine={false}
-                tickLine={false}
-                width={44}
-                domain={[0, 100]}
-                tick={{ fill: "#777777", fontSize: 12 }}
-                tickFormatter={(value: number) => `${value}%`}
+                tickFormatter={(value: number) => activeMetric.formatAxis(value)}
               />
               <Tooltip
-                contentStyle={{
-                  border: "none",
-                  borderRadius: "1rem",
-                  boxShadow: "var(--main-shadow)",
-                  fontSize: "0.95rem",
-                }}
-                labelFormatter={(key) => {
-                  const pt = data.trendSeries.points.find((p) => p.key === String(key));
-                  if (!pt) return String(key);
-                  if (data.trendSeries.granularity === "week" && pt.startDate !== pt.endDate) {
-                    return `${analyticsDateLabel(pt.startDate)} – ${analyticsDateLabel(pt.endDate)}`;
-                  }
-                  return analyticsTrendAxisLabel(pt.key, data.trendSeries.granularity);
-                }}
-                formatter={(value, name) => {
-                  if (name === "Occupancy") return [`${Number(value).toFixed(1)}%`, "อัตราเข้าพัก"];
-                  if (name === "Previous Revenue") {
-                    return [
-                      analyticsMoney(Number(value)),
-                      data.period.compare === "yoy" ? "รายได้ปีก่อน" : "รายได้ช่วงก่อน",
-                    ];
-                  }
-                  return [analyticsMoney(Number(value)), "Stay Revenue"];
+                content={({ active, payload }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const pt = payload[0].payload as AnalyticsTrendPoint & {
+                    historicalValue: number | null;
+                    futureValue: number | null;
+                    comparisonValue: number | null;
+                  };
+                  const currentRange =
+                    pt.startDate === pt.endDate
+                      ? analyticsDateLabel(pt.startDate)
+                      : `${analyticsDateLabel(pt.startDate)} – ${analyticsDateLabel(pt.endDate)}`;
+                  const compRange =
+                    pt.previousStartDate && pt.previousEndDate
+                      ? pt.previousStartDate === pt.previousEndDate
+                        ? analyticsDateLabel(pt.previousStartDate)
+                        : `${analyticsDateLabel(pt.previousStartDate)} – ${analyticsDateLabel(pt.previousEndDate)}`
+                      : null;
+
+                  return (
+                    <div className="analytics__customTooltip">
+                      <p className="analytics__customTooltipDate">
+                        {currentRange}
+                        {pt.isPartial && <span className="analytics__tooltipTag">Partial</span>}
+                        {pt.isFuture && <span className="analytics__tooltipTag">On-the-books</span>}
+                      </p>
+                      <div className="analytics__customTooltipRow">
+                        <span>{pt.isFuture ? `Booked ${activeMetric.label}` : activeMetric.label}</span>
+                        <strong>{activeMetric.formatValue(pt[activeMetric.currentKey])}</strong>
+                      </div>
+                      {!pt.isFuture && pt.comparisonValue !== null && (
+                        <div className="analytics__customTooltipRow analytics__customTooltipRow--muted">
+                          <span>{compRange ? `Prior (${compRange})` : "Comparison"}</span>
+                          <strong>{activeMetric.formatValue(pt.comparisonValue)}</strong>
+                        </div>
+                      )}
+                    </div>
+                  );
                 }}
               />
-              <Bar
-                yAxisId="revenue"
-                dataKey="revenue"
-                name="Stay Revenue"
-                fill="var(--analytics-revenue-color)"
-                fillOpacity={0.78}
-                stroke="none"
-                radius={[8, 8, 0, 0]}
-                maxBarSize={22}
-              />
-              {showComparisonOverlay && hasComparisonData && (
+              {data.trendSeries.todayBoundaryKey && (
+                <ReferenceLine
+                  x={data.trendSeries.todayBoundaryKey}
+                  stroke="#727982"
+                  strokeDasharray="4 4"
+                  label={{
+                    value: "Today",
+                    position: "top",
+                    fill: "#727982",
+                    fontSize: 11,
+                  }}
+                />
+              )}
+              {metric === "revenue" ? (
+                <>
+                  <Bar
+                    dataKey="historicalValue"
+                    name={activeMetric.label}
+                    fill="var(--analytics-revenue-color)"
+                    fillOpacity={0.85}
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={26}
+                  />
+                  {hasFutureSeries && (
+                    <Bar
+                      dataKey="futureValue"
+                      name="On-the-books"
+                      fill="color-mix(in srgb, var(--primary-color) 20%, #ffffff)"
+                      stroke="var(--primary-color)"
+                      strokeDasharray="4 3"
+                      strokeWidth={1.5}
+                      radius={[8, 8, 0, 0]}
+                      maxBarSize={26}
+                    />
+                  )}
+                </>
+              ) : (
+                <>
+                  <Line
+                    type="monotone"
+                    dataKey="historicalValue"
+                    name={activeMetric.label}
+                    stroke="var(--analytics-occupancy-color)"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    dot={data.trendSeries.granularity === "month" ? { r: 4, fill: "var(--analytics-occupancy-color)" } : false}
+                    activeDot={{ r: 5, fill: "var(--analytics-occupancy-color)" }}
+                    connectNulls={false}
+                  />
+                  {hasFutureSeries && (
+                    <Line
+                      type="monotone"
+                      dataKey="futureValue"
+                      name="On-the-books"
+                      stroke="var(--primary-color)"
+                      strokeOpacity={0.55}
+                      strokeWidth={2.5}
+                      strokeDasharray="5 4"
+                      dot={false}
+                      connectNulls={false}
+                    />
+                  )}
+                </>
+              )}
+              {hasComparisonSeries && (
                 <Line
-                  yAxisId="revenue"
                   type="monotone"
-                  dataKey="previousRevenue"
-                  name="Previous Revenue"
-                  stroke="#9aa3ad"
+                  dataKey="comparisonValue"
+                  name="Comparison"
+                  stroke="#94a0ad"
                   strokeWidth={2}
                   strokeDasharray="5 4"
                   dot={false}
                   activeDot={{ r: 4, fill: "#727982" }}
                 />
               )}
-              <Line
-                yAxisId="occupancy"
-                type="monotone"
-                dataKey="occupancy"
-                name="Occupancy"
-                stroke="var(--analytics-occupancy-color)"
-                strokeWidth={3}
-                strokeLinecap="round"
-                dot={false}
-                activeDot={{ r: 5, fill: "var(--analytics-occupancy-color)" }}
-              />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -304,15 +420,13 @@ const AnalyticsOverviewTab = ({
                 description={`สัดส่วนรายได้ตามประเภทบริการ · วงแหวนแสดงรายการยอดบวก ยอดติดลบแสดงแยกในรายการด้านข้าง · ยอดรวมหลังปรับปรุง ${analyticsMoney(data.totalRevenue)}`}
               />
             </h2>
-            <div className="analytics__headerActions">
-              <button
-                className="analytics__detailButton"
-                type="button"
-                onClick={() => onOpenRevenueBreakdown()}
-              >
-                ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
-              </button>
-            </div>
+            <button
+              className="analytics__detailButton"
+              type="button"
+              onClick={() => onOpenRevenueBreakdown()}
+            >
+              ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
+            </button>
           </div>
           <div className="analytics__breakdownBody">
             <div
@@ -357,8 +471,8 @@ const AnalyticsOverviewTab = ({
                 onClick={() => onOpenRevenueBreakdown()}
                 aria-label={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
               >
-                <strong>{analyticsMoney(data.totalRevenue)}</strong>
-                <span>Total Revenue</span>
+                <strong>{analyticsWholeMoney(data.totalRevenue)}</strong>
+                <span>Stay Revenue</span>
               </button>
             </div>
             <dl className="analytics__revenueList">
@@ -403,42 +517,11 @@ const AnalyticsOverviewTab = ({
           </div>
         </section>
 
-        <section className="analytics__detailPanel" aria-labelledby="analytics-overview-outlook">
-          <div className="analytics__detailHeader">
-            <h2 className="analytics__title" id="analytics-overview-outlook">
-              Forward Outlook
-              <AnalyticsInfo description="คำนวณจากการจองที่มีอยู่ขณะนี้ เริ่มหลังวันสิ้นสุดของช่วงเวลาที่เลือก · แท่งย่อยแบ่งช่วงเวลาเป็น 7 ส่วน" />
-            </h2>
-            <button
-              type="button"
-              className="analytics__linkAction"
-              onClick={() => onSwitchTab("occupancy")}
-            >
-              เจาะลึกรายห้อง <i className="bx bx-right-arrow-alt" aria-hidden="true" />
-            </button>
-          </div>
-          <p className="analytics__basisNote">จากข้อมูลการจองที่มีอยู่ขณะนี้</p>
-          <div className="analytics__outlookGrid">
-            {data.outlook.map((item) => (
-              <article className="analytics__outlookCard" key={item.title}>
-                <h3>{item.title}</h3>
-                <p>
-                  {item.title === "Next Month"
-                    ? analyticsMonthLabel(data.nextMonth)
-                    : `${analyticsDateLabel(item.startDate)} – ${analyticsDateLabel(item.endDate)} ${item.endDate.slice(0, 4)}`}
-                </p>
-                <div className="analytics__outlookValue">
-                  <strong>{item.occupancy.toFixed(1)}%</strong>
-                </div>
-                <div className="analytics__miniBars" aria-hidden="true">
-                  {item.bars.map((height, index) => (
-                    <span key={index} style={{ height: `${height}%` }} title={`${height.toFixed(1)}%`} />
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+        <AnalyticsForwardOutlook
+          upcomingMonths={data.upcomingMonths}
+          today={data.period.today}
+          headingId="analytics-overview-upcoming"
+        />
       </div>
     </>
   );

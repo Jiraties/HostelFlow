@@ -3,10 +3,9 @@ import { withEffectiveTransactions } from "../services/transactionCorrections";
 import Booking, { type booking } from "../models/booking";
 import StandaloneSale from "../models/standaloneSale";
 import RoomBlock from "../models/roomBlock";
+import type { OccupancyRoomBlock } from "../helpers/occupancyHelpers";
 import {
-  businessDateKey,
   businessMonthBounds,
-  businessMonthDateRange,
   isValidBusinessDateKey,
 } from "../helpers/businessDateHelpers";
 import {
@@ -14,11 +13,13 @@ import {
   EXPECTED_STAY_REVENUE_SERVICE_TYPES,
 } from "../helpers/expectedStayRevenueHelpers";
 import {
-  buildRangeAnalytics,
+  ALLOWED_ANALYTICS_PRESETS,
   MAX_ANALYTICS_RANGE_DAYS,
   resolveAnalyticsPeriod,
   type AnalyticsCompareMode,
-} from "../services/analytics";
+  type AnalyticsPreset,
+} from "../helpers/analyticsPeriod";
+import { buildRangeAnalytics } from "../services/analytics";
 
 export const getAnalytics = async (req: Request, res: Response) => {
   // Same financial visibility as the existing monthly revenue drilldown.
@@ -37,137 +38,160 @@ export const getAnalytics = async (req: Request, res: Response) => {
   if (
     rawCompare !== undefined &&
     rawCompare !== "previous" &&
-    rawCompare !== "yoy"
+    rawCompare !== "yoy" &&
+    rawCompare !== "none"
   ) {
     return res
       .status(400)
-      .json({ message: "รูปแบบการเปรียบเทียบต้องเป็น previous หรือ yoy" });
+      .json({ message: "รูปแบบการเปรียบเทียบต้องเป็น previous, yoy หรือ none" });
   }
   const compare: AnalyticsCompareMode =
-    rawCompare === "yoy" ? "yoy" : "previous";
+    rawCompare === "yoy" || rawCompare === "none" ? rawCompare : "previous";
 
-  let startDate: string;
-  let endDate: string;
-  const ALLOWED_PRESETS = new Set(["month", "3m", "6m", "12m", "ytd", "custom"]);
   if (
     rawPreset !== undefined &&
-    (typeof rawPreset !== "string" || !ALLOWED_PRESETS.has(rawPreset))
+    (typeof rawPreset !== "string" || !ALLOWED_ANALYTICS_PRESETS.has(rawPreset))
   ) {
     return res
       .status(400)
       .json({ message: "รูปแบบช่วงเวลา (preset) ไม่ถูกต้อง" });
   }
-  let preset: string | undefined =
-    typeof rawPreset === "string" ? rawPreset : undefined;
+  const preset = rawPreset as AnalyticsPreset | undefined;
+
+  let periodInput: {
+    startDate?: string;
+    endDate?: string;
+    month?: string;
+    preset?: AnalyticsPreset;
+    compare: AnalyticsCompareMode;
+    enforceHistoricalCutoff: boolean;
+  };
 
   if (rawStartDate !== undefined || rawEndDate !== undefined) {
     if (
       typeof rawStartDate !== "string" ||
       typeof rawEndDate !== "string" ||
       !isValidBusinessDateKey(rawStartDate) ||
-      !isValidBusinessDateKey(rawEndDate)
-    ) {
-      return res
-        .status(400)
-        .json({ message: "กรุณาระบุช่วงวันที่ในรูปแบบ YYYY-MM-DD" });
-    }
-    if (
+      !isValidBusinessDateKey(rawEndDate) ||
       rawStartDate > rawEndDate ||
       rawStartDate < "1901-01-01" ||
       rawEndDate > "9997-12-31"
     ) {
-      return res.status(400).json({ message: "ช่วงวันที่ไม่ถูกต้อง" });
+      return res
+        .status(400)
+        .json({ message: "กรุณาระบุช่วงวันที่ในรูปแบบ YYYY-MM-DD ที่ถูกต้อง" });
     }
-    startDate = rawStartDate;
-    endDate = rawEndDate;
-  } else {
-    const month =
-      rawMonth === undefined ? businessDateKey(new Date()).slice(0, 7) : rawMonth;
+    periodInput = {
+      startDate: rawStartDate,
+      endDate: rawEndDate,
+      preset,
+      compare,
+      enforceHistoricalCutoff: true,
+    };
+  } else if (rawMonth !== undefined) {
     if (
-      typeof month !== "string" ||
-      !businessMonthBounds(month) ||
-      month < "1901-01" ||
-      month > "9997-12"
+      typeof rawMonth !== "string" ||
+      !businessMonthBounds(rawMonth) ||
+      rawMonth < "1901-01" ||
+      rawMonth > "9997-12"
     ) {
       return res
         .status(400)
         .json({ message: "กรุณาระบุเดือนในรูปแบบ YYYY-MM" });
     }
-    const range = businessMonthDateRange(month)!;
-    startDate = range.startDate;
-    endDate = range.endDate;
-    preset = preset ?? "month";
+    periodInput = {
+      month: rawMonth,
+      preset: preset ?? "month",
+      compare,
+      enforceHistoricalCutoff: true,
+    };
+  } else {
+    periodInput = {
+      preset: preset ?? "last_month",
+      compare,
+      enforceHistoricalCutoff: true,
+    };
   }
 
-  let period: ReturnType<typeof resolveAnalyticsPeriod>;
+  const now = new Date();
+  let period;
   try {
-    period = resolveAnalyticsPeriod({ startDate, endDate, compare, preset });
+    period = resolveAnalyticsPeriod(periodInput, now);
   } catch {
     return res.status(400).json({
-      message: `ช่วงวันที่ต้องไม่เกิน ${MAX_ANALYTICS_RANGE_DAYS} วัน`,
+      message: `ช่วงวันที่ไม่ถูกต้องหรือไม่สามารถเกิน ${MAX_ANALYTICS_RANGE_DAYS} วันได้`,
     });
   }
 
-  const bookingQueryClauses = [
-    expectedStayRevenueBookingQuery(period.start, period.end),
-    expectedStayRevenueBookingQuery(period.previousStart, period.previousEnd),
-    {
-      roomStays: {
-        $elemMatch: {
-          from: { $lt: period.outlookEnd },
-          to: { $gt: period.start },
-        },
-      },
-    },
-    {
-      roomStays: {
-        $elemMatch: {
-          from: { $lt: period.previousEnd },
-          to: { $gt: period.previousStart },
-        },
-      },
-    },
-    { checkIn: { $gte: period.start, $lt: period.end } },
+  const {
+    requestedStart,
+    requestedEnd,
+    start,
+    end,
+    previousStart,
+    previousEnd,
+    liveCurrentMonth,
+    liveOutlookEnd,
+    legacyOutlookEnd,
+  } = period;
+
+  const liveCurrentMonthStart = businessMonthBounds(liveCurrentMonth)!.start;
+
+  const bookingOrConditions: Record<string, unknown>[] = [
+    expectedStayRevenueBookingQuery(requestedStart, requestedEnd),
+    { roomStays: { $elemMatch: { from: { $lt: legacyOutlookEnd }, to: { $gt: requestedStart } } } },
+    { roomStays: { $elemMatch: { from: { $lt: liveOutlookEnd }, to: { $gt: liveCurrentMonthStart } } } },
+    { checkIn: { $gte: requestedStart, $lt: requestedEnd } },
   ];
 
-  const standaloneQueryClauses = [
+  const saleOrConditions: Record<string, unknown>[] = [
     {
       transactions: {
         $elemMatch: {
           type: { $in: EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-          createdAt: { $gte: period.start, $lt: period.end },
-        },
-      },
-    },
-    {
-      transactions: {
-        $elemMatch: {
-          type: { $in: EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-          createdAt: { $gte: period.previousStart, $lt: period.previousEnd },
+          createdAt: { $gte: requestedStart, $lt: requestedEnd },
         },
       },
     },
   ];
+
+  if (previousStart && previousEnd) {
+    bookingOrConditions.push(
+      expectedStayRevenueBookingQuery(previousStart, previousEnd),
+      { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } },
+      { checkIn: { $gte: previousStart, $lt: previousEnd } },
+    );
+    saleOrConditions.push({
+      transactions: {
+        $elemMatch: {
+          type: { $in: EXPECTED_STAY_REVENUE_SERVICE_TYPES },
+          createdAt: { $gte: previousStart, $lt: previousEnd },
+        },
+      },
+    });
+  }
 
   try {
     const [bookings, sales, blocks] = await Promise.all([
-      Booking.find({ $or: bookingQueryClauses })
+      Booking.find({ $or: bookingOrConditions })
         .select(
           "bookingId platformId status voided checkIn checkOut createdAt roomStays commercialSegments transactions transactionCorrections checkout passport.nationality",
         )
         .maxTimeMS(15000)
         .lean<booking[]>(),
-      StandaloneSale.find({ $or: standaloneQueryClauses })
+      StandaloneSale.find({ $or: saleOrConditions })
         .select("saleId transactions transactionCorrections")
         .maxTimeMS(15000)
         .lean(),
-      RoomBlock.find({
-        from: { $lt: period.end },
-        to: { $gt: period.start },
-      })
-        .select("roomId roomIds from to reason reasonType releasedAt")
-        .maxTimeMS(10000)
-        .lean(),
+      end > start
+        ? RoomBlock.find({
+            from: { $lt: end },
+            to: { $gt: start },
+          })
+            .select("roomId roomIds from to reason reasonType releasedAt")
+            .maxTimeMS(10000)
+            .lean<OccupancyRoomBlock[]>()
+        : Promise.resolve([] as OccupancyRoomBlock[]),
     ]);
 
     const standaloneRecords = sales.map(
@@ -187,16 +211,11 @@ export const getAnalytics = async (req: Request, res: Response) => {
 
     res.setHeader("Cache-Control", "no-store");
     return res.json(
-      buildRangeAnalytics([...bookings, ...standaloneRecords], blocks, {
-        startDate,
-        endDate,
-        compare,
-        preset,
-      }),
+      buildRangeAnalytics([...bookings, ...standaloneRecords], blocks, periodInput, now),
     );
   } catch {
-    return res.status(500).json({
-      message: "ไม่สามารถโหลดข้อมูล Analytics ได้ กรุณาลองใหม่อีกครั้ง",
-    });
+    return res
+      .status(500)
+      .json({ message: "ไม่สามารถโหลดข้อมูล Analytics ได้ กรุณาลองใหม่อีกครั้ง" });
   }
 };
