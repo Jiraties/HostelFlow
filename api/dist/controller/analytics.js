@@ -94,7 +94,7 @@ const getAnalytics = async (req, res) => {
             message: `ช่วงวันที่ไม่ถูกต้องหรือไม่สามารถเกิน ${analyticsPeriod_1.MAX_ANALYTICS_RANGE_DAYS} วันได้`,
         });
     }
-    const { requestedStart, requestedEnd, start, end, previousStart, previousEnd, monthOutlookComparison, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
+    const { requestedStart, requestedEnd, start, end, previousStart, previousEnd, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
     const liveCurrentMonthStart = (0, businessDateHelpers_1.businessMonthBounds)(liveCurrentMonth).start;
     const bookingOrConditions = [
         (0, canonicalRevenue_1.canonicalRevenueBookingQuery)(requestedStart, requestedEnd),
@@ -105,12 +105,9 @@ const getAnalytics = async (req, res) => {
     const saleOrConditions = [
         (0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(requestedStart, requestedEnd),
     ];
-    const comparisonBounds = monthOutlookComparison ??
-        (previousStart && previousEnd ? { start: previousStart, end: previousEnd } : null);
-    if (comparisonBounds) {
-        const { start: comparisonStart, end: comparisonEnd } = comparisonBounds;
-        bookingOrConditions.push((0, canonicalRevenue_1.canonicalRevenueBookingQuery)(comparisonStart, comparisonEnd), { roomStays: { $elemMatch: { from: { $lt: comparisonEnd }, to: { $gt: comparisonStart } } } }, { checkIn: { $gte: comparisonStart, $lt: comparisonEnd } });
-        saleOrConditions.push((0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(comparisonStart, comparisonEnd));
+    if (previousStart && previousEnd) {
+        bookingOrConditions.push((0, canonicalRevenue_1.canonicalRevenueBookingQuery)(previousStart, previousEnd), { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } }, { checkIn: { $gte: previousStart, $lt: previousEnd } });
+        saleOrConditions.push((0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(previousStart, previousEnd));
     }
     try {
         const [bookings, sales, blocks] = await Promise.all([

@@ -61,7 +61,7 @@ export const AnalyticsInfo = ({
 export type AnalyticsKpiCardProps = {
   label: string;
   value: string;
-  helper: string;
+  helper?: string;
   guideId?: AnalyticsMetricGuideId;
   monthOutlook?: boolean;
   subtext?: string;
@@ -110,7 +110,13 @@ const AnalyticsKpiCard = ({
     )}
     <div className="analytics__statHeader">
       <p className="analytics__statLabel">{label}</p>
-      <AnalyticsInfo description={helper} guideId={guideId} monthOutlook={monthOutlook} />
+      {(guideId || helper) && (
+        <AnalyticsInfo
+          description={helper ?? ""}
+          guideId={guideId}
+          monthOutlook={monthOutlook}
+        />
+      )}
     </div>
     <strong
       className={`analytics__statValue${compactValue ? " analytics__statValue--compact" : ""}`}

@@ -6,7 +6,7 @@ import {
   type ExpectedStayRevenueEntry,
   type ExpectedStayRevenueSummary,
 } from "../helpers/expectedStayRevenueHelpers";
-import { fromSatang, summarizeCanonicalRevenue, type CanonicalRevenueSummary } from "../helpers/canonicalRevenue";
+import { fromSatang } from "../helpers/canonicalRevenue";
 import {
   assignmentBoundary,
   bookingKeepsRoomForOccupancy,
@@ -207,22 +207,6 @@ const summarizeIndexedOccupancy = (
     roomOccupancyRate: availableRoomNights > 0 ? soldRoomNights / availableRoomNights : 0,
   };
 };
-
-const summarizeMonthOutlookMetrics = (
-  revenue: CanonicalRevenueSummary,
-  occupancy: ReturnType<typeof summarizeIndexedOccupancy>,
-) => ({
-  totalRevenue: revenue.totalRevenue,
-  collectedRevenue: revenue.collectedRevenue,
-  outstandingBalance: revenue.unpaidRevenue,
-  collectionRate: revenue.totalRevenue > 0 ? percent(revenue.collectedRevenue / revenue.totalRevenue) : 0,
-  roomRevenue: revenue.accommodationRevenue,
-  serviceRevenue: revenue.byGroup.services,
-  otherRevenue: revenue.byGroup.other,
-  occupancy: percent(occupancy.occupancyRate),
-  adr: occupancy.soldBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.soldBedNights) : 0,
-  revpab: occupancy.availableBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.availableBedNights) : 0,
-});
 
 const channelSummary = (entries: ExpectedStayRevenueEntry[]) => {
   const channels = new Map<string, { ids: Set<string>; revenue: number; nights: number }>();
@@ -576,8 +560,7 @@ export const buildRangeAnalytics = (
     previousStart,
     previousEnd,
     previousDays,
-    isCurrentMonthOutlook,
-    monthOutlookComparison,
+    isCurrentMonth,
     month,
     previousMonth,
     nextMonth,
@@ -606,33 +589,11 @@ export const buildRangeAnalytics = (
     { start: requestedStart, end: legacyOutlookEnd },
     { start: liveCurrentMonthStart, end: liveOutlookEnd },
   ];
-  if (monthOutlookComparison) {
-    occupancyWindows.push(monthOutlookComparison);
-  } else if (comparisonEnabled && previousStart && previousEnd) {
+  if (comparisonEnabled && previousStart && previousEnd) {
     occupancyWindows.push({ start: previousStart, end: previousEnd });
   }
 
   const occupiedByDay = buildOccupiedRoomsIndex(records, occupancyWindows);
-
-  const previousOutlook = monthOutlookComparison
-    ? (() => {
-        const { month: comparisonMonth, start: comparisonStart, end: comparisonEnd } = monthOutlookComparison;
-        const revenue = summarizeCanonicalRevenue(records, comparisonStart, comparisonEnd);
-        const occupancy = summarizeIndexedOccupancy(occupiedByDay, comparisonStart, comparisonEnd);
-        return revenue.entries.length || occupancy.soldBedNights
-          ? { month: comparisonMonth, ...summarizeMonthOutlookMetrics(revenue, occupancy) }
-          : null;
-      })()
-    : null;
-  const monthOutlook = isCurrentMonthOutlook
-    ? {
-        ...summarizeMonthOutlookMetrics(
-          summarizeCanonicalRevenue(records, requestedStart, requestedEnd),
-          summarizeIndexedOccupancy(occupiedByDay, requestedStart, requestedEnd),
-        ),
-        previous: previousOutlook,
-      }
-    : null;
 
   const occupancy = hasCompletedDays
     ? summarizeIndexedOccupancy(occupiedByDay, start, end)
@@ -744,6 +705,7 @@ export const buildRangeAnalytics = (
       occupancy: dayOcc,
       adr: dayAdr,
       revpab: dayRevpab,
+      isFuture: hasFuturePortion && key > latestCompletedDay,
     });
 
     const [y, m, d] = key.split("-").map(Number);
@@ -935,16 +897,19 @@ export const buildRangeAnalytics = (
           occupancy: day.occupancy,
           adr: day.adr,
           revpab: day.revpab,
-          previousRevenue: prev?.revenue ?? null,
-          previousOccupancy: prev?.occupancy ?? null,
-          previousAdr: prev?.adr ?? null,
-          previousRevpab: prev?.revpab ?? null,
-          previousStartDate: prev?.date ?? null,
-          previousEndDate: prev?.date ?? null,
+          previousRevenue: day.isFuture ? null : (prev?.revenue ?? null),
+          previousOccupancy: day.isFuture ? null : (prev?.occupancy ?? null),
+          previousAdr: day.isFuture ? null : (prev?.adr ?? null),
+          previousRevpab: day.isFuture ? null : (prev?.revpab ?? null),
+          previousStartDate: day.isFuture ? null : (prev?.date ?? null),
+          previousEndDate: day.isFuture ? null : (prev?.date ?? null),
           isPartial: false,
-          isFuture: false,
+          isFuture: Boolean(day.isFuture),
         };
       });
+      if (!isCappedAtCompletedDay) {
+        return historicalPoints;
+      }
       const futurePoints = futureDailyPoints.map((day) => ({
         key: day.date,
         label: day.date,
@@ -1423,6 +1388,10 @@ export const buildRangeAnalytics = (
     const fullOcc = summarizeIndexedOccupancy(occupiedByDay, bounds.start, bounds.end);
     const remainingStart = isCurrentMonth && todayStart > bounds.start ? todayStart : bounds.start;
     const remOcc = summarizeIndexedOccupancy(occupiedByDay, remainingStart, bounds.end);
+    const mtdOcc =
+      isCurrentMonth && todayStart > bounds.start
+        ? summarizeIndexedOccupancy(occupiedByDay, bounds.start, todayStart)
+        : null;
     const totalDays = (bounds.end.getTime() - bounds.start.getTime()) / BUSINESS_DAY_MS;
     const bars = Array.from({ length: 7 }, (_, index) => {
       const from = new Date(
@@ -1441,6 +1410,7 @@ export const buildRangeAnalytics = (
       remainingStartDate: businessDateKey(remainingStart),
       bookedOccupancy: percent(fullOcc.occupancyRate),
       remainingOccupancy: percent(remOcc.occupancyRate),
+      mtdOccupancy: mtdOcc ? percent(mtdOcc.occupancyRate) : null,
       reservedBedNights: remOcc.soldBedNights,
       availableBedNights: remOcc.availableBedNights,
       remainingAvailableBedNights: Math.max(0, remOcc.availableBedNights - remOcc.soldBedNights),
@@ -1497,6 +1467,7 @@ export const buildRangeAnalytics = (
       latestCompletedDay,
       hasCompletedDays,
       isCappedAtCompletedDay,
+      isCurrentMonth,
       hasFuturePortion,
       futureStartDate,
       futureEndDate,
@@ -1577,8 +1548,7 @@ export const buildRangeAnalytics = (
           : null,
       },
     },
-    monthOutlook,
-    onTheBooks,
+    onTheBooks: isCappedAtCompletedDay ? onTheBooks : null,
     dailyTrend,
     trendSeries: {
       granularity,

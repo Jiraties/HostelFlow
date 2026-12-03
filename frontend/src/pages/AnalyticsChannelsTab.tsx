@@ -132,7 +132,6 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
           <AnalyticsKpiCard
             label="การจองที่มีรายได้"
             value={bookingBehavior.totalBookings.toLocaleString("en-US")}
-            helper="จำนวนการจองที่มีรายได้ค่าห้องในช่วงเวลาที่เลือก"
             change={data.stats.changes.bookingsCount}
             previousValue={
               prev ? prev.bookingsCount.toLocaleString("en-US") : null
@@ -290,7 +289,6 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
         <div className="analytics__chartHeader">
           <h2 className="analytics__title">
             เปรียบเทียบรายได้ตามช่องทาง
-            <AnalyticsInfo description="เปรียบเทียบรายได้ค่าห้องสุทธิของแต่ละช่องทางระหว่างช่วงที่เลือกกับช่วงเปรียบเทียบ" />
           </h2>
           <div className="analytics__trendLegend">
             <span>
@@ -338,16 +336,40 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
                 tickFormatter={(value: number) => analyticsCompactMoney(value)}
               />
               <Tooltip
-                contentStyle={{
-                  border: "none",
-                  borderRadius: "1rem",
-                  boxShadow: "var(--main-shadow)",
-                  fontSize: "0.95rem",
+                cursor={{ fill: "rgba(15, 23, 42, 0.04)", radius: 10 }}
+                content={({ active, payload }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const channel = payload[0]?.payload as
+                    | AnalyticsResponse["channels"][number]
+                    | undefined;
+                  if (!channel) return null;
+                  const comparisonLabel =
+                    data.period.compare === "yoy"
+                      ? "ช่วงเดียวกันปีก่อน"
+                      : "ช่วงก่อนหน้า";
+
+                  return (
+                    <div className="analytics__customTooltip">
+                      <p className="analytics__customTooltipDate analytics__customTooltipTitle">
+                        <span
+                          className="analytics__colorDot"
+                          style={{ backgroundColor: channelColor(channel.id) }}
+                        />
+                        {channel.name}
+                      </p>
+                      <div className="analytics__customTooltipRow">
+                        <span>ช่วงที่เลือก</span>
+                        <strong>{analyticsMoney(channel.revenue)}</strong>
+                      </div>
+                      {showComparison && comparisonHasData && (
+                        <div className="analytics__customTooltipRow analytics__customTooltipRow--muted">
+                          <span>{comparisonLabel}</span>
+                          <strong>{analyticsMoney(channel.previousRevenue)}</strong>
+                        </div>
+                      )}
+                    </div>
+                  );
                 }}
-                formatter={(value, name) => [
-                  analyticsMoney(Number(value)),
-                  String(name),
-                ]}
               />
               <Bar
                 dataKey="revenue"
@@ -386,7 +408,6 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-los-title">
               การกระจายจำนวนคืนเข้าพัก
-              <AnalyticsInfo description="การกระจายตัวของจำนวนคืนเข้าพักจากการจองที่เช็คอินในช่วงเวลาที่เลือก" />
             </h2>
             <span className="analytics__periodLabel">
               {bookingBehavior.checkInBookings.toLocaleString("en-US")}{" "}
@@ -397,9 +418,9 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
             {bookingBehavior.lengthOfStayDistribution.map((bucket) => (
               <div className="analytics__paymentRow" key={bucket.bucket}>
                 <div className="analytics__paymentRowTop">
-                  <strong>
+                  <span className="analytics__distributionLabel">
                     {LOS_BUCKET_LABELS[bucket.bucket] ?? bucket.bucket}
-                  </strong>
+                  </span>
                   <span className="analytics__paymentValues">
                     <strong>{bucket.count}</strong>
                     <span className="analytics__periodLabel">
@@ -428,41 +449,26 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-origins-title">
               สัญชาติแขก
-              <AnalyticsInfo description="สัดส่วนสัญชาติของแขกที่บันทึกข้อมูลแล้ว (ข้อมูลรวมแบบไม่ระบุตัวตน)" />
             </h2>
-            <span
-              className={`analytics__completenessBadge${
-                guestOrigins.completenessRate < 50
-                  ? " analytics__completenessBadge--low"
-                  : ""
-              }`}
-            >
-              บันทึกแล้ว {guestOrigins.completenessRate.toFixed(0)}%
-            </span>
+            {guestOrigins.totalCount > 0 && (
+              <span className="analytics__periodLabel">
+                {guestOrigins.totalCount.toLocaleString("en-US")} การเข้าพัก
+              </span>
+            )}
           </div>
 
-          <div className="analytics__completenessBox">
-            <div className="analytics__completenessRow">
-              <span>บันทึกสัญชาติแล้ว</span>
-              <strong>
-                {guestOrigins.recordedCount.toLocaleString("en-US")} จาก{" "}
-                {guestOrigins.totalCount.toLocaleString("en-US")} การเข้าพัก (
-                {guestOrigins.completenessRate.toFixed(1)}%)
-              </strong>
-            </div>
-            <div className="analytics__progressTrack" aria-hidden="true">
-              <div
-                className="analytics__progressFill"
-                style={{
-                  width: `${Math.min(100, Math.max(0, guestOrigins.completenessRate))}%`,
-                  backgroundColor:
-                    guestOrigins.completenessRate < 50
-                      ? "var(--payment-method-transfer)"
-                      : "var(--payment-method-cash)",
-                }}
-              />
-            </div>
-          </div>
+          {guestOrigins.totalCount > 0 &&
+            guestOrigins.recordedCount < guestOrigins.totalCount && (
+              <p className="analytics__originCoverageNote">
+                <i className="bx bx-info-circle" aria-hidden="true" />
+                <span>
+                  บันทึกสัญชาติแล้ว{" "}
+                  {guestOrigins.recordedCount.toLocaleString("en-US")} จาก{" "}
+                  {guestOrigins.totalCount.toLocaleString("en-US")} การเข้าพัก (
+                  {guestOrigins.completenessRate.toFixed(1)}%)
+                </span>
+              </p>
+            )}
 
           {guestOrigins.topCountries.length === 0 ? (
             <p className="analytics__emptyInline">
@@ -476,10 +482,8 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
                   key={country.countryCode}
                 >
                   <div className="analytics__paymentRowTop">
-                    <span>
-                      <strong>
-                        {analyticsCountryLabel(country.countryCode)}
-                      </strong>
+                    <span className="analytics__distributionLabel">
+                      {analyticsCountryLabel(country.countryCode)}
                       {country.countryCode !== "OTHER" && (
                         <small className="analytics__countryCode">
                           {country.countryCode}
@@ -498,7 +502,7 @@ const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsRespo
                       className="analytics__progressFill"
                       style={{
                         width: `${Math.min(100, Math.max(0, country.share))}%`,
-                        backgroundColor: "var(--payment-method-ota)",
+                        backgroundColor: "var(--primary-color)",
                       }}
                     />
                   </div>

@@ -323,22 +323,31 @@ test("default period resolves to latest completed Bangkok month and separates hi
   assert.equal(defaultPeriod.previousEndDate, "2026-10-31");
   assert.equal(defaultPeriod.hasFuturePortion, false);
 
-  // On Dec 1, "this_month" has 0 completed historical days and puts Dec 1-31 into future on-the-books
+  // On Dec 1, "this_month" uses the unified full-month scope while marking Dec 1-31 as future
   const dec1ThisMonth = resolveAnalyticsPeriod({ preset: "this_month" }, dec1);
-  assert.equal(dec1ThisMonth.hasCompletedDays, false);
+  assert.equal(dec1ThisMonth.isCurrentMonth, true);
+  assert.equal(dec1ThisMonth.hasCompletedDays, true);
+  assert.equal(dec1ThisMonth.isCappedAtCompletedDay, false);
+  assert.equal(dec1ThisMonth.startDate, "2026-12-01");
+  assert.equal(dec1ThisMonth.endDate, "2026-12-31");
+  assert.equal(dec1ThisMonth.previousStartDate, "2026-11-01");
+  assert.equal(dec1ThisMonth.previousEndDate, "2026-11-30");
   assert.equal(dec1ThisMonth.hasFuturePortion, true);
   assert.equal(dec1ThisMonth.futureStartDate, "2026-12-01");
   assert.equal(dec1ThisMonth.futureEndDate, "2026-12-31");
 
-  // On Dec 15, "this_month" caps historical at Dec 1-14 and compares against Nov 1-14 (NOT full Nov)
+  // On Dec 15, "this_month" uses the unified full-month scope (Dec 1-31) vs full Nov (Nov 1-30)
+  // while flagging Dec 15-31 as the future portion for chart boundaries
   const dec15 = new Date("2026-12-15T10:00:00+07:00");
   const dec15ThisMonth = resolveAnalyticsPeriod({ preset: "this_month" }, dec15);
+  assert.equal(dec15ThisMonth.isCurrentMonth, true);
   assert.equal(dec15ThisMonth.hasCompletedDays, true);
-  assert.equal(dec15ThisMonth.isCappedAtCompletedDay, true);
+  assert.equal(dec15ThisMonth.isCappedAtCompletedDay, false);
   assert.equal(dec15ThisMonth.startDate, "2026-12-01");
-  assert.equal(dec15ThisMonth.endDate, "2026-12-14");
+  assert.equal(dec15ThisMonth.endDate, "2026-12-31");
   assert.equal(dec15ThisMonth.previousStartDate, "2026-11-01");
-  assert.equal(dec15ThisMonth.previousEndDate, "2026-11-14");
+  assert.equal(dec15ThisMonth.previousEndDate, "2026-11-30");
+  assert.equal(dec15ThisMonth.hasFuturePortion, true);
   assert.equal(dec15ThisMonth.futureStartDate, "2026-12-15");
   assert.equal(dec15ThisMonth.futureEndDate, "2026-12-31");
 
@@ -357,7 +366,7 @@ test("default period resolves to latest completed Bangkok month and separates hi
   assert.equal(ytd.previousEndDate, "2025-11-30");
 });
 
-test("historical KPIs exclude future reservations, onTheBooks captures them, and upcomingMonths stays anchored to today", () => {
+test("current month unifies actuals and on-the-books across all stats while marking future days and anchoring upcomingMonths", () => {
   const dec15 = new Date("2026-12-15T10:00:00+07:00");
 
   // Completed stay Dec 2-4
@@ -415,34 +424,30 @@ test("historical KPIs exclude future reservations, onTheBooks captures them, and
     { preset: "this_month", compare: "previous" },
     dec15,
   );
-  // Historical KPIs ONLY count pastStay (800), NOT futureStay (1500)
-  assert.equal(decReport.stats.stayRevenue, 800);
-  assert.equal(decReport.stats.collectedRevenue, 800);
-  assert.equal(decReport.stats.outstandingBalance, 0);
-  assert.equal(decReport.onTheBooks?.stayRevenue, 1500);
-  assert.equal(decReport.onTheBooks?.reservedBedNights, 2);
-  assert.equal(decReport.monthOutlook?.totalRevenue, 2300);
-  assert.equal(decReport.monthOutlook?.collectedRevenue, 1400.25);
-  assert.equal(decReport.monthOutlook?.outstandingBalance, 899.75);
-  assert.equal(decReport.monthOutlook?.collectionRate, 60.88);
-  assert.equal(decReport.monthOutlook?.occupancy, 0.25);
-  assert.equal(decReport.monthOutlook?.adr, 575);
-  assert.equal(decReport.monthOutlook?.revpab, 1.43);
-  assert.equal(decReport.monthOutlook?.previous?.month, "2026-11");
-  assert.equal(decReport.monthOutlook?.previous?.totalRevenue, 900);
-  assert.equal(decReport.stats.previous?.stayRevenue, 0);
+  // Current month unifies pastStay (800) + futureStay (1500) across all stats & panels
+  assert.equal(decReport.period.isCurrentMonth, true);
+  assert.equal(decReport.period.isCappedAtCompletedDay, false);
+  assert.equal(decReport.onTheBooks, null);
+  assert.equal(decReport.stats.totalRevenue, 2300);
+  assert.equal(decReport.stats.stayRevenue, 2300);
+  assert.equal(decReport.stats.collectedRevenue, 1400.25);
+  assert.equal(decReport.stats.outstandingBalance, 899.75);
+  assert.equal(decReport.stats.collectionRate, 60.88);
+  assert.equal(decReport.stats.occupancy, 0.25);
+  assert.equal(decReport.stats.adr, 575);
+  assert.equal(decReport.stats.revpab, 1.43);
+  assert.equal(decReport.stats.previous?.stayRevenue, 900);
   assert.equal(decReport.trendSeries.todayBoundaryKey, "2026-12-15");
   assert.equal(decReport.trendSeries.points.filter((p) => p.isFuture).length, 17); // Dec 15..31
   assert.equal(decReport.paidPaymentMethods.every((m) => (m.method as string) !== "Unpaid"), true);
-  assert.equal(decReport.paidPaymentMethods.find((m) => m.method === "Cash")!.share, 100);
-  assert.equal(decReport.unpaidSummary.amount, 0);
+  assert.equal(decReport.unpaidSummary.amount, 899.75);
 
   const openingDay = buildRangeAnalytics([pastStay, futureStay, priorLateStay], [],
     { preset: "this_month", compare: "none" }, new Date("2026-12-01T10:00:00+07:00"));
-  assert.equal(openingDay.period.hasCompletedDays, false);
-  assert.equal(openingDay.stats.totalRevenue, 0);
-  assert.equal(openingDay.monthOutlook?.totalRevenue, 2300);
-  assert.equal(openingDay.monthOutlook?.previous, null);
+  assert.equal(openingDay.period.isCurrentMonth, true);
+  assert.equal(openingDay.period.hasCompletedDays, true);
+  assert.equal(openingDay.stats.totalRevenue, 2300);
+  assert.equal(openingDay.stats.previous, null);
 
   // Viewing historical August 2026 still anchors upcomingMonths to Dec 2026, Jan 2027, Feb 2027
   const augReport = buildRangeAnalytics(
@@ -451,9 +456,9 @@ test("historical KPIs exclude future reservations, onTheBooks captures them, and
     { startDate: "2026-08-01", endDate: "2026-08-31", compare: "none" },
     dec15,
   );
+  assert.equal(augReport.period.isCurrentMonth, false);
   assert.equal(augReport.comparison.enabled, false);
   assert.equal(augReport.stats.previous, null);
-  assert.equal(augReport.monthOutlook, null);
   assert.deepEqual(
     augReport.upcomingMonths.map((m) => m.month),
     ["2026-12", "2027-01", "2027-02"],

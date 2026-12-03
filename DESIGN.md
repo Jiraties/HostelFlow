@@ -221,6 +221,13 @@ Behavioral rules:
 - **Reduced motion**: Every approved loader and skeleton includes `@media (prefers-reduced-motion: reduce)` handling in [LoadingPrimitives.css](frontend/src/components/loading/LoadingPrimitives.css) (pausing rapid travel/bounce/shimmer animations while keeping a clear static visual indicator).
 - **Caching and operational safety**: Use [queryCache.ts](frontend/src/helpers/queryCache.ts) (`fetchCachedQuery`, `prefetchCachedQuery`, `invalidateOperationalCaches`) strictly for read-only `GET` queries with `AbortController` race guards. Never auto-retry non-idempotent mutations, always disable buttons while submitting to prevent duplicate writes, preserve form input on failure, and require server confirmation before showing financial, check-in, check-out, or inventory success.
 
+### Analytics charts, breakdowns, and units
+
+- **Bar chart density**: Use thin bars (`maxBarSize={10}`, `radius={[8, 8, 0, 0]}`) for high-density series such as daily trends (`แนวโน้มผลประกอบการ`, `Total Revenue เทียบยอดรับชำระแล้ว`). Keep thick bars (`maxBarSize={26}`–`32`, `radius={[8, 8, 0, 0]}`) for low-density categorical, weekly, or monthly charts (`แนวโน้มตามวันในสัปดาห์`, `เปรียบเทียบรายได้ตามช่องทาง`, monthly summaries).
+- **Chart hover and tooltips**: Always replace Recharts' default solid gray hover block with a subtle translucent cursor (`cursor={{ fill: "rgba(15, 23, 42, 0.04)", radius: 10 }}`) and render readable `.analytics__customTooltip` content with dark primary values and legible muted comparisons.
+- **Percentage breakdown lists**: Use regular-weight labels (`.analytics__distributionLabel`, `font-weight: 400`), medium-weight counts (`font-weight: 500`), muted percentages, and `var(--primary-color)` progress fills (unless a semantic payment/category palette applies). Hide 100%-complete data-coverage banners and show a subtle inline note only when coverage is incomplete.
+- **Inventory units**: Use English unit names consistently across Analytics — `bednights` for dorms/hostel totals and `room-nights` for private rooms.
+
 ## 7. Consistency checks for future work
 
 1. Start from Main for overview pages, ViewBooking for detailed modal views, and AddBooking or the closest focused workflow for forms.

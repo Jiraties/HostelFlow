@@ -14,6 +14,7 @@ import usePageTitle from "../hooks/useTitle";
 import SettingsItem from "../features/settings/SettingsItem";
 import toast from "react-hot-toast";
 import { paymentMethodOptions, platformOptions } from "../helpers/options";
+import { navigationItems } from "../components/navigationItems";
 import type { UserSettings } from "../types/userSettings";
 
 const baseSelectStyles = customStyles<OptionType>();
@@ -106,6 +107,22 @@ const Settings = () => {
   const navigate = useNavigate();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const initialPageOptions = navigationItems
+    .filter((item) => item.link !== "/settings" && (!item.adminOnly || Boolean(user?.admin)))
+    .map((item) => ({
+      value: item.link,
+      label: item.label,
+    }));
+
+  const visibleSettingsFields = [
+    {
+      key: "initialPage" as const,
+      label: "หน้าเริ่มต้นเมื่อเปิดแอป",
+      options: initialPageOptions,
+    },
+    ...settingsFields,
+  ];
 
   const logoutHandler = async () => {
     if (loggingOut) return;
@@ -268,7 +285,7 @@ const Settings = () => {
           <hr className="settings__separator" />
 
           {/* <div className="settings__fields"> */}
-          {settingsFields.map((field) => (
+          {visibleSettingsFields.map((field) => (
             <label className="settings__field" key={field.key} htmlFor={`setting-${field.key}`}>
               <span className="settings__fieldCopy">
                 <span className="settings__fieldLabel">{field.label}</span>

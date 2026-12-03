@@ -2,10 +2,11 @@ import Home from "./pages/Home";
 import Login from "./pages/Login";
 import axios from "axios";
 import { Toaster } from "react-hot-toast";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Routes, Route } from "react-router";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Routes, Route, useLocation, useNavigate } from "react-router";
 import { useAuth } from "./context/AuthContext";
 import { API_URL } from "./config/api";
+import { resolveInitialPage } from "./types/userSettings";
 
 import "./App.css";
 import Sidebar from "./components/Sidebar";
@@ -25,7 +26,27 @@ const Analytics = lazy(() => import("./pages/Analytics"));
 function App() {
   const { isAuthenticated, login, user } = useAuth();
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const hasAppliedInitialPageRef = useRef(false);
   useModalInputAutofocus();
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      hasAppliedInitialPageRef.current = false;
+      return;
+    }
+
+    if (hasAppliedInitialPageRef.current) return;
+    hasAppliedInitialPageRef.current = true;
+
+    if (location.pathname === "/") {
+      const targetPage = resolveInitialPage(user.settings.initialPage, user.admin);
+      if (targetPage !== "/") {
+        navigate(targetPage, { replace: true });
+      }
+    }
+  }, [isAuthenticated, user, location.pathname, navigate]);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -193,7 +193,6 @@ const Analytics = () => {
     : { start: startDate, end: endDate, error: "" };
   const [revenueDetail, setRevenueDetail] = useState<{
     groupKey?: string;
-    scope: "actual" | "month";
   } | null>(null);
 
   const query = useMemo<AnalyticsQuery>(
@@ -310,41 +309,29 @@ const Analytics = () => {
     updateReport({ startDate: nextStart, endDate: nextEnd }, true);
   };
 
-  const openRevenueBreakdown = (
-    groupKey?: string,
-    scope: "actual" | "month" = "actual",
-  ) => {
-    setRevenueDetail({ groupKey, scope });
+  const openRevenueBreakdown = (groupKey?: string) => {
+    setRevenueDetail({ groupKey });
   };
   const closeRevenueBreakdown = () => setRevenueDetail(null);
 
-  const isMonthDrilldown = revenueDetail?.scope === "month";
-  const useActualDates = !isMonthDrilldown && data?.period.hasCompletedDays;
-  const drilldownStart = useActualDates
-    ? data.period.startDate
-    : (data?.period.requestedStartDate ?? startDate);
-  const drilldownEnd = useActualDates
-    ? data.period.endDate
-    : (data?.period.requestedEndDate ?? endDate);
-  const drilldownBasis = isMonthDrilldown
+  const isCurrentMonthView = Boolean(data?.period.isCurrentMonth);
+  const drilldownStart = data?.period.startDate ?? startDate;
+  const drilldownEnd = data?.period.endDate ?? endDate;
+  const drilldownBasis = isCurrentMonthView
     ? "ทั้งเดือน · ผลจริงและยอดจองล่วงหน้า"
     : "ผลจริง";
 
   const isEmptyPeriod =
     data &&
     data.period.hasCompletedDays &&
-    (data.monthOutlook?.totalRevenue ?? data.totalRevenue) === 0 &&
-    !data.monthOutlook?.occupancy &&
+    data.totalRevenue === 0 &&
+    data.stats.occupancy === 0 &&
     data.channels.every((channel) => channel.bookings === 0) &&
     data.dailyTrend.every((day) => day.occupancy === 0);
 
   const showChangeBadges =
     startDate !== `${latestMonth}-01` ||
     endDate !== monthLastDayKey(latestMonth);
-  const monthOutlook =
-    activeTab === "overview" || activeTab === "revenue"
-      ? data?.monthOutlook
-      : null;
   const periodControls = (
     <div className="analytics__periodGroup">
       <button
@@ -364,7 +351,7 @@ const Analytics = () => {
         <i
           className="bx bx-caret-left"
           aria-hidden="true"
-          style={{ color: "var(--primary)" }}
+          style={{ color: "var(--primary-color)" }}
         />
       </button>
 
@@ -397,7 +384,11 @@ const Analytics = () => {
           canGoNext ? "ช่วงเวลาถัดไป" : "ไม่สามารถเลื่อนไปช่วงเวลาในอนาคตได้"
         }
       >
-        <i className="bx bx-caret-right" aria-hidden="true" />
+        <i
+          className="bx bx-caret-right"
+          aria-hidden="true"
+          style={{ color: "var(--primary-color)" }}
+        />
       </button>
     </div>
   );
@@ -417,7 +408,7 @@ const Analytics = () => {
             startDate={drilldownStart}
             inclusiveEndDate={drilldownEnd}
             initialGroupKey={revenueDetail.groupKey}
-            monthOutlook={isMonthDrilldown}
+            monthOutlook={isCurrentMonthView}
             contextNote={`${drilldownBasis} · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)}`}
             onClose={closeRevenueBreakdown}
           />
@@ -559,22 +550,24 @@ const Analytics = () => {
         >
           {(isRefreshing ||
             isStalePeriod ||
-            monthOutlook ||
+            isCurrentMonthView ||
             !data.period.hasCompletedDays ||
             data.period.isCappedAtCompletedDay) && (
             <div className="analytics__periodStatusBar">
-              {(monthOutlook ||
+              {(isCurrentMonthView ||
                 !data.period.hasCompletedDays ||
                 data.period.isCappedAtCompletedDay) && (
                 <p className="analytics__periodStatus" role="status">
-                  {monthOutlook ? (
+                  {isCurrentMonthView ? (
                     <>
                       <strong>ทั้งเดือน</strong> ·{" "}
-                      {data.period.hasCompletedDays
-                        ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)} + ยอดจองล่วงหน้า`
+                      {data.period.latestCompletedDay >= data.period.startDate
+                        ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.latestCompletedDay)} + ยอดจองล่วงหน้า`
                         : "ยอดจองล่วงหน้า"}
-                      {monthOutlook.previous &&
-                        ` · เทียบ ${analyticsMonthLabel(monthOutlook.previous.month)}`}
+                      {data.comparison.enabled &&
+                        data.comparison.hasData &&
+                        data.comparison.startDate &&
+                        ` · เทียบ ${analyticsMonthLabel(data.comparison.startDate.slice(0, 7))}`}
                     </>
                   ) : data.period.hasCompletedDays ? (
                     `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)}`

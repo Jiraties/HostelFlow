@@ -170,11 +170,11 @@ test("open-month summary reads the full comparison month and matches its finance
   const response = await get("/bookings/analytics?preset=this_month");
   assert.equal(response.status, 200);
   const analytics = await response.json() as ReturnType<typeof import("../src/services/analytics").buildRangeAnalytics>;
-  assert.equal(analytics.stats.totalRevenue, 0);
-  assert.equal(analytics.onTheBooks?.stayRevenue, 900);
-  assert.equal(analytics.monthOutlook?.previous?.month, priorMonth);
-  assert.equal(analytics.monthOutlook?.previous?.totalRevenue, 1010);
-  assert.equal(analytics.monthOutlook?.previous?.adr, 900);
+  assert.equal(analytics.period.isCurrentMonth, true);
+  assert.equal(analytics.onTheBooks, null);
+  assert.equal(analytics.period.previousStartDate?.slice(0, 7), priorMonth);
+  assert.equal(analytics.stats.previous?.stayRevenue, 1010);
+  assert.equal(analytics.stats.previous?.adr, 900);
 
   const nextStart = shiftBusinessMonth(month, 1) + "-01";
   const drilldown = await get(`/finance/expected-stay-revenue-breakdown?startDate=${month}-01&endDate=${nextStart}`);
@@ -182,11 +182,11 @@ test("open-month summary reads the full comparison month and matches its finance
   const { totals } = await drilldown.json() as {
     totals: { expectedStayRevenue: number; collectedRevenue: number; unpaidRevenue: number };
   };
-  assert.equal(analytics.monthOutlook?.totalRevenue, totals.expectedStayRevenue);
-  assert.equal(analytics.monthOutlook?.collectedRevenue, totals.collectedRevenue);
-  assert.equal(analytics.monthOutlook?.outstandingBalance, totals.unpaidRevenue);
-  assert.equal(analytics.monthOutlook?.collectedRevenue, 300);
-  assert.equal(analytics.monthOutlook?.outstandingBalance, 600);
+  assert.equal(analytics.stats.totalRevenue, totals.expectedStayRevenue);
+  assert.equal(analytics.stats.collectedRevenue, totals.collectedRevenue);
+  assert.equal(analytics.stats.outstandingBalance, totals.unpaidRevenue);
+  assert.equal(analytics.stats.collectedRevenue, 300);
+  assert.equal(analytics.stats.outstandingBalance, 600);
 });
 
 test("approved standalone corrections reconcile analytics with operational drilldown", async () => {

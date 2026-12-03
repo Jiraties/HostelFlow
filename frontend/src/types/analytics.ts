@@ -152,6 +152,7 @@ export type AnalyticsUpcomingMonth = {
   remainingStartDate: string;
   bookedOccupancy: number;
   remainingOccupancy: number;
+  mtdOccupancy?: number | null;
   reservedBedNights: number;
   availableBedNights: number;
   remainingAvailableBedNights: number;
@@ -173,23 +174,6 @@ export type AnalyticsOnTheBooks = {
   bookingsCount: number;
 };
 
-type AnalyticsMonthOutlookMetrics = {
-  totalRevenue: number;
-  collectedRevenue: number;
-  outstandingBalance: number;
-  collectionRate: number;
-  roomRevenue: number;
-  serviceRevenue: number;
-  otherRevenue: number;
-  occupancy: number;
-  adr: number;
-  revpab: number;
-};
-
-export type AnalyticsMonthOutlook = AnalyticsMonthOutlookMetrics & {
-  previous: (AnalyticsMonthOutlookMetrics & { month: string }) | null;
-};
-
 export type AnalyticsResponse = {
   month: string;
   previousMonth: string;
@@ -205,6 +189,7 @@ export type AnalyticsResponse = {
     latestCompletedDay: string;
     hasCompletedDays: boolean;
     isCappedAtCompletedDay: boolean;
+    isCurrentMonth?: boolean;
     hasFuturePortion: boolean;
     futureStartDate: string | null;
     futureEndDate: string | null;
@@ -278,7 +263,6 @@ export type AnalyticsResponse = {
       bookingsCount: number | null;
     };
   };
-  monthOutlook?: AnalyticsMonthOutlook | null;
   onTheBooks: AnalyticsOnTheBooks | null;
   dailyTrend: {
     date: string;

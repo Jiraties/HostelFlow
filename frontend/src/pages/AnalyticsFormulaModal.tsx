@@ -100,7 +100,16 @@ const AnalyticsFormulaModal = ({
           </h1>
         </header>
 
-        <p className="analyticsFormulaModal__summary">{guide.summary}</p>
+        <p className="analyticsFormulaModal__summary">
+          {guide.purpose && (
+            <>
+              <strong className="analyticsFormulaModal__purpose">
+                {guide.purpose}
+              </strong>{" "}
+            </>
+          )}
+          <span>{guide.summary}</span>
+        </p>
 
         {guide.formulas && guide.formulas.length > 0 && (
           <div className="analyticsFormulaModal__formulas" aria-label="สูตรการคำนวณ">

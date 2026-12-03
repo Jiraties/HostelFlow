@@ -19,7 +19,7 @@ import {
   analyticsWholeMoney,
 } from "../helpers/analyticsFormatting";
 import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
-import AnalyticsKpiCard, { AnalyticsInfo } from "./AnalyticsKpiCard";
+import AnalyticsKpiCard from "./AnalyticsKpiCard";
 
 const PAID_METHOD_META: Record<
   AnalyticsPaidMethodItem["method"],
@@ -81,14 +81,9 @@ const AnalyticsRevenueTab = ({
   const showComparison = data.comparison.enabled;
   const comparisonHasData = data.comparison.hasData;
   const showComparisonChanges = showChangeBadges && showComparison && comparisonHasData;
-  const outlook = data.monthOutlook;
-  const kpis = outlook ?? data.stats;
-  const prev = outlook ? outlook.previous : data.stats.previous;
-  const showKpiComparison = outlook ? outlook.previous !== null : showComparison;
-  const kpiComparisonHasData = outlook ? outlook.previous !== null : comparisonHasData;
-  const unpaidShare = outlook
-    ? (outlook.totalRevenue > 0 ? (outlook.outstandingBalance / outlook.totalRevenue) * 100 : 0)
-    : data.unpaidSummary.shareOfStayRevenue;
+  const kpis = data.stats;
+  const prev = data.stats.previous;
+  const unpaidShare = data.unpaidSummary.shareOfStayRevenue;
   const showMonthlyChart = data.monthlyTrend.length > 1;
 
   const chartData: RevenueChartDatum[] = showMonthlyChart
@@ -101,7 +96,7 @@ const AnalyticsRevenueTab = ({
         isPartial: m.isPartial,
       }))
     : data.trendSeries.points
-        .filter((p) => !p.isFuture)
+        .filter((p) => !data.period.isCappedAtCompletedDay || !p.isFuture)
         .map((p) => ({
           xKey: p.key,
           revenue: p.revenue,
@@ -130,34 +125,27 @@ const AnalyticsRevenueTab = ({
                 ? `+ อื่นๆ ${analyticsWholeMoney(kpis.otherRevenue ?? 0)}`
                 : undefined
             }
-            helper="รายได้จากทัวร์ เช่ารถ ซักรีด และบริการเสริม (รวมแขกนอก) · ยอดอื่นๆ รวมถึงค่าธรรมเนียม No-Show ยกเลิก และค่าบัตร 3%"
           />
           <AnalyticsKpiCard
             label="ยอดรับชำระแล้ว"
             value={analyticsWholeMoney(kpis.collectedRevenue)}
             subtext={`เก็บได้ ${kpis.collectionRate.toFixed(1)}% ของ Total Revenue`}
-            helper={outlook
-              ? "ยอดที่รับชำระแล้ว รวมเงินที่รับล่วงหน้าสำหรับการจองในเดือนนี้"
-              : "ยอดเงินที่รับชำระจริงแล้วของรายการรายได้ในช่วงที่เลือก"}
             change={data.stats.changes.collectedRevenue}
             previousValue={prev ? analyticsWholeMoney(prev.collectedRevenue) : null}
-            showComparison={showKpiComparison}
+            showComparison={showComparison}
             showChangeBadges={showChangeBadges}
-            comparisonHasData={kpiComparisonHasData}
+            comparisonHasData={comparisonHasData}
           />
           <AnalyticsKpiCard
             label="ยอดค้างชำระ"
             value={analyticsWholeMoney(kpis.outstandingBalance)}
             subtext={`${unpaidShare.toFixed(1)}% ของ Total Revenue`}
-            helper={outlook
-              ? "ยอดที่ยังไม่ได้รับชำระ รวมยอดคงเหลือของการจองล่วงหน้าในเดือนนี้"
-              : "ยอดที่ยังไม่ได้รับชำระ (Unpaid) ของรายการรายได้ในช่วงที่เลือก"}
             change={data.stats.changes.outstandingBalance}
             lowerIsBetter
             previousValue={prev ? analyticsWholeMoney(prev.outstandingBalance) : null}
-            showComparison={showKpiComparison}
+            showComparison={showComparison}
             showChangeBadges={showChangeBadges}
-            comparisonHasData={kpiComparisonHasData}
+            comparisonHasData={comparisonHasData}
           />
         </div>
       </section>
@@ -168,8 +156,7 @@ const AnalyticsRevenueTab = ({
             <h2 className="analytics__title">
               {showMonthlyChart
                 ? "Total Revenue เทียบยอดรับชำระแล้ว (รายเดือน)"
-                : outlook ? "รายได้จริงและยอดรับชำระ" : "Total Revenue เทียบยอดรับชำระแล้ว"}
-              <AnalyticsInfo description="เปรียบเทียบรายได้รวม (Total Revenue) กับยอดเงินที่รับชำระแล้ว" />
+                : "Total Revenue เทียบยอดรับชำระแล้ว"}
             </h2>
           </div>
           <div className="analytics__chartControls">
@@ -237,6 +224,7 @@ const AnalyticsRevenueTab = ({
                 tickFormatter={(value: number) => analyticsCompactMoney(value)}
               />
               <Tooltip
+                cursor={{ fill: "rgba(15, 23, 42, 0.04)", radius: 10 }}
                 content={({ active, payload }) => {
                   if (!active || !payload || payload.length === 0) return null;
                   const pt = payload[0].payload as RevenueChartDatum;
@@ -276,7 +264,7 @@ const AnalyticsRevenueTab = ({
                 name="รับชำระแล้ว"
                 fill="var(--primary-color)"
                 shape={CollectedBarShape}
-                maxBarSize={26}
+                maxBarSize={!showMonthlyChart && data.trendSeries.granularity === "day" ? 10 : 26}
               />
               <Bar
                 dataKey="unpaidRevenue"
@@ -284,7 +272,7 @@ const AnalyticsRevenueTab = ({
                 name="ค้างชำระ (Unpaid)"
                 fill="var(--red)"
                 radius={[8, 8, 0, 0]}
-                maxBarSize={26}
+                maxBarSize={!showMonthlyChart && data.trendSeries.granularity === "day" ? 10 : 26}
               />
               {showMonthlyChart && showComparison && comparisonHasData && (
                 <Line
@@ -306,8 +294,7 @@ const AnalyticsRevenueTab = ({
         <section className="analytics__detailPanel" aria-labelledby="analytics-payment-mix">
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-payment-mix">
-              {outlook ? "สัดส่วนยอดรับชำระ (ผลจริง)" : "สัดส่วนช่องทางชำระเงิน"}
-              <AnalyticsInfo description="สัดส่วนเฉพาะยอดที่รับชำระแล้วแยกตามช่องทาง (OTA, Cash, Card, Transfer) ไม่รวมยอดค้างชำระซึ่งแสดงแยกเป็นสถานะด้านล่าง" />
+              สัดส่วนช่องทางชำระเงิน
             </h2>
             <span className="analytics__periodLabel">เฉพาะยอดที่รับชำระแล้ว</span>
           </div>
@@ -389,8 +376,7 @@ const AnalyticsRevenueTab = ({
         <section className="analytics__detailPanel" aria-labelledby="analytics-services-title">
           <div className="analytics__detailHeader">
             <h2 className="analytics__title" id="analytics-services-title">
-              {outlook ? "รายได้บริการเสริมและทัวร์ (ผลจริง)" : "รายละเอียดบริการเสริมและทัวร์"}
-              <AnalyticsInfo description="รายได้แยกตามรายการบริการเสริมและทัวร์ (รวมการขายให้แขกนอก) ลงวันที่ทำรายการ เรียงตามยอดรายได้สูงสุด" />
+              รายละเอียดบริการเสริมและทัวร์
             </h2>
             <span className="analytics__periodLabel">{data.serviceBreakdown.length} รายการ</span>
           </div>

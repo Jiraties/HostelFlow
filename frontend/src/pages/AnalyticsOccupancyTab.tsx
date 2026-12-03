@@ -5,6 +5,8 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -31,6 +33,16 @@ const THAI_DOW_LABELS: Record<string, string> = {
   Sun: "อา.",
 };
 
+const THAI_DOW_COLORS: Record<string, string> = {
+  Mon: "#e9c46a",
+  Tue: "#e588b3",
+  Wed: "#5ec29f",
+  Thu: "#ed9d63",
+  Fri: "#60b8e6",
+  Sat: "#a892e3",
+  Sun: "#e87d7d",
+};
+
 const AnalyticsOccupancyTab = ({
   data,
   showChangeBadges,
@@ -45,7 +57,13 @@ const AnalyticsOccupancyTab = ({
   const dowData = data.dayOfWeek.map((d) => ({
     ...d,
     thaiLabel: THAI_DOW_LABELS[d.label] ?? d.label,
+    color: THAI_DOW_COLORS[d.label] ?? "var(--primary-color)",
   }));
+  const maxDowOccupancy = Math.max(...dowData.map((d) => d.avgOccupancy), 0);
+  const dowOccupancyUpper =
+    maxDowOccupancy <= 0
+      ? 100
+      : Math.min(100, Math.max(20, Math.ceil((maxDowOccupancy * 1.24) / 10) * 10));
 
   return (
     <>
@@ -55,17 +73,17 @@ const AnalyticsOccupancyTab = ({
             ผลประกอบการแยกประเภทห้องพัก
             <AnalyticsInfo
               guideId="inventory_performance"
-              description="ห้องดอร์มใช้หน่วย bednights และ RevPAB · ห้องส่วนตัวใช้หน่วยห้อง-คืน และ RevPAR (ส่วน Occupancy รวมของทั้งโฮสเทลคิดตามความจุเตียงรวม 52 เตียง)"
+              description="ห้องดอร์มใช้หน่วย bednights และ RevPAB · ห้องส่วนตัวใช้หน่วย room-nights และ RevPAR (ส่วน Occupancy รวมของทั้งโฮสเทลคิดตามความจุเตียงรวม 52 เตียง)"
             />
           </h2>
-          <span className="analytics__periodLabel">ห้องดอร์ม (bednights) · ห้องส่วนตัว (ห้อง-คืน)</span>
+          <span className="analytics__periodLabel">ห้องดอร์ม (bednights) · ห้องส่วนตัว (room-nights)</span>
         </div>
         <div className="analytics__inventoryGrid">
           {data.inventory.map((item) => {
             const isPrivate = item.id === "private";
             const primaryOccupancy = isPrivate ? item.roomOccupancy : item.occupancy;
             const displayName = isPrivate ? "ห้องส่วนตัว (Private)" : "ห้องดอร์ม (Dorm)";
-            const unitLabelTh = isPrivate ? "ห้อง-คืน" : "bednights";
+            const unitLabel = isPrivate ? "room-nights" : "bednights";
             return (
               <article className="analytics__inventoryCard" key={item.id}>
                 <div className="analytics__inventoryIdentity">
@@ -79,14 +97,14 @@ const AnalyticsOccupancyTab = ({
                         guideId={isPrivate ? "inventory_private" : "inventory_dorm"}
                         description={
                           isPrivate
-                            ? "ห้องส่วนตัว (Balcony, Window, Pottery 1–2): 4 ห้อง รวมความจุ 10 เตียง · RevPAR = รายได้ห้องส่วนตัว ÷ ห้อง-คืนพร้อมขาย"
+                            ? "ห้องส่วนตัว (Balcony, Window, Pottery 1–2): 4 ห้อง รวมความจุ 10 เตียง · RevPAR = รายได้ห้องส่วนตัว ÷ room-nights พร้อมขาย"
                             : "ห้องดอร์ม 5 ห้อง: 42 เตียง · RevPAB = รายได้ห้องดอร์ม ÷ bednights พร้อมขาย"
                         }
                       />
                     </h3>
                     <p className="analytics__inventorySub">
                       ขายได้ {item.soldUnits.toLocaleString("en-US")} /{" "}
-                      {item.availableUnits.toLocaleString("en-US")} {unitLabelTh} · ADR{" "}
+                      {item.availableUnits.toLocaleString("en-US")} {unitLabel} · ADR{" "}
                       {analyticsWholeMoney(item.adr)}/{isPrivate ? "ห้อง" : "เตียง"}
                     </p>
                   </div>
@@ -177,7 +195,7 @@ const AnalyticsOccupancyTab = ({
             สรุปตามกลุ่มห้องพัก
             <AnalyticsInfo
               guideId="room_groups"
-              description="Occupancy และรายได้เฉลี่ยแยกตามกลุ่มห้องพัก (แสดงหน่วยห้อง-คืนสำหรับห้องส่วนตัว และ bednights สำหรับห้องดอร์ม)"
+              description="Occupancy และรายได้เฉลี่ยแยกตามกลุ่มห้องพัก (แสดงหน่วย room-nights สำหรับห้องส่วนตัว และ bednights สำหรับห้องดอร์ม)"
             />
           </h2>
           <span className="analytics__periodLabel">{data.roomGroups.length} กลุ่มห้อง</span>
@@ -225,7 +243,7 @@ const AnalyticsOccupancyTab = ({
                     {group.soldUnits.toLocaleString("en-US")} /{" "}
                     {group.availableUnits.toLocaleString("en-US")}{" "}
                     <small className="analytics__mutedUnit">
-                      {group.category === "private" ? "ห้อง-คืน" : "bednights"}
+                      {group.category === "private" ? "room-nights" : "bednights"}
                     </small>
                   </td>
                   <td>{analyticsMoney(group.revenue)}</td>
@@ -274,7 +292,7 @@ const AnalyticsOccupancyTab = ({
               <BarChart
                 data={dowData}
                 barCategoryGap="24%"
-                margin={{ top: 10, right: 8, bottom: 0, left: 0 }}
+                margin={{ top: 24, right: 8, bottom: 0, left: 0 }}
               >
                 <CartesianGrid stroke="#e7e7e7" strokeOpacity={0.65} strokeDasharray="4 4" vertical={false} />
                 <XAxis
@@ -287,32 +305,66 @@ const AnalyticsOccupancyTab = ({
                   axisLine={false}
                   tickLine={false}
                   width={54}
-                  domain={dowMetric === "occupancy" ? [0, 100] : [0, "auto"]}
+                  domain={dowMetric === "occupancy" ? [0, dowOccupancyUpper] : [0, "auto"]}
                   tick={{ fill: "#777777", fontSize: 12 }}
                   tickFormatter={(value: number) =>
                     dowMetric === "occupancy" ? `${value}%` : analyticsCompactMoney(value)
                   }
                 />
                 <Tooltip
-                  contentStyle={{
-                    border: "none",
-                    borderRadius: "1rem",
-                    boxShadow: "var(--main-shadow)",
-                    fontSize: "0.95rem",
+                  cursor={{ fill: "rgba(15, 23, 42, 0.04)", radius: 10 }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0]?.payload as
+                      | (AnalyticsResponse["dayOfWeek"][number] & { thaiLabel: string; color: string })
+                      | undefined;
+                    if (!row) return null;
+                    return (
+                      <div className="analytics__customTooltip">
+                        <p className="analytics__customTooltipDate analytics__customTooltipTitle">
+                          <span
+                            className="analytics__colorDot"
+                            style={{ backgroundColor: row.color }}
+                          />
+                          {row.thaiLabel}
+                        </p>
+                        <div className="analytics__customTooltipRow">
+                          <span>{dowMetric === "occupancy" ? "Occupancy เฉลี่ย" : "รายได้เฉลี่ยต่อวัน"}</span>
+                          <strong>
+                            {dowMetric === "occupancy"
+                              ? `${row.avgOccupancy.toFixed(1)}%`
+                              : analyticsMoney(row.avgRevenue)}
+                          </strong>
+                        </div>
+                      </div>
+                    );
                   }}
-                  formatter={(value) =>
-                    dowMetric === "occupancy"
-                      ? [`${Number(value).toFixed(1)}%`, "Occupancy เฉลี่ย"]
-                      : [analyticsMoney(Number(value)), "รายได้เฉลี่ยต่อวัน"]
-                  }
                 />
                 <Bar
                   dataKey={dowMetric === "occupancy" ? "avgOccupancy" : "avgRevenue"}
                   name={dowMetric === "occupancy" ? "Occupancy เฉลี่ย" : "รายได้เฉลี่ยต่อวัน"}
-                  fill={dowMetric === "occupancy" ? "var(--primary-color)" : "var(--analytics-revenue-color)"}
+                  fill="var(--primary-color)"
                   radius={[8, 8, 0, 0]}
                   maxBarSize={32}
-                />
+                >
+                  {dowData.map((entry) => (
+                    <Cell key={entry.label} fill={entry.color} />
+                  ))}
+                  <LabelList
+                    dataKey={dowMetric === "occupancy" ? "avgOccupancy" : "avgRevenue"}
+                    position="top"
+                    offset={8}
+                    fill="#111827"
+                    fontSize={11.5}
+                    fontWeight={500}
+                    formatter={(value) => {
+                      const num = Number(value ?? 0);
+                      return dowMetric === "occupancy"
+                        ? `${num.toFixed(1)}%`
+                        : analyticsCompactMoney(num);
+                    }}
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -340,7 +392,7 @@ const AnalyticsOccupancyTab = ({
                 return (
                   <div className="analytics__paymentRow" key={item.reasonType}>
                     <div className="analytics__paymentRowTop">
-                      <strong>{item.label}</strong>
+                      <span className="analytics__distributionLabel">{item.label}</span>
                       <span className="analytics__paymentValues">
                         <strong>{item.bedNights.toLocaleString("en-US")} bednights</strong>
                         <span className="analytics__periodLabel">{share.toFixed(0)}%</span>
@@ -351,7 +403,7 @@ const AnalyticsOccupancyTab = ({
                         className="analytics__progressFill"
                         style={{
                           width: `${Math.min(100, share)}%`,
-                          backgroundColor: "var(--analytics-muted)",
+                          backgroundColor: "var(--primary-color)",
                         }}
                       />
                     </div>

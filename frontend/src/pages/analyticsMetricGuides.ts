@@ -46,6 +46,7 @@ export type AnalyticsMetricGuideId =
 export type AnalyticsMetricGuide = {
   id: AnalyticsMetricGuideId;
   title: string;
+  purpose?: string;
   summary: string;
   formulas?: FormulaBlock[];
   included?: string[];
@@ -60,8 +61,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   total_revenue: {
     id: "total_revenue",
     title: "Total Revenue (รายได้รวม)",
+    purpose: "ใช้วัดขนาดยอดขายรวมและเทียบผลงานระหว่างช่วงเวลา",
     summary:
-      "รายได้ทั้งหมดที่โฮสเทลทำได้ในช่วงวันที่เลือก ทั้งที่เก็บเงินแล้วและยังค้างชำระ",
+      "รวมรายได้ทั้งหมดที่โฮสเทลทำได้จริงในช่วงวันที่เลือก ทั้งที่เก็บเงินแล้วและยังค้างชำระ",
     formulas: [
       {
         kind: "sum",
@@ -128,8 +130,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   occupancy: {
     id: "occupancy",
     title: "Occupancy (อัตราการเข้าพัก)",
+    purpose: "ใช้วัดว่าขายเตียงได้เต็มความจุแค่ไหน เพื่อวางแผนปรับราคาหรือเติมห้องว่าง",
     summary:
-      "สัดส่วนเตียงที่มีแขกเข้าพักจริง เทียบกับจำนวนเตียงทั้งหมดที่เปิดขาย",
+      "คำนวณจากสัดส่วนเตียงที่มีแขกเข้าพักจริงเทียบกับจำนวนเตียงทั้งหมดที่เปิดขาย",
     formulas: [
       {
         kind: "fraction",
@@ -152,8 +155,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   revpab: {
     id: "revpab",
     title: "RevPAB (รายได้ค่าห้องต่อเตียงพร้อมขาย)",
+    purpose: "ใช้วัดความคุ้มค่าในการสร้างรายได้ของแต่ละเตียง และเทียบผลงานโดยรวมได้แม่นยำกว่าดู ADR หรือ Occupancy แยกกัน",
     summary:
-      "รายได้ค่าห้องเฉลี่ยต่อ 1 เตียงที่เปิดขายต่อวัน สะท้อนทั้งราคาขายและอัตราเข้าพักร่วมกัน",
+      "ตัวเลขจะสูงขึ้นเมื่อขายได้แพงขึ้นหรือเตียงเต็มขึ้น โดยคิดจากรายได้ค่าห้องสุทธิเฉลี่ยต่อ 1 เตียงที่เปิดขายต่อวัน",
     formulas: [
       {
         kind: "fraction",
@@ -172,7 +176,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   adr: {
     id: "adr",
     title: "ADR (ราคาขายเฉลี่ยต่อ bednight)",
-    summary: "ราคาค่าห้องเฉลี่ยต่อ 1 bednight ที่ขายได้จริง",
+    purpose: "ใช้ดูว่าช่วงนี้ขายห้องได้ราคาสูงหรือต่ำลง และตรวจสอบผลของการปรับราคาหรือส่วนลด",
+    summary:
+      "คำนวณจากรายได้ค่าห้องสุทธิเฉลี่ยต่อ 1 bednight ที่ขายได้จริง",
     formulas: [
       {
         kind: "fraction",
@@ -197,8 +203,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   revenue_breakdown: {
     id: "revenue_breakdown",
     title: "สัดส่วนรายได้",
+    purpose: "ช่วยให้เห็นว่าธุรกิจพึ่งพารายได้จากหมวดไหนมากที่สุด และมองหาโอกาสเพิ่มยอดขายในหมวดอื่น",
     summary:
-      "แยกที่มาของ Total Revenue ตามหมวดหมู่ เพื่อให้เห็นว่าแต่ละส่วนทำรายได้กี่บาท",
+      "แยกที่มาของ Total Revenue ตามประเภทบริการ ตั้งแต่ค่าห้องเดิม การต่อคืน ทัวร์ ไปจนถึงบริการเสริม",
     formulas: [
       {
         kind: "sum",
@@ -218,9 +225,10 @@ export const ANALYTICS_METRIC_GUIDES: Record<
 
   upcoming_occupancy: {
     id: "upcoming_occupancy",
-    title: "Occupancy ล่วงหน้า (On-the-Books)",
+    title: "แนวโน้ม Occupancy อนาคต",
+    purpose: "ช่วยวางแผนปรับราคา จัดโปรโมชันช่วงที่ยังว่าง หรือเตรียมกำลังคนให้เหมาะกับช่วงที่ใกล้เต็ม",
     summary:
-      "สัดส่วนเตียงที่ถูกจองไว้แล้วสำหรับเดือนนี้และอีก 2 เดือนข้างหน้า คำนวณจากการจองที่มีอยู่จริง ไม่ใช่การพยากรณ์",
+      "คำนวณจากยอดจองที่มีอยู่จริงสำหรับเดือนนี้และอีก 2 เดือนข้างหน้า ไม่ใช่การพยากรณ์",
     formulas: [
       {
         kind: "fraction",
@@ -235,8 +243,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   room_revenue: {
     id: "room_revenue",
     title: "รายได้ค่าห้องสุทธิ",
+    purpose: "ใช้ประเมินผลงานการขายห้องพักโดยตรงโดยไม่ปนกับทัวร์หรือบริการเสริม",
     summary:
-      "รายได้จากค่าที่พักเพียงอย่างเดียว ใช้เป็นฐานคำนวณ ADR และ RevPAB",
+      "รวมเฉพาะค่าห้องเดิมและ Extension หลังหักส่วนลดและคืนเงินค่าห้อง และใช้เป็นฐานคำนวณ ADR กับ RevPAB",
     formulas: [
       {
         kind: "sum",
@@ -302,8 +311,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   inventory_performance: {
     id: "inventory_performance",
     title: "ผลประกอบการแยกประเภทห้องพัก",
+    purpose: "ช่วยเทียบความคุ้มค่าระหว่างห้องดอร์มและห้องส่วนตัว เพื่อวางแผนตั้งราคาให้เหมาะกับแต่ละประเภท",
     summary:
-      "แยกวัดผลระหว่างห้องดอร์ม (คิดต่อ bednights) และห้องส่วนตัว (คิดต่อห้อง-คืน) ตามหน่วยขายจริง",
+      "แยกวัดผลตามหน่วยขายจริง โดยห้องดอร์มคิดต่อ bednights และห้องส่วนตัวคิดต่อ room-nights",
     included: [
       "ห้องดอร์ม (Dorm) วัดด้วย Bed Occupancy และ RevPAB",
       "ห้องส่วนตัว (Private) วัดด้วย Room Occupancy และ RevPAR",
@@ -314,12 +324,14 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   inventory_private: {
     id: "inventory_private",
     title: "ห้องส่วนตัว (Private Room)",
-    summary: "อัตราเข้าพักและรายได้เฉลี่ยต่อห้อง-คืนของห้องส่วนตัวทั้งหมด",
+    purpose: "ช่วยดูว่าห้องส่วนตัวขายเต็มและตั้งราคาได้คุ้มค่าหรือไม่",
+    summary:
+      "วัดจากอัตราเข้าพักต่อห้อง (Room Occupancy) และรายได้ค่าห้องเฉลี่ยต่อห้องที่เปิดขาย (RevPAR)",
     formulas: [
       {
         kind: "fraction",
         result: "Room Occupancy",
-        numerator: "จำนวนห้อง-คืนที่ขายได้",
+        numerator: "จำนวน room-nights ที่ขายได้",
         denominator: "จำนวนห้องส่วนตัวทั้งหมด × จำนวนวัน",
         multiplier: "× 100%",
       },
@@ -335,7 +347,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   inventory_dorm: {
     id: "inventory_dorm",
     title: "ห้องดอร์ม (Dorm)",
-    summary: "อัตราเข้าพักและรายได้เฉลี่ยต่อ bednight ของห้องดอร์มทั้งหมด",
+    purpose: "ช่วยดูว่าเตียงดอร์มถูกใช้งานคุ้มค่าและตั้งราคาได้เหมาะสมหรือไม่",
+    summary:
+      "วัดจากอัตราเข้าพักต่อเตียง (Bed Occupancy) และรายได้ค่าห้องเฉลี่ยต่อเตียงที่เปิดขาย (RevPAB)",
     formulas: [
       {
         kind: "fraction",
@@ -356,8 +370,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   room_groups: {
     id: "room_groups",
     title: "สรุปตามกลุ่มห้องพัก",
+    purpose: "ช่วยดูว่าห้องแบบไหนขายดีมีโอกาสปรับราคาขึ้น หรือแบบไหนควรกระตุ้นยอดขาย",
     summary:
-      "เปรียบเทียบอัตราเข้าพักและรายได้ของแต่ละกลุ่มห้อง เพื่อดูว่าห้องแบบไหนขายดีที่สุด",
+      "เปรียบเทียบอัตราเข้าพักและรายได้รวมของแต่ละกลุ่มห้องในช่วงเวลาที่เลือก",
     formulas: [
       {
         kind: "fraction",
@@ -372,8 +387,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   day_of_week: {
     id: "day_of_week",
     title: "แนวโน้มตามวันในสัปดาห์",
+    purpose: "ช่วยวางแผนตั้งราคาแยกวันหรือจัดโปรโมชันเติมวันว่าง",
     summary:
-      "ค่าเฉลี่ย Occupancy และรายได้รายวันแยกตามวันจันทร์ถึงวันอาทิตย์ จากวันที่เสร็จสิ้นแล้ว",
+      "แสดงค่าเฉลี่ย Occupancy และรายได้รายวันแยกตามวันจันทร์ถึงวันอาทิตย์ จากวันที่เสร็จสิ้นแล้ว",
     formulas: [
       {
         kind: "fraction",
@@ -399,7 +415,8 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   avg_los: {
     id: "avg_los",
     title: "ระยะเวลาพักเฉลี่ย",
-    summary: "จำนวนคืนเข้าพักเฉลี่ยต่อ 1 การจอง",
+    purpose: "ช่วยวางแผนโปรโมชันพักยาวและประเมินภาระงานเช็คอินกับทำความสะอาด",
+    summary: "คำนวณจากจำนวนคืนเข้าพักเฉลี่ยต่อ 1 การจองที่เข้าพักจริง",
     formulas: [
       {
         kind: "fraction",
@@ -413,7 +430,8 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   avg_lead_time: {
     id: "avg_lead_time",
     title: "จองล่วงหน้าเฉลี่ย",
-    summary: "จำนวนวันโดยเฉลี่ยที่แขกจองห้องพักล่วงหน้าก่อนวันเช็คอิน",
+    purpose: "ช่วยจับจังหวะเปิดขาย ปรับราคา หรือยิงโปรโมชันให้ทันช่วงที่แขกกำลังตัดสินใจจอง",
+    summary: "คำนวณจากจำนวนวันเฉลี่ยระหว่างวันสร้างการจองถึงวันเช็คอิน",
     formulas: [
       {
         kind: "fraction",
@@ -427,7 +445,8 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   cancel_noshow: {
     id: "cancel_noshow",
     title: "อัตรายกเลิกและ No-Show",
-    summary: "สัดส่วนการจองที่ไม่ได้เข้าพักจริงเทียบกับการจองทั้งหมดในช่วงนี้",
+    purpose: "ใช้ประเมินความเสี่ยงรายได้ที่หลุดไป และทบทวนเงื่อนไขการยกเลิกหรือการเก็บมัดจำ",
+    summary: "คำนวณจากสัดส่วนการจองที่ยกเลิกและไม่มาเข้าพักเทียบกับการจองทั้งหมดในช่วงนี้",
     formulas: [
       {
         kind: "fraction",
@@ -442,7 +461,8 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   extension_rate: {
     id: "extension_rate",
     title: "อัตราการต่อคืน",
-    summary: "สัดส่วนแขกที่เข้าพักจริงและขออยู่ต่อเพิ่ม",
+    purpose: "สะท้อนความพึงพอใจของแขกและเป็นรายได้เพิ่มที่ไม่เสียค่าคอมมิชชัน OTA",
+    summary: "คำนวณจากสัดส่วนแขกที่เข้าพักจริงแล้วขออยู่ต่อเพิ่ม",
     formulas: [
       {
         kind: "fraction",
@@ -457,8 +477,9 @@ export const ANALYTICS_METRIC_GUIDES: Record<
   channel_performance: {
     id: "channel_performance",
     title: "ผลประกอบการตามช่องทาง",
+    purpose: "ช่วยเทียบคุณภาพของแต่ละช่องทาง เพื่อลดการพึ่งพาช่องทางเดียวและเน้นช่องทางที่ทำกำไรดีกว่า",
     summary:
-      "เปรียบเทียบยอดจอง รายได้ค่าห้องสุทธิ ราคาเฉลี่ยต่อคืน และสัดส่วนรายได้ของแต่ละช่องทาง",
+      "เปรียบเทียบจำนวนการจอง รายได้ค่าห้องสุทธิ ราคาเฉลี่ยต่อคืน (ADR) และสัดส่วนรายได้ของแต่ละช่องทาง",
     formulas: [
       {
         kind: "fraction",
@@ -496,20 +517,29 @@ export const ANALYTICS_METRIC_GUIDES: Record<
 };
 
 export const ANALYTICS_MONTH_OUTLOOK_GUIDES: Partial<
-  Record<AnalyticsMetricGuideId, Pick<AnalyticsMetricGuide, "summary" | "included" | "excluded">>
+  Record<
+    AnalyticsMetricGuideId,
+    Pick<AnalyticsMetricGuide, "purpose" | "summary" | "included" | "excluded">
+  >
 > = {
   total_revenue: {
-    summary: "รายได้จริงถึงวันที่ปิดแล้ว รวมกับมูลค่าการจองที่มีอยู่สำหรับวันที่เหลือของเดือน",
+    purpose: "ช่วยให้เห็นภาพรวมรายได้ทั้งเดือนตั้งแต่ยังไม่ปิดเดือน",
+    summary:
+      "รวมรายได้จริงที่ผ่านมาเข้ากับมูลค่าการจองที่มีอยู่แล้วสำหรับวันที่เหลือของเดือน",
     included: ANALYTICS_METRIC_GUIDES.total_revenue.included,
     excluded: ["เงินมัดจำที่ต้องคืนแขก", "การจองที่ Void", "ยอดคาดการณ์จากการจองที่ยังไม่มี"],
   },
   occupancy: {
-    summary: "คืนเตียงที่ขายแล้วและจองไว้ เทียบกับคืนเตียงพร้อมขายทั้งเดือน",
+    purpose: "ช่วยวางแผนปรับราคาหรือเติมห้องว่างสำหรับวันที่เหลือของเดือน",
+    summary:
+      "รวมคืนเตียงที่ขายแล้วกับการจองที่มีอยู่แล้วเทียบกับคืนเตียงพร้อมขายทั้งเดือน",
     included: ["การเข้าพักจริงและการจองล่วงหน้าที่มีอยู่ (ห้องส่วนตัวนับเต็มความจุเตียงของห้อง)"],
     excluded: ["การจองที่ยกเลิก, No-Show และ Void", "ห้องที่ปิดซ่อมบำรุงหรือใช้ภายใน (Room Blocks)"],
   },
   adr: {
-    summary: "รายได้ค่าห้องสุทธิทั้งเดือนต่อคืนเตียงที่ขายแล้วหรือจองไว้",
+    purpose: "ช่วยประเมินระดับราคาขายเฉลี่ยทั้งเดือนเพื่อปรับกลยุทธ์ราคาสำหรับวันที่เหลือ",
+    summary:
+      "คำนวณจากรายได้ค่าห้องสุทธิทั้งเดือนต่อคืนเตียงที่ขายแล้วหรือจองไว้",
     included: ANALYTICS_METRIC_GUIDES.adr.included,
     excluded: ANALYTICS_METRIC_GUIDES.adr.excluded,
   },

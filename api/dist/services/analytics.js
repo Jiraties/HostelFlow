@@ -153,18 +153,6 @@ const summarizeIndexedOccupancy = (occupiedByDay, start, end, roomFilter, filter
         roomOccupancyRate: availableRoomNights > 0 ? soldRoomNights / availableRoomNights : 0,
     };
 };
-const summarizeMonthOutlookMetrics = (revenue, occupancy) => ({
-    totalRevenue: revenue.totalRevenue,
-    collectedRevenue: revenue.collectedRevenue,
-    outstandingBalance: revenue.unpaidRevenue,
-    collectionRate: revenue.totalRevenue > 0 ? percent(revenue.collectedRevenue / revenue.totalRevenue) : 0,
-    roomRevenue: revenue.accommodationRevenue,
-    serviceRevenue: revenue.byGroup.services,
-    otherRevenue: revenue.byGroup.other,
-    occupancy: percent(occupancy.occupancyRate),
-    adr: occupancy.soldBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.soldBedNights) : 0,
-    revpab: occupancy.availableBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.availableBedNights) : 0,
-});
 const channelSummary = (entries) => {
     const channels = new Map();
     entries.forEach((entry) => {
@@ -437,7 +425,7 @@ const summarizeBookingBehavior = (records, summary, start, end) => {
 };
 const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
     const period = (0, analyticsPeriod_1.resolveAnalyticsPeriod)(options, now);
-    const { preset, today, latestCompletedDay, requestedStartDate, requestedEndDate, requestedStart, requestedEnd, requestedDays, hasCompletedDays, isCappedAtCompletedDay, startDate, endDate, start, end, days, hasFuturePortion, futureStartDate, futureEndDate, futureStart, futureEnd, futureDays, compare, previousStartDate, previousEndDate, previousStart, previousEnd, previousDays, isCurrentMonthOutlook, monthOutlookComparison, month, previousMonth, nextMonth, nextMonthBounds, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
+    const { preset, today, latestCompletedDay, requestedStartDate, requestedEndDate, requestedStart, requestedEnd, requestedDays, hasCompletedDays, isCappedAtCompletedDay, startDate, endDate, start, end, days, hasFuturePortion, futureStartDate, futureEndDate, futureStart, futureEnd, futureDays, compare, previousStartDate, previousEndDate, previousStart, previousEnd, previousDays, isCurrentMonth, month, previousMonth, nextMonth, nextMonthBounds, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
     const summary = hasCompletedDays
         ? (0, expectedStayRevenueHelpers_1.summarizeExpectedStayRevenue)(records, start, end)
         : emptyEsrSummary();
@@ -453,29 +441,10 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
         { start: requestedStart, end: legacyOutlookEnd },
         { start: liveCurrentMonthStart, end: liveOutlookEnd },
     ];
-    if (monthOutlookComparison) {
-        occupancyWindows.push(monthOutlookComparison);
-    }
-    else if (comparisonEnabled && previousStart && previousEnd) {
+    if (comparisonEnabled && previousStart && previousEnd) {
         occupancyWindows.push({ start: previousStart, end: previousEnd });
     }
     const occupiedByDay = buildOccupiedRoomsIndex(records, occupancyWindows);
-    const previousOutlook = monthOutlookComparison
-        ? (() => {
-            const { month: comparisonMonth, start: comparisonStart, end: comparisonEnd } = monthOutlookComparison;
-            const revenue = (0, canonicalRevenue_1.summarizeCanonicalRevenue)(records, comparisonStart, comparisonEnd);
-            const occupancy = summarizeIndexedOccupancy(occupiedByDay, comparisonStart, comparisonEnd);
-            return revenue.entries.length || occupancy.soldBedNights
-                ? { month: comparisonMonth, ...summarizeMonthOutlookMetrics(revenue, occupancy) }
-                : null;
-        })()
-        : null;
-    const monthOutlook = isCurrentMonthOutlook
-        ? {
-            ...summarizeMonthOutlookMetrics((0, canonicalRevenue_1.summarizeCanonicalRevenue)(records, requestedStart, requestedEnd), summarizeIndexedOccupancy(occupiedByDay, requestedStart, requestedEnd)),
-            previous: previousOutlook,
-        }
-        : null;
     const occupancy = hasCompletedDays
         ? summarizeIndexedOccupancy(occupiedByDay, start, end)
         : {
@@ -557,6 +526,7 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
             occupancy: dayOcc,
             adr: dayAdr,
             revpab: dayRevpab,
+            isFuture: hasFuturePortion && key > latestCompletedDay,
         });
         const [y, m, d] = key.split("-").map(Number);
         const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
@@ -706,16 +676,19 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
                     occupancy: day.occupancy,
                     adr: day.adr,
                     revpab: day.revpab,
-                    previousRevenue: prev?.revenue ?? null,
-                    previousOccupancy: prev?.occupancy ?? null,
-                    previousAdr: prev?.adr ?? null,
-                    previousRevpab: prev?.revpab ?? null,
-                    previousStartDate: prev?.date ?? null,
-                    previousEndDate: prev?.date ?? null,
+                    previousRevenue: day.isFuture ? null : (prev?.revenue ?? null),
+                    previousOccupancy: day.isFuture ? null : (prev?.occupancy ?? null),
+                    previousAdr: day.isFuture ? null : (prev?.adr ?? null),
+                    previousRevpab: day.isFuture ? null : (prev?.revpab ?? null),
+                    previousStartDate: day.isFuture ? null : (prev?.date ?? null),
+                    previousEndDate: day.isFuture ? null : (prev?.date ?? null),
                     isPartial: false,
-                    isFuture: false,
+                    isFuture: Boolean(day.isFuture),
                 };
             });
+            if (!isCappedAtCompletedDay) {
+                return historicalPoints;
+            }
             const futurePoints = futureDailyPoints.map((day) => ({
                 key: day.date,
                 label: day.date,
@@ -1109,6 +1082,9 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
         const fullOcc = summarizeIndexedOccupancy(occupiedByDay, bounds.start, bounds.end);
         const remainingStart = isCurrentMonth && todayStart > bounds.start ? todayStart : bounds.start;
         const remOcc = summarizeIndexedOccupancy(occupiedByDay, remainingStart, bounds.end);
+        const mtdOcc = isCurrentMonth && todayStart > bounds.start
+            ? summarizeIndexedOccupancy(occupiedByDay, bounds.start, todayStart)
+            : null;
         const totalDays = (bounds.end.getTime() - bounds.start.getTime()) / businessDateHelpers_1.BUSINESS_DAY_MS;
         const bars = Array.from({ length: 7 }, (_, index) => {
             const from = new Date(bounds.start.getTime() + Math.floor((index * totalDays) / 7) * businessDateHelpers_1.BUSINESS_DAY_MS);
@@ -1123,6 +1099,7 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
             remainingStartDate: (0, businessDateHelpers_1.businessDateKey)(remainingStart),
             bookedOccupancy: percent(fullOcc.occupancyRate),
             remainingOccupancy: percent(remOcc.occupancyRate),
+            mtdOccupancy: mtdOcc ? percent(mtdOcc.occupancyRate) : null,
             reservedBedNights: remOcc.soldBedNights,
             availableBedNights: remOcc.availableBedNights,
             remainingAvailableBedNights: Math.max(0, remOcc.availableBedNights - remOcc.soldBedNights),
@@ -1172,6 +1149,7 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
             latestCompletedDay,
             hasCompletedDays,
             isCappedAtCompletedDay,
+            isCurrentMonth,
             hasFuturePortion,
             futureStartDate,
             futureEndDate,
@@ -1252,8 +1230,7 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
                     : null,
             },
         },
-        monthOutlook,
-        onTheBooks,
+        onTheBooks: isCappedAtCompletedDay ? onTheBooks : null,
         dailyTrend,
         trendSeries: {
             granularity,

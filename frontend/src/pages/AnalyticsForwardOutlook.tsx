@@ -18,25 +18,28 @@ const AnalyticsForwardOutlook = ({
     <div className="analytics__detailHeader">
       <div>
         <h2 className="analytics__title" id={headingId}>
-          Occupancy ล่วงหน้า — จากการจองที่มีอยู่จริง
+          แนวโน้ม Occupancy อนาคต
           <AnalyticsInfo
             guideId="upcoming_occupancy"
             description="อัตราเข้าพักล่วงหน้าคำนวณจากการจองที่มีอยู่จริงในระบบ ณ วันนี้ (Asia/Bangkok) โดยแยกอิสระจากตัวกรองช่วงเวลาย้อนหลัง ไม่ใช่การพยากรณ์ (Forecast)"
           />
         </h2>
         <p className="analytics__basisNote">
-          อ้างอิง ณ วันที่ {analyticsFullDateLabel(today)} (Asia/Bangkok) · อิสระจากตัวกรองช่วงเวลาย้อนหลัง
+          อ้างอิงจากยอดจองที่มีอยู่ ณ {analyticsFullDateLabel(today)}
         </p>
       </div>
     </div>
 
     <div className="analytics__outlookGrid analytics__outlookGrid--three">
       {upcomingMonths.map((item) => {
-        const showRemainingSplit =
-          item.isCurrentMonth && item.remainingStartDate > item.startDate;
-        const primaryValue = showRemainingSplit
-          ? item.remainingOccupancy
-          : item.bookedOccupancy;
+        const showMtd =
+          item.isCurrentMonth && item.mtdOccupancy !== null && item.mtdOccupancy !== undefined;
+        const reservedDisplay = item.isCurrentMonth
+          ? item.fullMonthReservedBedNights
+          : item.reservedBedNights;
+        const remainingDisplay = item.isCurrentMonth
+          ? Math.max(0, item.fullMonthAvailableBedNights - item.fullMonthReservedBedNights)
+          : item.remainingAvailableBedNights;
 
         return (
           <article className="analytics__outlookCard analytics__outlookCard--clean" key={item.month}>
@@ -58,13 +61,13 @@ const AnalyticsForwardOutlook = ({
 
             <div className="analytics__outlookHero">
               <div>
-                <strong className="analytics__outlookPercent">{primaryValue.toFixed(1)}%</strong>
+                <strong className="analytics__outlookPercent">{item.bookedOccupancy.toFixed(1)}%</strong>
                 <span className="analytics__outlookPrimaryLabel">
-                  {showRemainingSplit ? "ช่วงที่เหลือของเดือน" : "Occupancy ตามการจอง"}
+                  {item.isCurrentMonth ? "ทั้งเดือน" : "Occupancy ตามการจอง"}
                 </span>
-                {showRemainingSplit && (
+                {showMtd && (
                   <p className="analytics__outlookSplitNote">
-                    ทั้งเดือน: <strong>{item.bookedOccupancy.toFixed(1)}%</strong>
+                    MTD: <strong>{item.mtdOccupancy!.toFixed(1)}%</strong>
                   </p>
                 )}
               </div>
@@ -82,11 +85,11 @@ const AnalyticsForwardOutlook = ({
             <dl className="analytics__outlookMeta analytics__outlookMeta--clean">
               <div>
                 <dt>จองแล้ว</dt>
-                <dd>{item.reservedBedNights.toLocaleString("en-US")} bednights</dd>
+                <dd>{reservedDisplay.toLocaleString("en-US")} bednights</dd>
               </div>
               <div>
                 <dt>ยังว่าง</dt>
-                <dd>{item.remainingAvailableBedNights.toLocaleString("en-US")} bednights</dd>
+                <dd>{remainingDisplay.toLocaleString("en-US")} bednights</dd>
               </div>
               {item.isCurrentMonth && remainingRevenue !== undefined && (
                 <div>

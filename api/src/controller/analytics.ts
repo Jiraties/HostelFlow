@@ -130,7 +130,6 @@ export const getAnalytics = async (req: Request, res: Response) => {
     end,
     previousStart,
     previousEnd,
-    monthOutlookComparison,
     liveCurrentMonth,
     liveOutlookEnd,
     legacyOutlookEnd,
@@ -149,17 +148,14 @@ export const getAnalytics = async (req: Request, res: Response) => {
     canonicalRevenueStandaloneSaleQuery(requestedStart, requestedEnd),
   ];
 
-  const comparisonBounds = monthOutlookComparison ??
-    (previousStart && previousEnd ? { start: previousStart, end: previousEnd } : null);
-  if (comparisonBounds) {
-    const { start: comparisonStart, end: comparisonEnd } = comparisonBounds;
+  if (previousStart && previousEnd) {
     bookingOrConditions.push(
-      canonicalRevenueBookingQuery(comparisonStart, comparisonEnd),
-      { roomStays: { $elemMatch: { from: { $lt: comparisonEnd }, to: { $gt: comparisonStart } } } },
-      { checkIn: { $gte: comparisonStart, $lt: comparisonEnd } },
+      canonicalRevenueBookingQuery(previousStart, previousEnd),
+      { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } },
+      { checkIn: { $gte: previousStart, $lt: previousEnd } },
     );
     saleOrConditions.push(
-      canonicalRevenueStandaloneSaleQuery(comparisonStart, comparisonEnd),
+      canonicalRevenueStandaloneSaleQuery(previousStart, previousEnd),
     );
   }
 

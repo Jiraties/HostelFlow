@@ -160,7 +160,16 @@ const resolveAnalyticsPeriod = (input, now = new Date()) => {
     if (!requestedBounds || requestedBounds.days < 1 || requestedBounds.days > exports.MAX_ANALYTICS_RANGE_DAYS) {
         throw new Error("Invalid analytics date range");
     }
-    // Determine historical effective range vs future/in-progress portion
+    // Live Forward Outlook is ALWAYS anchored to today in Asia/Bangkok (3 calendar months: current, +1, +2)
+    const liveCurrentMonth = today.slice(0, 7);
+    const isCurrentMonth = enforceCutoff &&
+        requestedEndDate > latestCompletedDay &&
+        requestedStartDate.slice(0, 7) === liveCurrentMonth &&
+        (0, businessDateHelpers_1.fullCalendarMonthSpan)(requestedStartDate, requestedEndDate) === 1;
+    // Determine historical effective range vs future/in-progress portion.
+    // For the active calendar month (Option B), all metrics and breakdowns use the full calendar month
+    // (actuals so far + existing on-the-books reservations) so every card reconciles to 0.00 THB,
+    // while still tracking futureStartDate/futureEndDate for the "today" chart boundary.
     let hasCompletedDays = true;
     let isCappedAtCompletedDay = false;
     let effectiveStartDate = requestedStartDate;
@@ -168,12 +177,20 @@ const resolveAnalyticsPeriod = (input, now = new Date()) => {
     let hasFuturePortion = false;
     let futureStartDate = null;
     let futureEndDate = null;
-    if (enforceCutoff && requestedEndDate > latestCompletedDay) {
+    if (isCurrentMonth) {
+        hasFuturePortion = true;
+        futureStartDate =
+            requestedStartDate > latestCompletedDay
+                ? requestedStartDate
+                : (0, businessDateHelpers_1.shiftBusinessDateKey)(latestCompletedDay, 1);
+        futureEndDate = requestedEndDate;
+    }
+    else if (enforceCutoff && requestedEndDate > latestCompletedDay) {
         isCappedAtCompletedDay = true;
         hasFuturePortion = true;
         futureEndDate = requestedEndDate;
         if (requestedStartDate > latestCompletedDay) {
-            // Entire requested range is today or in the future (e.g., Dec 1 viewing "This month")
+            // Entire requested range is today or in the future
             hasCompletedDays = false;
             futureStartDate = requestedStartDate;
             effectiveStartDate = requestedStartDate;
@@ -206,14 +223,6 @@ const resolveAnalyticsPeriod = (input, now = new Date()) => {
         : (0, businessDateHelpers_1.shiftBusinessMonth)(month, -1);
     const nextMonth = (0, businessDateHelpers_1.shiftBusinessMonth)(requestedEndDate.slice(0, 7), 1);
     const nextMonthBounds = (0, businessDateHelpers_1.businessMonthBounds)(nextMonth);
-    // Live Forward Outlook is ALWAYS anchored to today in Asia/Bangkok (3 calendar months: current, +1, +2)
-    const liveCurrentMonth = today.slice(0, 7);
-    const isCurrentMonthOutlook = hasFuturePortion && month === liveCurrentMonth &&
-        (0, businessDateHelpers_1.fullCalendarMonthSpan)(requestedStartDate, requestedEndDate) === 1;
-    const outlookComparisonMonth = isCurrentMonthOutlook && compare !== "none"
-        ? (0, businessDateHelpers_1.shiftBusinessMonth)(liveCurrentMonth, compare === "yoy" ? -12 : -1)
-        : null;
-    const outlookComparisonBounds = outlookComparisonMonth && (0, businessDateHelpers_1.businessMonthBounds)(outlookComparisonMonth);
     const liveMonthPlus2 = (0, businessDateHelpers_1.shiftBusinessMonth)(liveCurrentMonth, 2);
     const liveOutlookEnd = (0, businessDateHelpers_1.businessMonthBounds)(liveMonthPlus2).end;
     const legacyOutlookEnd = new Date(Math.max(requestedBounds.end.getTime() + 90 * businessDateHelpers_1.BUSINESS_DAY_MS, nextMonthBounds.end.getTime()));
@@ -245,10 +254,7 @@ const resolveAnalyticsPeriod = (input, now = new Date()) => {
         previousStart: prevBounds?.start ?? null,
         previousEnd: prevBounds?.end ?? null,
         previousDays: prevBounds?.days ?? 0,
-        isCurrentMonthOutlook,
-        monthOutlookComparison: outlookComparisonMonth && outlookComparisonBounds
-            ? { month: outlookComparisonMonth, ...outlookComparisonBounds }
-            : null,
+        isCurrentMonth,
         month,
         previousMonth,
         nextMonth,

@@ -70,9 +70,8 @@ export type ResolvedAnalyticsPeriod = {
   previousStart: Date | null;
   previousEnd: Date | null;
   previousDays: number;
-  /** Calendar-month basis for the live summary, independent of the elapsed-days chart. */
-  isCurrentMonthOutlook: boolean;
-  monthOutlookComparison: { month: string; start: Date; end: Date } | null;
+  /** True when viewing the active calendar month (unified full-month actuals + on-the-books). */
+  isCurrentMonth: boolean;
   /** Legacy fields kept for backwards compatibility. */
   month: string;
   previousMonth: string;
@@ -260,7 +259,18 @@ export const resolveAnalyticsPeriod = (
     throw new Error("Invalid analytics date range");
   }
 
-  // Determine historical effective range vs future/in-progress portion
+  // Live Forward Outlook is ALWAYS anchored to today in Asia/Bangkok (3 calendar months: current, +1, +2)
+  const liveCurrentMonth = today.slice(0, 7);
+  const isCurrentMonth =
+    enforceCutoff &&
+    requestedEndDate > latestCompletedDay &&
+    requestedStartDate.slice(0, 7) === liveCurrentMonth &&
+    fullCalendarMonthSpan(requestedStartDate, requestedEndDate) === 1;
+
+  // Determine historical effective range vs future/in-progress portion.
+  // For the active calendar month (Option B), all metrics and breakdowns use the full calendar month
+  // (actuals so far + existing on-the-books reservations) so every card reconciles to 0.00 THB,
+  // while still tracking futureStartDate/futureEndDate for the "today" chart boundary.
   let hasCompletedDays = true;
   let isCappedAtCompletedDay = false;
   let effectiveStartDate = requestedStartDate;
@@ -269,13 +279,20 @@ export const resolveAnalyticsPeriod = (
   let futureStartDate: string | null = null;
   let futureEndDate: string | null = null;
 
-  if (enforceCutoff && requestedEndDate > latestCompletedDay) {
+  if (isCurrentMonth) {
+    hasFuturePortion = true;
+    futureStartDate =
+      requestedStartDate > latestCompletedDay
+        ? requestedStartDate
+        : shiftBusinessDateKey(latestCompletedDay, 1);
+    futureEndDate = requestedEndDate;
+  } else if (enforceCutoff && requestedEndDate > latestCompletedDay) {
     isCappedAtCompletedDay = true;
     hasFuturePortion = true;
     futureEndDate = requestedEndDate;
 
     if (requestedStartDate > latestCompletedDay) {
-      // Entire requested range is today or in the future (e.g., Dec 1 viewing "This month")
+      // Entire requested range is today or in the future
       hasCompletedDays = false;
       futureStartDate = requestedStartDate;
       effectiveStartDate = requestedStartDate;
@@ -321,14 +338,6 @@ export const resolveAnalyticsPeriod = (
   const nextMonth = shiftBusinessMonth(requestedEndDate.slice(0, 7), 1);
   const nextMonthBounds = businessMonthBounds(nextMonth)!;
 
-  // Live Forward Outlook is ALWAYS anchored to today in Asia/Bangkok (3 calendar months: current, +1, +2)
-  const liveCurrentMonth = today.slice(0, 7);
-  const isCurrentMonthOutlook = hasFuturePortion && month === liveCurrentMonth &&
-    fullCalendarMonthSpan(requestedStartDate, requestedEndDate) === 1;
-  const outlookComparisonMonth = isCurrentMonthOutlook && compare !== "none"
-    ? shiftBusinessMonth(liveCurrentMonth, compare === "yoy" ? -12 : -1)
-    : null;
-  const outlookComparisonBounds = outlookComparisonMonth && businessMonthBounds(outlookComparisonMonth);
   const liveMonthPlus2 = shiftBusinessMonth(liveCurrentMonth, 2);
   const liveOutlookEnd = businessMonthBounds(liveMonthPlus2)!.end;
   const legacyOutlookEnd = new Date(
@@ -363,10 +372,7 @@ export const resolveAnalyticsPeriod = (
     previousStart: prevBounds?.start ?? null,
     previousEnd: prevBounds?.end ?? null,
     previousDays: prevBounds?.days ?? 0,
-    isCurrentMonthOutlook,
-    monthOutlookComparison: outlookComparisonMonth && outlookComparisonBounds
-      ? { month: outlookComparisonMonth, ...outlookComparisonBounds }
-      : null,
+    isCurrentMonth,
     month,
     previousMonth,
     nextMonth,
