@@ -7,6 +7,7 @@ import {
 } from "../finance/useCorrectionRequests";
 import ActionButton from "../../components/ActionButton";
 import ModalCloseButton from "../../components/ModalCloseButton";
+import { BouncyLoader } from "../../components/loading/LoadingPrimitives";
 import UnsavedChangesModal from "../../components/UnsavedChangesModal";
 import Tooltip from "../../components/Tooltip";
 import axios from "axios";
@@ -477,6 +478,7 @@ const ViewBooking = ({
 
   useEffect(() => {
     if (data) return;
+    const controller = new AbortController();
 
     const fetchBooking = async () => {
       try {
@@ -485,13 +487,15 @@ const ViewBooking = ({
 
         const res = await axios.get(
           `${API_URL}/bookings/getBookingById/` + bookingId,
-          { withCredentials: true },
+          { withCredentials: true, signal: controller.signal },
         );
 
+        if (controller.signal.aborted) return;
         const formattedBooking = formatBookingDates(res.data);
         setData(formattedBooking);
         setNoteDraft(formattedBooking.note || "");
       } catch (err) {
+        if (controller.signal.aborted || axios.isCancel(err)) return;
         setLoadError(
           getApiErrorMessage(
             err,
@@ -499,11 +503,12 @@ const ViewBooking = ({
           ),
         );
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
-    fetchBooking();
+    void fetchBooking();
+    return () => controller.abort();
   }, [bookingId, data, loadRetryKey]);
 
   useEffect(() => {
@@ -1533,12 +1538,14 @@ const ViewBooking = ({
 
     setPdfExporting(true);
     try {
-      const response = await axios.get<booking>(
-        `${API_URL}/bookings/getBookingById/${data.bookingId}`,
-        { withCredentials: true },
-      );
+      const [response, { printBookingSummaryPdf }] = await Promise.all([
+        axios.get<booking>(
+          `${API_URL}/bookings/getBookingById/${data.bookingId}`,
+          { withCredentials: true },
+        ),
+        import("./bookingSummaryPdf.ts"),
+      ]);
       const latestBooking = formatBookingDates(response.data);
-      const { printBookingSummaryPdf } = await import("./bookingSummaryPdf.ts");
 
       await printBookingSummaryPdf({
         booking: latestBooking,
@@ -2867,9 +2874,10 @@ const ViewBooking = ({
               mobileText="ปริ้น Booking Summary"
               tooltip="ปริ้น Booking Summary"
               ariaLabel="ปริ้น Booking Summary"
-              icon={pdfExporting ? "bx-loader-alt bx-spin" : "bx-printer"}
+              icon="bx-printer"
               className="viewBooking__printAction"
-              disabled={pdfExporting}
+              loading={pdfExporting}
+              loadingLabel="กำลังเตรียมเอกสาร PDF..."
               onClick={() => void printBookingSummaryHandler()}
             />
 
@@ -2880,7 +2888,8 @@ const ViewBooking = ({
               icon={data.pinned ? "bxf bx-pin-alt" : "bx-pin-alt"}
               className={data.pinned ? "viewBooking__pinAction" : ""}
               ariaLabel={data.pinned ? "ยกเลิกปัก Booking" : "ปัก Booking"}
-              disabled={pinSaving}
+              loading={pinSaving}
+              loadingLabel={data.pinned ? "กำลังยกเลิกปัก Booking..." : "กำลังปัก Booking..."}
               onClick={() =>
                 toast.promise(togglePinHandler(), {
                   loading: data.pinned
@@ -2895,6 +2904,13 @@ const ViewBooking = ({
                 })
               }
             />
+            {pdfExporting && (
+              <BouncyLoader
+                size="sm"
+                tone="brand"
+                message="กำลังสร้างเอกสาร PDF..."
+              />
+            )}
           </div>
           <div className="viewBooking__actionsRow">
             {!data.voided &&

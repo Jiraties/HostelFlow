@@ -126,7 +126,9 @@ const ClosedRoomAvailability = ({
           text="บันทึก"
           icon="bx-save"
           highlight
-          disabled={submitting || (target === current && !restoreCoverage)}
+          loading={submitting}
+          loadingLabel="กำลังบันทึก..."
+          disabled={target === current && !restoreCoverage}
           onClick={() =>
             toast.promise(submit(), {
               loading: "กำลังบันทึก...",

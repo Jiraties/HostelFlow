@@ -6,6 +6,11 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../components/ActionButton";
 import PageHeader from "../components/PageHeader";
+import {
+  SkeletonBox,
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../components/loading/LoadingPrimitives";
 
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -491,11 +496,20 @@ const CashCloseAudit = ({
         </div>
       </div>
 
-      <div className="manage__cashChain" aria-label="Cash custody chain">
-        {loading ? (
-          <div className="manage__emptyState">
-            <i className="bx bx-loader-lines" />
-            <p>กำลังโหลดสายรับผิดชอบเงินสด</p>
+      <div className="manage__cashChain" aria-label="Cash custody chain" aria-busy={loading || undefined}>
+        {loading && shifts.length > 0 && (
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
+            <ZoomiesLoader active width="sm" delayMs={120} label="กำลังอัปเดตสายเงินสด..." />
+          </div>
+        )}
+        {loading && shifts.length === 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }} aria-label="กำลังโหลดสายรับผิดชอบเงินสด">
+            {Array.from({ length: 2 }, (_, index) => (
+              <div key={index} className="manage__cashChainItem" style={{ padding: "1rem" }}>
+                <SkeletonBox width="45%" height="1rem" radius="0.35rem" />
+                <SkeletonBox width="75%" height="0.88rem" radius="0.35rem" style={{ marginTop: "0.5rem" }} />
+              </div>
+            ))}
           </div>
         ) : shifts.length === 0 ? (
           <div className="manage__emptyState">
@@ -791,11 +805,22 @@ const CashCloseAudit = ({
               aria-label="วันที่ของรายการรอตรวจสอบ"
             />
           </div>
-          <div className="manage__reviewList">
-            {loading ? (
-              <div className="manage__emptyState manage__correctionEmpty">
-              <i className="bx bx-loader-lines" />
-                <p>กำลังโหลดรายการตรวจสอบ</p>
+          <div className="manage__reviewList" aria-busy={loading || undefined}>
+            {loading && reviewEvents.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
+                <ZoomiesLoader active width="sm" delayMs={120} label="กำลังอัปเดตรายการตรวจสอบ..." />
+              </div>
+            )}
+            {loading && reviewEvents.length === 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }} aria-label="กำลังโหลดรายการตรวจสอบ">
+                {Array.from({ length: 3 }, (_, index) => (
+                  <div key={index} className="manage__reviewItem" style={{ padding: "1rem" }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", flex: 1 }}>
+                      <SkeletonBox width="42%" height="1rem" radius="0.35rem" />
+                      <SkeletonBox width="68%" height="0.85rem" radius="0.35rem" />
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : reviewEvents.length === 0 ? (
               <div className="manage__emptyState manage__correctionEmpty">
@@ -879,9 +904,11 @@ const CashCloseAudit = ({
                       className="manage__approveAction"
                       onClick={() => onApproveTransaction(transaction)}
                     >
-                      <i
-                        className={`bx ${approvingTransactionId === transaction._id ? "bx-loader-lines" : "bx-check"}`}
-                      />
+                      {approvingTransactionId === transaction._id ? (
+                        <SquircleLoader size="sm" tone="brand" label="กำลังอนุมัติ" />
+                      ) : (
+                        <i className="bx bx-check" aria-hidden="true" />
+                      )}
                       <span className="manage__approveActionLabel">
                         {approvingTransactionId === transaction._id
                           ? "กำลังอนุมัติ"
@@ -965,49 +992,79 @@ const Manage = () => {
   };
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
 
-    const load = async () => {
-      setLoading(true);
+    const loadCore = async () => {
       try {
-        const [
-          usersResponse,
-          activitiesResponse,
-          statsResponse,
-          reviewEventsResponse,
-          cashShiftAuditResponse,
-        ] = await Promise.all([
-          axios.get(`${API_URL}/auth/users`, { withCredentials: true }),
-          axios.get(`${API_URL}/activities/admin`, { withCredentials: true }),
-          axios.get(`${API_URL}/activities/admin/stats`, {
-            withCredentials: true,
-          }),
-          axios.get(`${API_URL}/finance/review-events`, {
-            params: { date: financeDate },
-            withCredentials: true,
-          }),
-          axios.get(`${API_URL}/finance/cash-shift-audit`, {
-            params: { date: financeDate },
-            withCredentials: true,
-          }),
-        ]);
+        const [usersResponse, activitiesResponse, statsResponse] =
+          await Promise.all([
+            axios.get(`${API_URL}/auth/users`, {
+              withCredentials: true,
+              signal: controller.signal,
+            }),
+            axios.get(`${API_URL}/activities/admin`, {
+              withCredentials: true,
+              signal: controller.signal,
+            }),
+            axios.get(`${API_URL}/activities/admin/stats`, {
+              withCredentials: true,
+              signal: controller.signal,
+            }),
+          ]);
 
-        if (ignore) return;
+        if (controller.signal.aborted) return;
         setUsers(usersResponse.data.users);
         setActivities(activitiesResponse.data.activities);
         setStats(statsResponse.data);
-        setReviewEvents(reviewEventsResponse.data.transactions);
-        setCashShiftAudit(cashShiftAuditResponse.data);
         setLastUpdated(new Date());
-      } finally {
-        if (!ignore) setLoading(false);
+      } catch (err) {
+        if (!axios.isCancel(err)) {
+          toast.error("ไม่สามารถโหลดข้อมูลพนักงานและกิจกรรมได้");
+        }
       }
     };
 
-    void load();
+    void loadCore();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadFinance = async () => {
+      setLoading(true);
+      try {
+        const [reviewEventsResponse, cashShiftAuditResponse] =
+          await Promise.all([
+            axios.get(`${API_URL}/finance/review-events`, {
+              params: { date: financeDate },
+              withCredentials: true,
+              signal: controller.signal,
+            }),
+            axios.get(`${API_URL}/finance/cash-shift-audit`, {
+              params: { date: financeDate },
+              withCredentials: true,
+              signal: controller.signal,
+            }),
+          ]);
+
+        if (controller.signal.aborted) return;
+        setReviewEvents(reviewEventsResponse.data.transactions);
+        setCashShiftAudit(cashShiftAuditResponse.data);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (!axios.isCancel(err)) {
+          toast.error("ไม่สามารถโหลดข้อมูลการเงินในวันที่เลือกได้");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+
+    void loadFinance();
 
     return () => {
-      ignore = true;
+      controller.abort();
     };
   }, [financeDate]);
 

@@ -108,9 +108,11 @@ Avoid adding heavier shadows to ordinary dashboard cards. The stronger tooltip s
 
 | Component / source | Reuse for |
 | --- | --- |
-| [PageHeader](../frontend/src/components/PageHeader.tsx) | Page title, updated-at metadata, refresh action, and profile menu |
-| [ActionButton](../frontend/src/components/ActionButton.tsx) | Standard actions, highlighted primary actions, disabled actions, and labelled icon-only actions |
-| [StatCard](../frontend/src/features/dashboard/StatCard.tsx) | Existing dashboard values with loading skeletons, animated digits, units, and helper tooltips |
+| [PageHeader](../frontend/src/components/PageHeader.tsx) | Page title, updated-at metadata, guarded refresh action (`ZoomiesLoader`), and profile menu |
+| [ActionButton](../frontend/src/components/ActionButton.tsx) | Standard actions, highlighted primary actions, `loading` (`SquircleLoader`) and disabled states, and labelled icon-only actions |
+| [LoadingPrimitives](../frontend/src/components/loading/LoadingPrimitives.tsx) | Approved LDRS presets (`SquircleLoader`, `BouncyLoader`, `ZoomiesLoader`), `SkeletonBox`, and `AppBootLoader` |
+| [queryCache](../frontend/src/helpers/queryCache.ts) | Read-only GET request deduplication, TTL cache, prefetching, and mutation invalidation |
+| [StatCard](../frontend/src/features/dashboard/StatCard.tsx) | Existing dashboard values with initial-only loading skeletons, animated digits, units, and helper tooltips |
 | [Tooltip](../frontend/src/components/Tooltip.tsx) | Short supporting explanations and metric definitions |
 | [ConfirmationModal](../frontend/src/components/ConfirmationModal.tsx) | Confirmation flows and established destructive-action styling |
 | [ModalCloseButton](../frontend/src/components/ModalCloseButton.tsx) | The shared mobile close control |
@@ -224,6 +226,7 @@ Existing controls use short transitions, commonly around `150`–`250ms`. The cu
 - Respect `prefers-reduced-motion` when adding motion.
 - Preserve dialog focus handling, Escape behaviour, and focus return.
 - Loading, disabled, empty, error, and success states need clear text or semantics.
+- Standardize loading animations on the four approved patterns in [LoadingPrimitives.tsx](../frontend/src/components/loading/LoadingPrimitives.tsx): `SquircleLoader` (default/buttons/inline/boot), `BouncyLoader` (Excel/PDF exports with descriptive Thai copy), `ZoomiesLoader` (non-blocking background refreshes and period/filter switches with stale-period labeling), and layout-matched `SkeletonBox` (initial content load only). Respect `prefers-reduced-motion`, delay transient indicators (`useDelayedLoading`) to avoid flashing, and never fabricate progress percentages.
 - Check contrast for muted text and tinted badges; an existing token alone does not guarantee sufficient contrast.
 - Decorative icons should be hidden from assistive technology; icon-only controls need accessible labels.
 

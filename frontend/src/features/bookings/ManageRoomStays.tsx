@@ -605,8 +605,9 @@ const ManageRoomStays = ({
           text="แก้ไข"
           icon="bx-edit"
           highlight
+          loading={submitting}
+          loadingLabel="กำลังอัปเดตข้อมูล..."
           disabled={
-            submitting ||
             closedHistoryIsReadOnly ||
             !canEditCurrentOrFuture ||
             (requiresHistoricalCorrectionReason &&

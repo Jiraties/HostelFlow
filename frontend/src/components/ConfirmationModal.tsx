@@ -167,7 +167,9 @@ const ConfirmationModal = ({
               ? " confirmationModal__button--destructiveOutline"
               : "")
           }
-          disabled={submitting || hasRecordedPayments}
+          loading={submitting}
+          loadingLabel="กำลังดำเนินการ..."
+          disabled={hasRecordedPayments}
           onClick={() =>
             toast.promise(confirmHandler(), {
               loading: isDiscardChanges

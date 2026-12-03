@@ -34,6 +34,7 @@
     "canvas-confetti": "^1.9.4",
     "dayjs": "^1.11.20",
     "i18n-iso-countries": "^7.14.0",
+    "ldrs": "^1.1.9",
     "moment": "^2.30.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

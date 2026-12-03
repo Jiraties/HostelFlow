@@ -14,6 +14,11 @@ import {
 } from "../../helpers/roomStayHelpers";
 import { useAuth } from "../../context/AuthContext";
 import {
+  SkeletonBox,
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
+import {
   formatDisplayDate,
   formatDisplayDateTime,
 } from "../../helpers/displayDate";
@@ -694,19 +699,22 @@ const RecentActivities = ({ userId }: { userId?: string }) => {
   const [error, setError] = useState("");
   const activitiesRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
   const location = useLocation();
 
   const fetchActivities = useCallback(
     async (pageToFetch: number, replace = false) => {
       if (replace) {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = new AbortController();
         setLoading(true);
       } else {
         setLoadingMore(true);
       }
+      const requestId = replace ? ++requestIdRef.current : requestIdRef.current;
+      const signal = abortControllerRef.current?.signal;
       setError("");
-
-      //       activitiesRouter.get("/recentActivities", recentActivities);
-      // activitiesRouter.get("/users/:userId/recentActivities", recentActivities);
 
       const fetchedActivities = await axios.get(
         userId
@@ -718,8 +726,11 @@ const RecentActivities = ({ userId }: { userId?: string }) => {
             limit: ACTIVITY_PAGE_SIZE,
           },
           withCredentials: true,
+          signal,
         },
       );
+
+      if (signal?.aborted || requestId !== requestIdRef.current) return;
 
       const nextPageActivities = fetchedActivities.data
         .activities as activity[];
@@ -747,17 +758,22 @@ const RecentActivities = ({ userId }: { userId?: string }) => {
 
   useEffect(() => {
     setPage(1);
-    fetchActivities(1, true).catch(() => {
+    fetchActivities(1, true).catch((err) => {
+      if (axios.isCancel(err)) return;
       setError("ไม่สามารถโหลดประวัติได้");
       setLoading(false);
       setLoadingMore(false);
     });
+    return () => {
+      abortControllerRef.current?.abort();
+    };
   }, [fetchActivities, location]);
 
   useEffect(() => {
     if (page === 1) return;
 
-    fetchActivities(page).catch(() => {
+    fetchActivities(page).catch((err) => {
+      if (axios.isCancel(err)) return;
       setError("ไม่สามารถโหลดประวัติเพิ่มได้");
       setLoadingMore(false);
     });
@@ -791,9 +807,24 @@ const RecentActivities = ({ userId }: { userId?: string }) => {
   }, [hasMore, loading, loadingMore]);
 
   return (
-    <div className="settings__activities" ref={activitiesRef}>
-      {loading && (
-        <div className="settings__activityStatus">กำลังโหลดประวัติ...</div>
+    <div className="settings__activities" ref={activitiesRef} aria-busy={loading || undefined}>
+      {loading && activities.length > 0 && (
+        <div className="settings__activityStatus">
+          <ZoomiesLoader active width="sm" delayMs={140} label="กำลังอัปเดตประวัติ..." />
+        </div>
+      )}
+
+      {loading && activities.length === 0 && (
+        <div aria-label="กำลังโหลดประวัติ">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div className="settings__activity" key={index}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", width: "100%" }}>
+                <SkeletonBox width={`${44 + (index % 2) * 14}%`} height="1rem" radius="0.35rem" />
+                <SkeletonBox width="78%" height="0.88rem" radius="0.35rem" />
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {activities.map((item) => (
@@ -810,9 +841,11 @@ const RecentActivities = ({ userId }: { userId?: string }) => {
         </div>
       ))}
 
-      {error && <div className="settings__activityStatus">{error}</div>}
+      {error && <div className="settings__activityStatus" role="alert">{error}</div>}
       {loadingMore && (
-        <div className="settings__activityStatus">กำลังโหลดเพิ่มเติม...</div>
+        <div className="settings__activityStatus">
+          <SquircleLoader size="sm" label="กำลังโหลดเพิ่มเติม..." showLabel />
+        </div>
       )}
       {hasMore && !loading && (
         <div className="settings__activityLoadMore" ref={loadMoreRef} />

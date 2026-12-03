@@ -6,6 +6,7 @@ import { isPassportReportStatus, type PassportReadiness, type PassportReportStat
 
 type Result = {
   key: string;
+  date: string;
   data: PassportReportStatus | null;
   error: string | null;
   updatedAt: Date | null;
@@ -26,7 +27,7 @@ export const usePassportReportStatus = (endpoint: string, date: string) => {
     }).then(({ data }) => {
       if (!active) return;
       if (!isPassportReportStatus(data)) throw new Error("ข้อมูลสถานะรายงานไม่สมบูรณ์ กรุณาลองใหม่");
-      setResult({ key, data, error: null, updatedAt: new Date() });
+      setResult({ key, date, data, error: null, updatedAt: new Date() });
       if (pendingRef.current?.key === key) {
         pendingRef.current.resolve();
         pendingRef.current = null;
@@ -34,7 +35,7 @@ export const usePassportReportStatus = (endpoint: string, date: string) => {
     }).catch((error: unknown) => {
       if (!active || axios.isCancel(error)) return;
       const message = getApiErrorMessage(error, "ไม่สามารถตรวจสอบข้อมูล Passport ได้ กรุณาลองใหม่");
-      setResult({ key, data: null, error: message, updatedAt: null });
+      setResult({ key, date, data: null, error: message, updatedAt: null });
       if (pendingRef.current?.key === key) {
         pendingRef.current.reject(new Error(message));
         pendingRef.current = null;
@@ -67,11 +68,12 @@ export const usePassportReportStatus = (endpoint: string, date: string) => {
     return promise;
   };
   const current = result?.key === key;
+  const sameDate = result?.date === date;
   const readiness: PassportReadiness = {
-    data: current ? result.data : null,
+    data: current ? result.data : sameDate ? result.data : null,
     loading: Boolean(date) && !current,
     error: !date ? "กรุณาเลือกวันที่รายงาน" : current ? result.error : null,
-    updatedAt: current ? result.updatedAt : null,
+    updatedAt: current ? result.updatedAt : sameDate ? result.updatedAt : null,
   };
   return { ...readiness, refresh };
 };

@@ -75,9 +75,11 @@ export default function UnassignedCorrectionAudits({
                 />
               </label>
               <ActionButton
-                text={busy === item._id ? "กำลังบันทึก" : "บันทึกผลตรวจสอบ"}
+                text="บันทึกผลตรวจสอบ"
                 icon="bx-check"
-                disabled={busy !== null}
+                loading={busy === item._id}
+                loadingLabel="กำลังบันทึกผลตรวจสอบ"
+                disabled={busy !== null && busy !== item._id}
                 className="manage__unassignedAuditAction"
                 onClick={() => void resolve(item)}
               />

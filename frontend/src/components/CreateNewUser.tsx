@@ -163,7 +163,8 @@ const CreateNewUser = ({
         text="สร้างผู้ใช้"
         icon="bx-user-plus"
         highlight
-        disabled={submitting}
+        loading={submitting}
+        loadingLabel="กำลังสร้างผู้ใช้..."
         className="addBooking__submit"
         onClick={() =>
           toast.promise(submitHandler(), {

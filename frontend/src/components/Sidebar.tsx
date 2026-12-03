@@ -77,13 +77,18 @@ const Sidebar = () => {
 
   useEffect(() => {
     let active = true;
+    let controller: AbortController | null = null;
+
     const refreshBookingReviewCount = async () => {
+      controller?.abort();
+      const nextController = new AbortController();
+      controller = nextController;
       try {
         const response = await axios.get<{ count: number }>(
           `${API_URL}/bookings/getNeedsReviewBookings/count`,
-          { withCredentials: true },
+          { withCredentials: true, signal: nextController.signal },
         );
-        if (active && Number.isFinite(response.data.count)) {
+        if (active && !nextController.signal.aborted && Number.isFinite(response.data.count)) {
           setBookingReviewCount(Math.max(0, response.data.count));
         }
       } catch {
@@ -103,6 +108,7 @@ const Sidebar = () => {
 
     return () => {
       active = false;
+      controller?.abort();
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
       window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
@@ -114,15 +120,31 @@ const Sidebar = () => {
     if (!user?.admin) return;
 
     let active = true;
+    let controller: AbortController | null = null;
+
     const refreshReviewQueueCount = async () => {
+      controller?.abort();
+      const nextController = new AbortController();
+      controller = nextController;
       try {
-        const response = await axios.get<{ count: number }>(
-          `${API_URL}/finance/review-events/count`,
-          { withCredentials: true },
-        );
-        const requests = await axios.get(`${API_URL}/finance/correction-requests`, { params: { status: "pending" }, withCredentials: true });
-        if (active && Number.isFinite(response.data.count)) {
-          setReviewQueueCount(Math.max(0, response.data.count) + requests.data.pendingCount);
+        const [response, requests] = await Promise.all([
+          axios.get<{ count: number }>(
+            `${API_URL}/finance/review-events/count`,
+            { withCredentials: true, signal: nextController.signal },
+          ),
+          axios.get<{ pendingCount: number }>(
+            `${API_URL}/finance/correction-requests`,
+            {
+              params: { status: "pending" },
+              withCredentials: true,
+              signal: nextController.signal,
+            },
+          ),
+        ]);
+        if (active && !nextController.signal.aborted && Number.isFinite(response.data.count)) {
+          setReviewQueueCount(
+            Math.max(0, response.data.count) + (requests.data.pendingCount || 0),
+          );
         }
       } catch {
         // The badge is supplementary; keep the last known count on failure.
@@ -141,6 +163,7 @@ const Sidebar = () => {
 
     return () => {
       active = false;
+      controller?.abort();
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
       window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);

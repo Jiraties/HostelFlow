@@ -681,3 +681,57 @@
     text-align: left;
   }
 }
+
+/* FinancialBreakdown skeleton & refresh states */
+.financialBreakdown__refreshRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.65rem;
+}
+
+.financialBreakdown__body--stale {
+  opacity: 0.72;
+  transition: opacity 150ms ease;
+}
+
+.financialBreakdown__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.5rem 0;
+}
+
+.financialBreakdown__skeletonSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.financialBreakdown__skeletonMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.financialBreakdown__skeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.financialBreakdown__skeletonRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: 1rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .financialBreakdown__body--stale {
+    transition: none;
+  }
+}

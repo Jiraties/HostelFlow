@@ -140,7 +140,9 @@ export function ReopenFinalCashShiftModal({
           text="เปิดกะอีกครั้ง"
           icon="bx-undo"
           highlight
-          disabled={submitting || !reason.trim()}
+          loading={submitting}
+          loadingLabel="กำลังเปิดกะ..."
+          disabled={!reason.trim()}
           onClick={() => void submit()}
         />
       </div>

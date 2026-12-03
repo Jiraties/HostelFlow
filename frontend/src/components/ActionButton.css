@@ -54,6 +54,19 @@
   box-shadow: none;
 }
 
+.home__actionLoading {
+  opacity: 0.88;
+}
+
+.home__actionSpinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+}
+
 .home__action:disabled {
   cursor: not-allowed;
 }

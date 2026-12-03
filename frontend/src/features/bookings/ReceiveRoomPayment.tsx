@@ -214,7 +214,8 @@ const ReceiveRoomPayment = ({
           text="ยืนยันรับชำระ"
           icon="bx-check"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังบันทึกรับชำระ..."
           onClick={() =>
             toast.promise(submit(), {
               loading: "กำลังบันทึกรับชำระ...",

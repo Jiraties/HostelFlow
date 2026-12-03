@@ -313,7 +313,8 @@ const Cancellation = ({
           text="ยืนยันการยกเลิก"
           icon="bx-calendar-x"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังยกเลิกการจอง..."
           onClick={() =>
             toast.promise(submitHandler(), {
               loading: `กำลังยกเลิกการจองของ ${booking.name}`,

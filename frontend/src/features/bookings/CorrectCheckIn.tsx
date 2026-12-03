@@ -7,6 +7,7 @@ import {
 } from "../../helpers/nationalityOptions";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { effectiveTransactions } from "../../helpers/bookingHelpers";
@@ -163,7 +164,7 @@ const CorrectCheckIn = ({
 
   useEffect(() => {
     if (mode !== "undo_check_in") return;
-    let active = true;
+    const controller = new AbortController();
     const loadPreview = async () => {
       setPreviewLoading(true);
       setPreviewError(null);
@@ -181,14 +182,15 @@ const CorrectCheckIn = ({
           },
           {
             withCredentials: true,
+            signal: controller.signal,
             headers: { "Idempotency-Key": idempotencyKey },
           },
         );
-        if (active) {
+        if (!controller.signal.aborted) {
           setPreview(response.data);
         }
       } catch (error) {
-        if (!active) return;
+        if (controller.signal.aborted || axios.isCancel(error)) return;
         if (axios.isAxiosError<CorrectionError>(error)) {
           setPreviewError(
             error.response?.data.message ||
@@ -198,13 +200,13 @@ const CorrectCheckIn = ({
           setPreviewError("ไม่สามารถตรวจสอบเงื่อนไขการ Undo Check-In ได้");
         }
       } finally {
-        if (active) setPreviewLoading(false);
+        if (!controller.signal.aborted) setPreviewLoading(false);
       }
     };
 
     void loadPreview();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [
     currentBooking.bookingId,
@@ -489,7 +491,7 @@ const CorrectCheckIn = ({
               aria-live="polite"
             >
               {previewLoading ? (
-                <p>กำลังตรวจสอบ...</p>
+                <SquircleLoader size="sm" label="กำลังตรวจสอบเงื่อนไข..." showLabel />
               ) : previewError ? (
                 <p className="correctBookingStatus__warning">{previewError}</p>
               ) : (
@@ -558,10 +560,9 @@ const CorrectCheckIn = ({
           }
           icon={mode === "replace_passport" ? "bx-save" : "bx-undo"}
           highlight
-          disabled={
-            submitting ||
-            (mode === "undo_check_in" && !canSubmitUndo)
-          }
+          loading={submitting}
+          loadingLabel="กำลังบันทึก..."
+          disabled={mode === "undo_check_in" && !canSubmitUndo}
           onClick={() =>
             toast.promise(submit(), {
               loading: "กำลังบันทึก...",

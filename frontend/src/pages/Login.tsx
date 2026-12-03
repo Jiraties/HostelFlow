@@ -1,4 +1,5 @@
 import Logo from "../components/Logo";
+import { SquircleLoader } from "../components/loading/LoadingPrimitives";
 
 import { useAuth } from "../context/AuthContext";
 import { useRef, useState } from "react";
@@ -107,8 +108,19 @@ const Login = () => {
             <button
               className={isLoading ? "boxButton loadingButton" : "boxButton"}
               type="submit"
+              disabled={isLoading}
+              aria-busy={isLoading || undefined}
             >
-              <p>เข้าสู่ระบบ</p>
+              {isLoading ? (
+                <SquircleLoader
+                  size="button"
+                  tone="inverse"
+                  label="กำลังเข้าสู่ระบบ..."
+                  showLabel
+                />
+              ) : (
+                <p>เข้าสู่ระบบ</p>
+              )}
             </button>
           </form>
         </div>

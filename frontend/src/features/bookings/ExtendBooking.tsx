@@ -701,7 +701,9 @@ const ExtendBooking = ({
           }
           icon="bx-calendar-plus"
           highlight
-          disabled={submitting || checkingAvailability}
+          loading={submitting}
+          loadingLabel="กำลังบันทึก..."
+          disabled={checkingAvailability}
           onClick={() =>
             submitExtension().catch((error) =>
               toast.error(

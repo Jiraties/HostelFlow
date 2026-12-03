@@ -44,9 +44,8 @@ Read the page from top to bottom:
 2. **Quick actions:** left-aligned, wrapping row. `เพิ่มการจองใหม่` is the cyan highlighted action; `เพิ่มรายการใช้จ่ายแขกนอก` is secondary.
 3. **Compact statistics:** a repeated card grid with muted labels, prominent figures, and helper explanations. Reuse `StatCard` for loading and value presentation.
 4. **Today's overview:** a larger revenue panel with a clear total and subordinate breakdown or service chips. Details stay inside the relevant panel.
-5. **Admin monthly overview:** role-gated revenue, trend, occupancy, and channel panels, with the month control alongside the section heading. Preserve the distinction between each metric's meaning.
-6. **Cash-shift panel:** a rounded section with icon, status, supporting metadata, and an expand control; detailed inputs and the action stay together when expanded.
-7. **Today's work lists:** review items, arrivals, and departures. When review items exist, they take the leading position; arrivals and departures remain visible in the adjacent stack.
+5. **Cash-shift panel:** a rounded section with icon, status, supporting metadata, and an expand control; detailed inputs and the action stay together when expanded.
+6. **Today's work lists:** review items, arrivals, and departures. When review items exist, they take the leading position; arrivals and departures remain visible in the adjacent stack. (Monthly business performance lives on the dedicated Analytics page rather than Home.)
 
 Desktop page padding is `2.5rem`; the dashboard uses a `1.5rem` section gap. The statistics grid begins with five columns and `1rem` gaps; cards use `1rem` padding and a light shadow. Larger panels group their own title, content, and controls rather than repeating a page-level toolbar.
 
@@ -202,6 +201,25 @@ The banner retains readable error text and alert semantics. If this pattern is d
 - Reduced-motion preferences disable surface movement and transition waiting. Finished surfaces release their transform so fixed calendars and mobile action sheets keep their viewport positioning. The replaced ViewBooking skeleton does not replay the outer modal entrance.
 - Legacy `.boxButton` has `200ms` hover/press scaling (`1.05` / `0.97`); `ActionButton` does not define the same scale behavior in its base stylesheet. Preserve component-specific behavior instead of assuming one global animation.
 - Avoid hover movement on touch-only devices. For any new motion, respect reduced-motion preferences and keep error text available after the motion ends.
+
+### Loading states and perceived performance
+
+Standardize all loading indicators through [LoadingPrimitives.tsx](frontend/src/components/loading/LoadingPrimitives.tsx) (`ldrs/react` presets + shared skeletons) and [useDelayedLoading.ts](frontend/src/hooks/useDelayedLoading.ts). Do not introduce custom CSS border spinners, `bx-loader-*` spinners, or additional LDRS presets.
+
+| Pattern | Component | Recommended sizing | Use for |
+| --- | --- | --- | --- |
+| **Squircle** (Default) | `SquircleLoader` | `16–20px` buttons (`sm`/`button`), `24px` inline (`md`), `32–40px` container/boot (`lg`) | Button submissions (`ActionButton loading`), modal/preview checks, inline loads, initial app auth boot (`AppBootLoader`) |
+| **Bouncy** (Processing) | `BouncyLoader` | `24–36px` (`sm`/`md`/`lg`) | Excel/PDF generation and long-running user-waited reports; always pair with a descriptive Thai status message and never show fabricated percentages |
+| **Zoomies** (Refresh) | `ZoomiesLoader` | `60–100px` wide (`sm`/`md`/`lg`) | Background refreshes (`PageHeader`), Analytics period switches, Calendar month changes, filter/table updates; keep existing layout mounted |
+| **Skeletons** (Initial content) | `SkeletonBox` / `AnalyticsSkeleton` | Layout-matched to final card, chart, list, or table geometry | First cold load of dashboards, KPI cards, charts, lists, and Financial Breakdown; subtle low-contrast shimmer (`#eef1f4`), no shimmer under reduced motion |
+
+Behavioral rules:
+
+- **Color**: Use `tone="brand"` (`var(--primary-color)`) on neutral/white surfaces and `tone="inverse"` (`#ffffff`) inside solid cyan buttons (`ActionButton highlight` or `Login` submit).
+- **Avoid flashing**: Delay background refresh indicators (`ZoomiesLoader`, default `140ms`) and cold boot loaders (`AppBootLoader`, `150ms`) via `useDelayedLoading` so cached or near-instant responses never flicker.
+- **Keep controls and geometry mounted**: Never unmount period selectors, tabs, or table headers while data loads. When switching Analytics/Calendar months or refreshing lists, keep previously loaded data visible and clearly label stale data and its period (with subtle opacity dimming).
+- **Reduced motion**: Every approved loader and skeleton includes `@media (prefers-reduced-motion: reduce)` handling in [LoadingPrimitives.css](frontend/src/components/loading/LoadingPrimitives.css) (pausing rapid travel/bounce/shimmer animations while keeping a clear static visual indicator).
+- **Caching and operational safety**: Use [queryCache.ts](frontend/src/helpers/queryCache.ts) (`fetchCachedQuery`, `prefetchCachedQuery`, `invalidateOperationalCaches`) strictly for read-only `GET` queries with `AbortController` race guards. Never auto-retry non-idempotent mutations, always disable buttons while submitting to prevent duplicate writes, preserve form input on failure, and require server confirmation before showing financial, check-in, check-out, or inventory success.
 
 ## 7. Consistency checks for future work
 

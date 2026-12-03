@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 
 import ActionButton from "../../components/ActionButton";
 import ModalCloseButton from "../../components/ModalCloseButton";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import { API_URL } from "../../config/api";
 import { formatDisplayDate } from "../../helpers/displayDate";
 import {
@@ -142,8 +143,12 @@ export function DepositReturnReminderModal({
 
       {loading ? (
         <div className="depositReminder__state">
-          <i className="bx bx-loader-alt bx-spin" aria-hidden="true" />
-          <span>กำลังตรวจสอบรายการมัดจำ...</span>
+          <SquircleLoader
+            size="md"
+            label="กำลังตรวจสอบรายการมัดจำ..."
+            showLabel
+            layout="centered"
+          />
         </div>
       ) : reminder ? (
         <>

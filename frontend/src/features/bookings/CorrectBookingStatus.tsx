@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import type { StatusCorrectionType } from "../../helpers/statusCorrectionHelpers";
@@ -303,16 +304,24 @@ const CorrectBookingStatus = ({
             </strong>
           </li>
           <li>
-            <i className="bx bx-bed" aria-hidden="true" />
-            {previewing
-              ? "กำลังตรวจสอบห้อง / เตียง..."
-              : preview?.roomEffect.message || "ไม่พบผลต่อห้อง / เตียง"}
+            {previewing ? (
+              <SquircleLoader size="sm" label="กำลังตรวจสอบห้อง / เตียง..." showLabel />
+            ) : (
+              <>
+                <i className="bx bx-bed" aria-hidden="true" />
+                {preview?.roomEffect.message || "ไม่พบผลต่อห้อง / เตียง"}
+              </>
+            )}
           </li>
           <li>
-            <i className="bx bx-wallet" aria-hidden="true" />
-            {previewing
-              ? "กำลังตรวจสอบเงิน / มัดจำ..."
-              : preview?.financialEffect.message || "ไม่มีผลทางการเงิน"}
+            {previewing ? (
+              <SquircleLoader size="sm" label="กำลังตรวจสอบเงิน / มัดจำ..." showLabel />
+            ) : (
+              <>
+                <i className="bx bx-wallet" aria-hidden="true" />
+                {preview?.financialEffect.message || "ไม่มีผลทางการเงิน"}
+              </>
+            )}
           </li>
         </ul>
         {previewError ? (
@@ -340,12 +349,9 @@ const CorrectBookingStatus = ({
           text={copy.primary}
           icon="bx-undo"
           highlight
-          disabled={
-            previewing ||
-            submitting ||
-            !preview ||
-            hasBlockingPreviewIssue
-          }
+          loading={submitting}
+          loadingLabel="กำลังบันทึก..."
+          disabled={previewing || !preview || hasBlockingPreviewIssue}
           onClick={() =>
             toast.promise(submit(), {
               loading: "กำลังบันทึก...",

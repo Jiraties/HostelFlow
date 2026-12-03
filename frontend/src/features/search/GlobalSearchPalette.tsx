@@ -1,6 +1,10 @@
 import SurfaceTransition from "../../components/SurfaceTransition";
 import { surfaceDuration } from "../../helpers/surfaceMotion";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
+import {
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
 import { Dialog, DialogContent, useAutocomplete } from "@mui/material";
 import { useForkRef } from "@mui/material/utils";
 import axios from "axios";
@@ -669,7 +673,9 @@ const GlobalSearchPaletteContent = ({
           ? formatDateModeDraft(value, dateFormat, query)
           : value;
         setQuery(nextValue);
-        setResponse(null);
+        if (!nextValue.trim()) {
+          setResponse(null);
+        }
         setError("");
         setLoading(
           mode !== "commands" &&
@@ -865,11 +871,11 @@ const GlobalSearchPaletteContent = ({
             />
           )}
           {showLoading && loading && (
-            <span
-              className="globalSearch__spinner"
-              role="status"
-              aria-label="กำลังค้นหา"
-            />
+            options.length > 0 ? (
+              <ZoomiesLoader active width="sm" delayMs={0} />
+            ) : (
+              <SquircleLoader size="sm" label="กำลังค้นหา" />
+            )
           )}
           <kbd>Esc</kbd>
         </div>
@@ -989,6 +995,7 @@ const GlobalSearchPaletteContent = ({
                     <button
                       type="button"
                       disabled={loading}
+                      aria-busy={loading || undefined}
                       onClick={() => {
                         if (group) void loadMore(group);
                         else if (section === "การจองล่าสุด") {

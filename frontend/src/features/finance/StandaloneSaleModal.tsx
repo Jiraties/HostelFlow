@@ -316,7 +316,8 @@ const StandaloneSaleModal = ({
           text="บันทึกรายการ"
           icon="bx-save"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังบันทึกรายการ..."
           onClick={() =>
             toast.promise(createSale(), {
               loading: "กำลังบันทึกรายการ...",

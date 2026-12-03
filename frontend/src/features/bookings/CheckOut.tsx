@@ -397,7 +397,8 @@ const CheckOut = ({
           text={isEarlyCheckOut ? "Early Check Out" : "Check Out"}
           icon="bx-door-open"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังเช็คเอาท์..."
           onClick={() =>
             toast.promise(checkOutHandler(), {
               loading: `กำลังเช็คเอาท์ ${booking.name}`,

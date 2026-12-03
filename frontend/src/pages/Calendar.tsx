@@ -18,6 +18,16 @@ import toast from "react-hot-toast";
 import type { booking, PlatformId } from "../types/bookingTypes";
 import { platformMap } from "../helpers/maps.ts";
 import { getApiErrorMessage } from "../helpers/apiErrorMessage";
+import {
+  fetchCachedQuery,
+  invalidateOperationalCaches,
+  peekCachedQuery,
+  prefetchCachedQuery,
+} from "../helpers/queryCache";
+import {
+  SkeletonBox,
+  ZoomiesLoader,
+} from "../components/loading/LoadingPrimitives";
 import { calendarAnnotationLabel } from "../helpers/calendarAnnotations";
 import {
   calendarMonthBoundaries,
@@ -1190,17 +1200,86 @@ const Calendar = () => {
     );
   }, [selectionChooser]);
 
-  const getRooms = useCallback(async () => {
-    const fetchedRooms = await axios.get(
-      `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
-      {
-        withCredentials: true,
-      },
-    );
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [loadedMonthKey, setLoadedMonthKey] = useState("");
+  const calendarRequestIdRef = useRef(0);
+  const activeMonthKey = `${year}-${month}`;
+  const activeMonthLabel = new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+    calendar: "gregory",
+  }).format(new Date(year, month, 1));
 
-    setRooms(fetchedRooms.data);
-    setLastUpdated(new Date());
-  }, [month, setLastUpdated, setRooms, year]);
+  const prefetchCalendarMonth = useCallback((targetYear: number, targetMonth: number) => {
+    const cacheKey = `calendar:${targetYear}:${targetMonth}`;
+    prefetchCachedQuery(
+      cacheKey,
+      async () => {
+        const response = await axios.get(
+          `${API_URL}/bookings/getMonthCalendar?month=${targetMonth}&year=${targetYear}`,
+          { withCredentials: true },
+        );
+        return response.data;
+      },
+      { ttlMs: 30_000 },
+    );
+  }, []);
+
+  const getRooms = useCallback(
+    async (options: { force?: boolean } = {}) => {
+      const { force = false } = options;
+      const cacheKey = `calendar:${year}:${month}`;
+
+      if (force) {
+        invalidateOperationalCaches();
+      } else {
+        const cached = peekCachedQuery<typeof rooms>(cacheKey, 30_000);
+        if (cached) {
+          setRooms(cached.data);
+          setLoadedMonthKey(cacheKey);
+          setLastUpdated(new Date(cached.fetchedAt));
+          if (cached.isFresh) {
+            setCalendarLoading(false);
+            return;
+          }
+        }
+      }
+
+      const requestId = ++calendarRequestIdRef.current;
+
+      setCalendarLoading(true);
+      try {
+        const data = await fetchCachedQuery(
+          cacheKey,
+          async () => {
+            const response = await axios.get(
+              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
+              { withCredentials: true },
+            );
+            return response.data;
+          },
+          { ttlMs: 30_000, force },
+        );
+
+        if (requestId !== calendarRequestIdRef.current) {
+          return;
+        }
+        setRooms(data);
+        setLoadedMonthKey(cacheKey);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (axios.isCancel(err) || requestId !== calendarRequestIdRef.current) return;
+        throw err;
+      } finally {
+        if (requestId === calendarRequestIdRef.current) {
+          setCalendarLoading(false);
+        }
+      }
+    },
+    [month, setLastUpdated, setRooms, year],
+  );
+
+  const refreshRooms = useCallback(() => getRooms({ force: true }), [getRooms]);
 
   const showCalendarLoadError = useCallback((err: unknown) => {
     toast.error(
@@ -1213,7 +1292,10 @@ const Calendar = () => {
       getRooms().catch(showCalendarLoadError);
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+      calendarRequestIdRef.current += 1;
+    };
   }, [getRooms, location, showCalendarLoadError]);
 
   const isfirstRun = useRef(true);
@@ -1435,6 +1517,16 @@ const Calendar = () => {
               type="button"
               aria-label="Previous month"
               onClick={previousMonth}
+              onMouseEnter={() => {
+                const prevMonth = month === 0 ? 11 : month - 1;
+                const prevYear = month === 0 ? year - 1 : year;
+                prefetchCalendarMonth(prevYear, prevMonth);
+              }}
+              onFocus={() => {
+                const prevMonth = month === 0 ? 11 : month - 1;
+                const prevYear = month === 0 ? year - 1 : year;
+                prefetchCalendarMonth(prevYear, prevMonth);
+              }}
             >
               <i className="bx bx-caret-left" aria-hidden="true" />
             </button>
@@ -1446,11 +1538,7 @@ const Calendar = () => {
                 aria-haspopup="dialog"
                 onClick={() => setIsMonthPickerOpen((isOpen) => !isOpen)}
               >
-                {new Intl.DateTimeFormat("en-GB", {
-                  month: "long",
-                  year: "numeric",
-                  calendar: "gregory",
-                }).format(new Date(year, month, 1))}
+                {activeMonthLabel}
                 <i className="bx bx-chevron-down" aria-hidden="true" />
               </button>
               <MotionDropdown open={isMonthPickerOpen} origin="top-center">
@@ -1469,6 +1557,16 @@ const Calendar = () => {
               type="button"
               aria-label="Next month"
               onClick={nextMonth}
+              onMouseEnter={() => {
+                const nextM = month === 11 ? 0 : month + 1;
+                const nextY = month === 11 ? year + 1 : year;
+                prefetchCalendarMonth(nextY, nextM);
+              }}
+              onFocus={() => {
+                const nextM = month === 11 ? 0 : month + 1;
+                const nextY = month === 11 ? year + 1 : year;
+                prefetchCalendarMonth(nextY, nextM);
+              }}
             >
               <i className="bx bx-caret-right" aria-hidden="true" />
             </button>
@@ -1488,7 +1586,7 @@ const Calendar = () => {
           </span>
         }
         lastUpdated={lastUpdated}
-        onRefresh={getRooms}
+        onRefresh={refreshRooms}
       />
 
       <div className="calendar__legend" aria-label="คำอธิบายสถานะในปฏิทิน">
@@ -1507,6 +1605,19 @@ const Calendar = () => {
           <span className="calendar__legendExtraSale" aria-hidden="true" />
           <p>หมายเหตุ</p>
         </div>
+        {calendarLoading && rooms.length > 0 && (
+          <ZoomiesLoader
+            active={calendarLoading}
+            width="md"
+            delayMs={130}
+            label={
+              loadedMonthKey !== `calendar:${activeMonthKey}`
+                ? `กำลังโหลด ${activeMonthLabel}...`
+                : "กำลังอัปเดตปฏิทิน..."
+            }
+            className="calendar__refreshIndicator"
+          />
+        )}
       </div>
 
       {selectionChooser && (
@@ -1579,31 +1690,43 @@ const Calendar = () => {
       <div
         className="timeline__wrapper"
         ref={timelineRef}
+        aria-busy={calendarLoading || undefined}
         onPointerMove={handleSelectionPointerMove}
         onPointerUp={finishSelection}
         onPointerCancel={cancelSelection}
       >
-        <div
-          className="timeline"
-          style={{
-            gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
-            gridTemplateRows: timelineGridRows.join(" "),
-          }}
-        >
-          <div
-            style={{ gridRow: 1, gridColumn: 1 }}
-            className="timeline__item timeline__roomIdItem"
-          >
-            ห้อง / วัน
+        {calendarLoading && rooms.length === 0 ? (
+          <div className="calendar__skeletonTimeline" aria-label="กำลังโหลดปฏิทินห้องพัก">
+            {Array.from({ length: 10 }, (_, index) => (
+              <div key={index} className="calendar__skeletonRow">
+                <SkeletonBox width="7.5rem" height="1.85rem" radius="0.45rem" />
+                <SkeletonBox width="100%" height="1.85rem" radius="0.45rem" />
+              </div>
+            ))}
           </div>
-          {renderedDayHeaders}
+        ) : (
+          <div
+            className={`timeline ${calendarLoading && loadedMonthKey !== `calendar:${activeMonthKey}` ? "timeline--stale" : ""}`.trim()}
+            style={{
+              gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
+              gridTemplateRows: timelineGridRows.join(" "),
+            }}
+          >
+            <div
+              style={{ gridRow: 1, gridColumn: 1 }}
+              className="timeline__item timeline__roomIdItem"
+            >
+              ห้อง / วัน
+            </div>
+            {renderedDayHeaders}
 
-          {roomRows}
-          {extraSaleAnnotationElements}
-          {mergedBookingBlocks}
-          {roomBlockElements}
-          {selectionGhostElements}
-        </div>
+            {roomRows}
+            {extraSaleAnnotationElements}
+            {mergedBookingBlocks}
+            {roomBlockElements}
+            {selectionGhostElements}
+          </div>
+        )}
       </div>
     </main>
   );

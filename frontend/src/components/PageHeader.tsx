@@ -9,6 +9,7 @@ import { API_URL } from "../config/api";
 
 import "./PageHeader.css";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
+import { ZoomiesLoader } from "./loading/LoadingPrimitives";
 
 type RefreshMessages = {
   loading: string;
@@ -55,6 +56,7 @@ const PageHeader = ({
   const menuRef = useRef<HTMLDivElement>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -90,9 +92,13 @@ const PageHeader = ({
   }, [profileMenuOpen]);
 
   const handleRefresh = () => {
-    if (!onRefresh) return;
+    if (!onRefresh || refreshing) return;
 
-    toast.promise(Promise.resolve(onRefresh()), refreshMessages);
+    setRefreshing(true);
+    const task = Promise.resolve(onRefresh()).finally(() => {
+      setRefreshing(false);
+    });
+    toast.promise(task, refreshMessages);
   };
 
   const handleLogout = async () => {
@@ -126,14 +132,19 @@ const PageHeader = ({
               </p>
             )}
             {onRefresh && (
-              <button
-                className="pageHeader__refreshAction"
-                type="button"
-                aria-label="อัปเดตข้อมูล"
-                onClick={handleRefresh}
-              >
-                <i className="bx bx-refresh-cw pageHeader__refreshIcon" />
-              </button>
+              <>
+                <button
+                  className="pageHeader__refreshAction"
+                  type="button"
+                  aria-label="อัปเดตข้อมูล"
+                  disabled={refreshing}
+                  aria-busy={refreshing || undefined}
+                  onClick={handleRefresh}
+                >
+                  <i className="bx bx-refresh-cw pageHeader__refreshIcon" aria-hidden="true" />
+                </button>
+                <ZoomiesLoader active={refreshing} width="sm" delayMs={120} />
+              </>
             )}
           </div>
         )}

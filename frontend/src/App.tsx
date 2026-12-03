@@ -17,6 +17,8 @@ import Documents from "./pages/Documents";
 import Manage from "./pages/Manage";
 import { CommandPaletteProvider } from "./context/CommandPaletteContext";
 import { useModalInputAutofocus } from "./hooks/useModalInputAutofocus";
+import { AppBootLoader } from "./components/loading/LoadingPrimitives";
+import { AnalyticsPageSkeleton } from "./pages/AnalyticsSkeleton";
 
 const Analytics = lazy(() => import("./pages/Analytics"));
 
@@ -26,29 +28,35 @@ function App() {
   useModalInputAutofocus();
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchUser = async () => {
       try {
         const response = await axios.get(`${API_URL}/auth/me`, {
           withCredentials: true,
+          signal: controller.signal,
         });
 
-        const user = response.data.user;
-
         if (response.data.user) {
-          console.log(user);
-          login(user);
-          setCheckingAuth(false);
+          login(response.data.user);
         }
       } catch (err) {
-        console.error(err);
-        setCheckingAuth(false);
+        if (!axios.isCancel(err)) {
+          console.error(err);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCheckingAuth(false);
+        }
       }
     };
 
-    fetchUser();
+    void fetchUser();
+    return () => controller.abort();
+    // Initial session bootstrap runs once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (checkingAuth) return <></>;
+  if (checkingAuth) return <AppBootLoader />;
 
   return (
     <div className="root">
@@ -76,7 +84,14 @@ function App() {
             <Routes>
               <Route path="/" element={<Main />} />
               {user?.admin && (
-                <Route path="/analytics" element={<Suspense fallback={null}><Analytics /></Suspense>} />
+                <Route
+                  path="/analytics"
+                  element={
+                    <Suspense fallback={<AnalyticsPageSkeleton />}>
+                      <Analytics />
+                    </Suspense>
+                  }
+                />
               )}
               {user?.admin && <Route path="/manage" element={<Manage />} />}
               <Route path="/arrivals" element={<Home status="arrivals" />} />

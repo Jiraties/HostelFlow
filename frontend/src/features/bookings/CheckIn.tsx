@@ -697,7 +697,8 @@ const CheckIn = ({
         )}
         <ActionButton
           text={adminHistoricalCheckIn ? "Onboard Existing Stay" : "Check In"}
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังเช็คอิน..."
           onClick={() =>
             toast.promise(checkInHandler(), {
               loading: `กำลังเช็คอิน ${booking.name}`,

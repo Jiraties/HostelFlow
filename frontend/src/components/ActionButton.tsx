@@ -1,6 +1,7 @@
 import "./ActionButton.css";
 
 import type { MouseEvent } from "react";
+import { SquircleLoader } from "./loading/LoadingPrimitives";
 
 const ActionButton = ({
   text,
@@ -9,6 +10,8 @@ const ActionButton = ({
   className = "",
   highlight = false,
   disabled = false,
+  loading = false,
+  loadingLabel,
   tooltip,
   ariaLabel,
   mobileText,
@@ -21,9 +24,12 @@ const ActionButton = ({
   className?: string;
   highlight?: boolean;
   disabled?: boolean;
+  loading?: boolean;
+  loadingLabel?: string;
   ariaLabel?: string;
 }) => {
   const isIconOnly = text.trim().length === 0;
+  const isDisabled = disabled || loading;
 
   return (
     <button
@@ -34,13 +40,17 @@ const ActionButton = ({
         className +
         (isIconOnly ? " home__actionIconOnly" : "") +
         (highlight ? " home__actionHighlight" : "") +
-        (disabled ? " home__actionDisabled" : "")
+        (disabled && !loading ? " home__actionDisabled" : "") +
+        (loading ? " home__actionLoading" : "")
       }
       onClick={onClick}
-      disabled={disabled}
+      disabled={isDisabled}
+      aria-busy={loading || undefined}
       aria-label={
         isIconOnly
-          ? ariaLabel || mobileText || tooltip || "ดำเนินการ"
+          ? loading
+            ? loadingLabel || ariaLabel || tooltip || "กำลังดำเนินการ"
+            : ariaLabel || mobileText || tooltip || "ดำเนินการ"
           : undefined
       }
     >
@@ -48,7 +58,17 @@ const ActionButton = ({
       {mobileText && (
         <span className="home__actionMobileText">{mobileText}</span>
       )}
-      <i className={`bx ${icon}`} />
+      {loading ? (
+        <span className="home__actionSpinner">
+          <SquircleLoader
+            size={isIconOnly ? 18 : 16}
+            tone={highlight ? "inverse" : "brand"}
+            label={loadingLabel || "กำลังดำเนินการ"}
+          />
+        </span>
+      ) : (
+        <i className={`bx ${icon}`} aria-hidden="true" />
+      )}
     </button>
   );
 };

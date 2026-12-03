@@ -8,6 +8,11 @@ import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useState } from "react";
 import Modal from "../../components/MotionModal";
 import ModalCloseButton from "../../components/ModalCloseButton";
+import {
+  BouncyLoader,
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
 
 type DailyReportCardProps = {
   id: string;
@@ -46,12 +51,13 @@ const DailyReportCard = ({
   const kind = passportReadinessKind(readiness);
   const data = readiness.data;
   const stateIcon = {
-    loading: "bx-loader-alt bx-spin",
+    loading: "",
     error: "bx-alert-circle",
     empty: "bx-calendar",
     incomplete: "bx-alert-triangle",
     ready: "bx-check",
   }[kind];
+  const isRefreshingReadiness = readiness.loading && Boolean(data);
   const statusText = {
     loading: "กำลังตรวจสอบข้อมูล Passport…",
     error: readiness.error || "ยังตรวจสอบข้อมูล Passport ไม่ได้",
@@ -94,7 +100,11 @@ const DailyReportCard = ({
           aria-live="polite"
           aria-busy={readiness.loading}
         >
-          <i className={`bx ${stateIcon}`} aria-hidden="true" />
+          {kind === "loading" ? (
+            <SquircleLoader size="sm" tone="brand" label="กำลังตรวจสอบข้อมูล Passport" />
+          ) : (
+            <i className={`bx ${stateIcon}`} aria-hidden="true" />
+          )}
           <div>
             {kind === "incomplete" && data ? (
               <button
@@ -117,6 +127,9 @@ const DailyReportCard = ({
               </p>
             )}
           </div>
+          {isRefreshingReadiness && (
+            <ZoomiesLoader active width="sm" delayMs={140} />
+          )}
           {kind === "error" && (
             <button
               type="button"
@@ -180,13 +193,23 @@ const DailyReportCard = ({
             {exportError}
           </p>
         )}
-        <ActionButton
-          text={exporting ? "กำลังส่งออก…" : exportLabel}
-          icon={exporting ? "bx-loader-alt bx-spin" : "bx-arrow-to-bottom"}
-          className="documents__download"
-          onClick={onExport}
-          disabled={disabled || exporting}
-        />
+        {exporting ? (
+          <div className="documents__exportProgress">
+            <BouncyLoader
+              size="sm"
+              tone="brand"
+              message={`กำลังสร้างไฟล์${title}...`}
+            />
+          </div>
+        ) : (
+          <ActionButton
+            text={exportLabel}
+            icon="bx-arrow-to-bottom"
+            className="documents__download"
+            onClick={onExport}
+            disabled={disabled}
+          />
+        )}
       </div>
     </article>
   );

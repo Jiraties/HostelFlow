@@ -14,6 +14,12 @@ import { useAuth } from "../../context/AuthContext";
 import { useDocumentExport } from "../documents/useDocumentExport";
 import { AnalyticsInfo } from "../../pages/AnalyticsKpiCard";
 import {
+  BouncyLoader,
+  SkeletonBox,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
+import { fetchCachedQuery, peekCachedQuery } from "../../helpers/queryCache";
+import {
   formatDisplayDate,
   formatDisplayDateTime,
 } from "../../helpers/displayDate";
@@ -649,45 +655,69 @@ const FinancialBreakdown = ({
   );
 
   useEffect(() => {
-    let ignore = false;
+    let active = true;
+    const params =
+      mode === "today"
+        ? { businessDate: selectedBusinessDate }
+        : startDate && resolvedExclusiveEndDate
+          ? { startDate, endDate: resolvedExclusiveEndDate }
+          : month
+            ? monthDateRange(month)
+            : undefined;
+    const cacheKey = `finance-breakdown:${mode}:${JSON.stringify(params ?? {})}`;
 
     const fetchBreakdown = async () => {
+      const cached = peekCachedQuery<ExpectedStayRevenueBreakdownResponse>(
+        cacheKey,
+        30_000,
+      );
+      if (cached) {
+        setBreakdown(cached.data);
+        setError("");
+        if (cached.isFresh) {
+          setLoading(false);
+          return;
+        }
+      }
+
       setLoading(true);
       setError("");
 
       try {
-        const response = await axios.get<ExpectedStayRevenueBreakdownResponse>(
-          mode === "today"
-            ? `${API_URL}/finance/today-revenue-breakdown`
-            : `${API_URL}/finance/expected-stay-revenue-breakdown`,
-          {
-            params:
-              mode === "today"
-                ? { businessDate: selectedBusinessDate }
-                : startDate && resolvedExclusiveEndDate
-                  ? { startDate, endDate: resolvedExclusiveEndDate }
-                  : month
-                    ? monthDateRange(month)
-                    : undefined,
-            withCredentials: true,
+        const data = await fetchCachedQuery<ExpectedStayRevenueBreakdownResponse>(
+          cacheKey,
+          async () => {
+            const response =
+              await axios.get<ExpectedStayRevenueBreakdownResponse>(
+                mode === "today"
+                  ? `${API_URL}/finance/today-revenue-breakdown`
+                  : `${API_URL}/finance/expected-stay-revenue-breakdown`,
+                {
+                  params,
+                  withCredentials: true,
+                },
+              );
+            return response.data;
           },
+          { ttlMs: 30_000 },
         );
 
-        if (!ignore) setBreakdown(response.data);
+        if (active) {
+          setBreakdown(data);
+        }
       } catch (err) {
-        if (!ignore) {
-          setBreakdown(null);
+        if (active && !axios.isCancel(err)) {
           setError(getFetchErrorMessage(err));
         }
       } finally {
-        if (!ignore) setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    fetchBreakdown();
+    void fetchBreakdown();
 
     return () => {
-      ignore = true;
+      active = false;
     };
   }, [mode, month, startDate, resolvedExclusiveEndDate, selectedBusinessDate]);
 
@@ -760,40 +790,69 @@ const FinancialBreakdown = ({
               type="button"
               className="financialBreakdown__exportBtn"
               disabled={Boolean(exportBusy["breakdown-excel"])}
+              aria-busy={Boolean(exportBusy["breakdown-excel"]) || undefined}
               onClick={handleExportExcel}
             >
-              <i
-                className={`bx ${
-                  exportBusy["breakdown-excel"]
-                    ? "bx-loader-alt bx-spin"
-                    : "bx-arrow-to-bottom"
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                {exportBusy["breakdown-excel"] ? "กำลังส่งออก…" : "Export Excel"}
-              </span>
+              {exportBusy["breakdown-excel"] ? (
+                <BouncyLoader
+                  size="sm"
+                  tone="brand"
+                  message="กำลังสร้างไฟล์ Excel..."
+                />
+              ) : (
+                <>
+                  <i className="bx bx-arrow-to-bottom" aria-hidden="true" />
+                  <span>Export Excel</span>
+                </>
+              )}
             </button>
           </div>
         ) : null}
       </div>
 
-      {loading && (
-        <div className="financialBreakdown__state">
-          <i className="bx bx-loader-lines bx-spin" />
-          <p>กำลังโหลดข้อมูลรายได้</p>
+      {loading && breakdown && (
+        <div className="financialBreakdown__refreshRow">
+          <ZoomiesLoader
+            active={loading}
+            width="md"
+            delayMs={120}
+            label="กำลังโหลดข้อมูลวันที่เลือก..."
+          />
+        </div>
+      )}
+
+      {loading && !breakdown && (
+        <div className="financialBreakdown__skeleton" aria-busy="true" aria-label="กำลังโหลดข้อมูลรายได้">
+          <div className="financialBreakdown__summary financialBreakdown__skeletonSummary">
+            <SkeletonBox width="9rem" height="0.95rem" radius="0.35rem" />
+            <SkeletonBox width="14rem" height="2.4rem" radius="0.5rem" />
+            <div className="financialBreakdown__skeletonMetaRow">
+              <SkeletonBox width="6rem" height="1.5rem" radius="0.35rem" />
+              <SkeletonBox width="6rem" height="1.5rem" radius="0.35rem" />
+              <SkeletonBox width="5rem" height="1.5rem" radius="0.35rem" />
+            </div>
+          </div>
+          <SkeletonBox width="100%" height="1rem" radius="999px" />
+          <div className="financialBreakdown__skeletonList">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="financialBreakdown__skeletonRow">
+                <SkeletonBox width={`${46 - index * 5}%`} height="1rem" radius="0.35rem" />
+                <SkeletonBox width="6rem" height="1rem" radius="0.35rem" />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {!loading && error && (
-        <div className="financialBreakdown__state financialBreakdown__state--error">
-          <i className="bx bx-alert-circle" />
+        <div className="financialBreakdown__state financialBreakdown__state--error" role="alert">
+          <i className="bx bx-alert-circle" aria-hidden="true" />
           <p>{error}</p>
         </div>
       )}
 
-      {!loading && !error && breakdown && (
-        <>
+      {!error && breakdown && (
+        <div className={`hf-fadeIn ${loading ? "financialBreakdown__body--stale" : ""}`.trim()}>
           <section className="financialBreakdown__summary">
             <div className="financialBreakdown__summaryPrimary">
               <p>
@@ -955,7 +1014,7 @@ const FinancialBreakdown = ({
               />
             </>
           )}
-        </>
+        </div>
       )}
     </div>
   );

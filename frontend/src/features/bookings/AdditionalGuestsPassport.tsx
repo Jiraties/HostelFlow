@@ -17,6 +17,7 @@ import type { OptionType } from "../../helpers/selectStyling";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import { uppercasePassportNumberLetters } from "../../helpers/passportNumberInput";
 import "./AdditionalGuestsPassport.css";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 
 type GuestSummary = {
   guestId: string;
@@ -375,13 +376,11 @@ const AdditionalGuestsPassport = ({
                 onClick={() => void revealPassport(guest.guestId)}
                 disabled={revealingGuestId === guest.guestId}
               >
-                <i
-                  className={`bx ${
-                    revealingGuestId === guest.guestId
-                      ? "bx-loader-lines bx-spin"
-                      : "bx-lock"
-                  }`}
-                />
+                {revealingGuestId === guest.guestId ? (
+                  <SquircleLoader size="md" label="กำลังโหลดข้อมูล Passport" />
+                ) : (
+                  <i className="bx bx-lock" aria-hidden="true" />
+                )}
                 <span>ผู้เข้าพัก {index + 1}</span>
                 <small>
                   {revealingGuestId === guest.guestId
@@ -547,10 +546,11 @@ const AdditionalGuestsPassport = ({
 
           <div className="additionalGuestsPassport__modalActions">
             <ActionButton
-              text={submitting ? "กำลังบันทึก..." : "บันทึก Passport"}
-              icon={submitting ? "bx-loader-lines" : "bx-save"}
+              text="บันทึก Passport"
+              icon="bx-save"
               highlight
-              disabled={submitting}
+              loading={submitting}
+              loadingLabel="กำลังบันทึก..."
               onClick={() => void submitPassport()}
             />
           </div>

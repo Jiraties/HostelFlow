@@ -787,7 +787,8 @@ const AddTransaction = ({
           }
           icon="bx-save"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังบันทึกรายการ..."
           onClick={() => void submitHandler()}
         />
       </div>

@@ -258,7 +258,9 @@ const RoomBlockModal = ({
         <ActionButton
           text={isCreate ? "บล็อกห้อง" : "เปิดให้จอง"}
           icon={isCreate ? "bx-block" : "bx-link-break"}
-          disabled={submitting || (isCreate && !reason)}
+          loading={submitting}
+          loadingLabel={isCreate ? "กำลังบล็อกห้อง..." : "กำลังเปิดห้อง..."}
+          disabled={isCreate && !reason}
           onClick={() =>
             toast.promise(isCreate ? create() : release(), {
               loading: isCreate ? "กำลังบล็อกห้อง..." : "กำลังเปิดห้อง...",

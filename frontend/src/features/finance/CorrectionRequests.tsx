@@ -2,6 +2,10 @@ import { Link } from "react-router";
 import { Fragment } from "react";
 import ActionButton from "../../components/ActionButton";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
+import {
+  SkeletonBox,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
 import { useAuth } from "../../context/AuthContext";
 import { formatDisplayDateTime } from "../../helpers/displayDate";
 import { transactionMap } from "../../helpers/transactionDisplay";
@@ -90,7 +94,21 @@ const CorrectionRequests = () => {
           {error} <button type="button" onClick={reload}>ลองอีกครั้ง</button>
         </p>
       )}
-      {loading && <p role="status">กำลังโหลดคำขอ...</p>}
+      {loading && items.length > 0 && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
+          <ZoomiesLoader active width="sm" delayMs={140} label="กำลังอัปเดตคำขอ..." />
+        </div>
+      )}
+      {loading && !items.length && (
+        <div className="manage__reviewList" aria-busy="true" aria-label="กำลังโหลดคำขอ">
+          {Array.from({ length: 2 }, (_, index) => (
+            <div key={index} className="manage__correctionRow" style={{ padding: "1rem" }}>
+              <SkeletonBox width="45%" height="1rem" radius="0.35rem" />
+              <SkeletonBox width="70%" height="0.85rem" radius="0.35rem" style={{ marginTop: "0.45rem" }} />
+            </div>
+          ))}
+        </div>
+      )}
       {!loading && !items.length && !error && (
         <div className="manage__emptyState manage__correctionEmpty">
           <i className="bx bx-check-shield" aria-hidden="true" />

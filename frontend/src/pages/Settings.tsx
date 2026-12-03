@@ -6,6 +6,8 @@ import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router";
 import { API_URL } from "../config/api";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
+import { useState } from "react";
+import { SquircleLoader } from "../components/loading/LoadingPrimitives";
 import RecentActivities from "../features/activities/RecentActivities";
 import PageHeader from "../components/PageHeader";
 import usePageTitle from "../hooks/useTitle";
@@ -102,49 +104,67 @@ const Settings = () => {
   usePageTitle("HostelFlow · ตั้งค่า");
   const { logout, user, login } = useAuth();
   const navigate = useNavigate();
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const logoutHandler = async () => {
-    await axios.post(
-      `${API_URL}/auth/logout`,
-      {},
-      {
-        withCredentials: true,
-      },
-    );
-
-    logout();
-
-    navigate("/");
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await axios.post(
+        `${API_URL}/auth/logout`,
+        {},
+        {
+          withCredentials: true,
+        },
+      );
+      logout();
+      navigate("/");
+    } catch (err) {
+      toast.error(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || "ไม่สามารถออกจากระบบได้"
+          : "ไม่สามารถออกจากระบบได้",
+      );
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   const setProfilePicture = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const image = event.target.files?.[0];
+    event.target.value = "";
 
-    if (!image) return;
+    if (!image || uploadingAvatar) return;
 
-    const formData = new FormData();
-    formData.append("profilePicture", image);
-
-    await axios.patch(`${API_URL}/auth/me/profile-picture`, formData, {
-      withCredentials: true,
-      headers: { "Content-Type": "multipart/form-data" },
-    });
-
+    setUploadingAvatar(true);
     try {
+      const formData = new FormData();
+      formData.append("profilePicture", image);
+
+      await axios.patch(`${API_URL}/auth/me/profile-picture`, formData, {
+        withCredentials: true,
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
       const response = await axios.get(`${API_URL}/auth/me`, {
         withCredentials: true,
       });
 
-      const user = response.data.user;
-
       if (response.data.user) {
-        console.log(user);
-        login(user);
+        login(response.data.user);
       }
+      toast.success("อัปเดตรูปโปรไฟล์แล้ว");
     } catch (err) {
-      console.error(err);
+      toast.error(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || "ไม่สามารถอัปโหลดรูปโปรไฟล์ได้"
+          : "ไม่สามารถอัปโหลดรูปโปรไฟล์ได้",
+      );
+    } finally {
+      setUploadingAvatar(false);
     }
   };
 
@@ -198,11 +218,15 @@ const Settings = () => {
       <div className="settings__grid">
         <div className="settings__list">
           <div className="settings__profile">
-            <label className="settings__profilePicture--wrapper">
+            <label
+              className="settings__profilePicture--wrapper"
+              aria-busy={uploadingAvatar || undefined}
+            >
               <input
                 type="file"
                 accept="image/*"
                 className="settings__profilePicture--upload"
+                disabled={uploadingAvatar}
                 onChange={setProfilePicture}
               />
               <img
@@ -210,8 +234,15 @@ const Settings = () => {
                 src={profilePictureUrl(user?.profilePictureUrl)}
                 alt=""
               />
-              <span className="settings__profilePictureOverlay">
-                <i className="bx bx-camera" />
+              <span
+                className="settings__profilePictureOverlay"
+                style={uploadingAvatar ? { opacity: 1 } : undefined}
+              >
+                {uploadingAvatar ? (
+                  <SquircleLoader size="md" tone="inverse" label="กำลังอัปโหลดรูปโปรไฟล์" />
+                ) : (
+                  <i className="bx bx-camera" aria-hidden="true" />
+                )}
               </span>
             </label>
             <div>
@@ -231,6 +262,7 @@ const Settings = () => {
             action={logoutHandler}
             icon="bx-arrow-out-right-square-half"
             buttonClassName="settings__logout"
+            loading={loggingOut}
           />
 
           <hr className="settings__separator" />

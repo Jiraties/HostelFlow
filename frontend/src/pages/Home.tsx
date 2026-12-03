@@ -29,6 +29,7 @@ import { requestUnsavedModalClose } from "../helpers/modalGuards";
 import usePageTitle from "../hooks/useTitle";
 import { formatHeaderDate } from "../helpers/displayDate";
 import { useAuth } from "../context/AuthContext";
+import { invalidateOperationalCaches } from "../helpers/queryCache";
 
 import type { booking } from "../types/bookingTypes";
 import type { OptionType } from "../helpers/selectStyling";
@@ -492,24 +493,40 @@ const Home = ({ status }: { status: HomeStatus }) => {
       return;
     }
 
+    masterAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    masterAbortControllerRef.current = controller;
+    const requestId = ++masterRequestIdRef.current;
+
     setLoading(true);
     try {
       const [response, cashPositionResponse] = await Promise.all([
         axios.get(`${API_URL}/bookings/getTodayBookings/${status}`, {
           withCredentials: true,
+          signal: controller.signal,
         }),
         axios.get(`${API_URL}/finance/cash-position`, {
           withCredentials: true,
+          signal: controller.signal,
         }),
       ]);
+
+      if (controller.signal.aborted || requestId !== masterRequestIdRef.current) {
+        return;
+      }
 
       const bookingsData = response.data.bookings;
       setLastUpdated(new Date());
       setOccupancy(response.data.occupancy);
       setBookings(formatBookingsDates(bookingsData));
       setCashPosition(cashPositionResponse.data);
+    } catch (err) {
+      if (axios.isCancel(err)) return;
+      throw err;
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && requestId === masterRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [fetchBookingsWithFilters, isMaster, status]);
 
@@ -551,6 +568,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
 
   const handleViewBookingUpdated = (booking: booking) => {
     const formattedBooking = formatBookingDates(booking);
+    invalidateOperationalCaches();
 
     setViewBookingBooking(formattedBooking);
     setBookings((prevBookings) =>
@@ -886,7 +904,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
             {statCards.map((stat) => (
               <StatCard
                 key={stat.label}
-                loading={loading}
+                loading={loading && !lastUpdated}
                 label={stat.label}
                 value={stat.value ? stat.value : 0}
                 helperText={stat.helperText}

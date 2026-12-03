@@ -2,6 +2,7 @@ import { useState } from "react";
 import Modal from "../../components/MotionModal";
 import ActionButton from "../../components/ActionButton";
 import Tooltip from "../../components/Tooltip";
+import { BouncyLoader } from "../../components/loading/LoadingPrimitives";
 import MonthInput from "../../components/MonthInput";
 import ExportFilterGroup from "./ExportFilterGroup";
 import { paymentMethodOptions, platformOptions } from "../../helpers/options";
@@ -223,12 +224,19 @@ const ManagementExportPanel = () => {
           </div>
           <footer className="documentExport__footer">
             <div className="documentExport__feedback" aria-live="polite">
-              {empty && (
+              {exporting && (
+                <BouncyLoader
+                  size="sm"
+                  tone="brand"
+                  message="กำลังสร้างรายงาน Excel..."
+                />
+              )}
+              {!exporting && empty && (
                 <p className="formField__error">
                   เลือกอย่างน้อย 1 รายการในแต่ละตัวกรอง
                 </p>
               )}
-              {errors.bookings && (
+              {!exporting && errors.bookings && (
                 <p className="formField__error" role="alert">
                   {errors.bookings}
                 </p>
@@ -242,10 +250,8 @@ const ManagementExportPanel = () => {
                 disabled={exporting}
               />
               <ActionButton
-                text={exporting ? "กำลังส่งออก…" : "ส่งออก Excel"}
-                icon={
-                  exporting ? "bx-loader-alt bx-spin" : "bx-arrow-to-bottom"
-                }
+                text="ส่งออก Excel"
+                icon="bx-arrow-to-bottom"
                 highlight
                 onClick={exportBooking}
                 disabled={exporting || empty || !month}

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { API_URL } from "../../config/api";
@@ -27,20 +27,37 @@ const exportErrorMessage = async (error: unknown, fallback: string) => {
 
 export const useDocumentExport = () => {
   const locks = useRef(new Set<string>());
+  const controllersRef = useRef(new Map<string, AbortController>());
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string | null>>({});
+
+  useEffect(() => {
+    const controllers = controllersRef.current;
+    return () => {
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
 
   const download = (request: ExportRequest) => withDocumentExportLock(locks.current, request.key, async () => {
     if (request.confirm) {
       const result = request.confirm();
       if (!(typeof result === "boolean" ? result : await result)) return;
     }
+    const controller = new AbortController();
+    controllersRef.current.set(request.key, controller);
     setBusy((previous) => ({ ...previous, [request.key]: true }));
     setErrors((previous) => ({ ...previous, [request.key]: null }));
     try {
       const response = await axios.get<Blob>(`${API_URL}/documents/${request.endpoint}`, {
-        params: request.params, responseType: "blob", withCredentials: true,
+        params: request.params,
+        responseType: "blob",
+        withCredentials: true,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       const url = URL.createObjectURL(response.data);
       const link = document.createElement("a");
       try {
@@ -54,10 +71,12 @@ export const useDocumentExport = () => {
       }
       toast.success(request.successMessage);
     } catch (error) {
+      if (controller.signal.aborted || axios.isCancel(error)) return;
       const message = await exportErrorMessage(error, request.failureMessage);
       setErrors((previous) => ({ ...previous, [request.key]: message }));
       toast.error(message);
     } finally {
+      controllersRef.current.delete(request.key);
       setBusy((previous) => ({ ...previous, [request.key]: false }));
     }
   });

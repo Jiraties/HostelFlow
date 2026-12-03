@@ -1257,7 +1257,8 @@ const AddBooking = ({
         text={isEditMode ? "บันทึกการแก้ไข" : "เพิ่มการจอง"}
         icon={isEditMode ? "bx-edit" : "bx-plus"}
         highlight
-        disabled={submitting}
+        loading={submitting}
+        loadingLabel={isEditMode ? "กำลังบันทึกการแก้ไข..." : "กำลังเพิ่มการจอง..."}
         onClick={() =>
           toast.promise(submitHandler(), {
             loading: isEditMode

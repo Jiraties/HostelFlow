@@ -495,42 +495,36 @@
   pointer-events: none;
 }
 
-.home__skeletonModal {
-  position: relative;
-  overflow: hidden;
-  background-color: var(--background);
-  border-radius: 1rem;
-  width: min(50rem, calc(100vw - 2rem));
-  height: min(40rem, calc(100vh - 2rem));
-  padding: 2rem;
+.calendar__refreshIndicator {
+  margin-left: auto;
 }
 
-/* ✨ shimmer layer */
-.home__skeletonModal::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-
-  background: linear-gradient(
-    90deg,
-    transparent 25%,
-    rgba(0, 0, 0, 0.05) 50%,
-    transparent 75%
-  );
-
-  background-size: 200% 100%;
-  animation: homeShimmer 1.4s ease-in-out infinite;
-
-  pointer-events: none;
+.calendar__skeletonTimeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 1rem;
+  width: 100%;
 }
 
-@keyframes homeShimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
+.calendar__skeletonRow {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.timeline {
+  transition: opacity 150ms ease;
+}
+
+.timeline--stale {
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline {
+    transition: none;
   }
 }
 
@@ -668,11 +662,5 @@
     padding: 0.35rem 0.55rem;
     border-radius: 99rem;
     background-color: var(--background);
-  }
-
-  .home__skeletonModal {
-    width: calc(100vw - 1.5rem);
-    height: min(32rem, calc(100vh - 1.5rem));
-    padding: 1.25rem;
   }
 }

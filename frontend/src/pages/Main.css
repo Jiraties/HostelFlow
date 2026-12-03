@@ -1436,3 +1436,58 @@
     min-height: var(--mobile-touch-target, 2.75rem);
   }
 }
+
+/* Shared loading & skeleton helpers for Home dashboard */
+.main__panelHeadingGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.main__adminDashboardGrid {
+  transition: opacity 150ms ease;
+}
+
+.main__adminDashboardGrid--stale {
+  opacity: 0.72;
+}
+
+.main__bookingSkeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.main__bookingSkeletonRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border-radius: 1rem;
+  background-color: var(--light-background);
+}
+
+.main__bookingSkeletonPrimary,
+.main__bookingSkeletonMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.main__bookingSkeletonPrimary {
+  flex: 1;
+  min-width: 0;
+}
+
+.main__bookingSkeletonMeta {
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main__adminDashboardGrid {
+    transition: none;
+  }
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { PreferredDateInput } from "../components/PreferredDateInput";
@@ -6,6 +6,8 @@ import Modal from "../components/MotionModal";
 import MotionSelect from "../components/MotionSelect";
 import MonthInput from "../components/MonthInput";
 import PageHeader from "../components/PageHeader";
+import { ZoomiesLoader } from "../components/loading/LoadingPrimitives";
+import { AnalyticsSkeleton } from "./AnalyticsSkeleton";
 import usePageTitle from "../hooks/useTitle";
 import FinancialBreakdown from "../features/finance/FinancialBreakdown";
 import { useAuth } from "../context/AuthContext";
@@ -199,16 +201,52 @@ const Analytics = () => {
     [preset, startDate, endDate, compare],
   );
 
-  const { data, loading, error, refresh } = useAnalytics(
-    query,
-    Boolean(user?.admin),
-  );
+  const {
+    data,
+    loading,
+    isInitialLoading,
+    isRefreshing,
+    isStalePeriod,
+    error,
+    refresh,
+    prefetch,
+  } = useAnalytics(query, Boolean(user?.admin));
 
   const selectedLabel = analyticsUnambiguousRangeLabel(startDate, endDate);
+  const displayedPeriodLabel = data?.period
+    ? analyticsUnambiguousRangeLabel(
+        data.period.requestedStartDate,
+        data.period.requestedEndDate,
+      )
+    : selectedLabel;
   const latestMonth = currentAnalyticsMonth();
-  const previousPeriod = shiftAnalyticsPeriod(startDate, endDate, preset, -1);
+  const previousPeriod = useMemo(
+    () => shiftAnalyticsPeriod(startDate, endDate, preset, -1),
+    [startDate, endDate, preset],
+  );
+  const nextPeriod = useMemo(
+    () => shiftAnalyticsPeriod(startDate, endDate, preset, 1),
+    [startDate, endDate, preset],
+  );
   const canGoPrevious = isReportDate(previousPeriod.startDate);
   const canGoNext = canShiftAnalyticsForward(endDate);
+
+  // Quietly prefetch the previous period once the active period settles so stepping back feels instant.
+  useEffect(() => {
+    if (!user?.admin || loading || !data || !canGoPrevious) return;
+    const timer = window.setTimeout(() => {
+      prefetch({ ...previousPeriod, compare });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    user?.admin,
+    loading,
+    data,
+    canGoPrevious,
+    previousPeriod,
+    compare,
+    prefetch,
+  ]);
 
   const reportSearch = (
     update: Partial<AnalyticsQuery> & { section?: AnalyticsTab },
@@ -282,8 +320,12 @@ const Analytics = () => {
 
   const isMonthDrilldown = revenueDetail?.scope === "month";
   const useActualDates = !isMonthDrilldown && data?.period.hasCompletedDays;
-  const drilldownStart = useActualDates ? data.period.startDate : startDate;
-  const drilldownEnd = useActualDates ? data.period.endDate : endDate;
+  const drilldownStart = useActualDates
+    ? data.period.startDate
+    : (data?.period.requestedStartDate ?? startDate);
+  const drilldownEnd = useActualDates
+    ? data.period.endDate
+    : (data?.period.requestedEndDate ?? endDate);
   const drilldownBasis = isMonthDrilldown
     ? "ทั้งเดือน · ผลจริงและยอดจองล่วงหน้า"
     : "ผลจริง";
@@ -309,11 +351,21 @@ const Analytics = () => {
         type="button"
         className="analytics__navArrow"
         onClick={() => handleNavigate(-1)}
+        onMouseEnter={() => {
+          if (canGoPrevious) prefetch({ ...previousPeriod, compare });
+        }}
+        onFocus={() => {
+          if (canGoPrevious) prefetch({ ...previousPeriod, compare });
+        }}
         disabled={!canGoPrevious}
         aria-label="ช่วงเวลาก่อนหน้า"
         title="ช่วงเวลาก่อนหน้า"
       >
-        <i className="bx bx-caret-left" aria-hidden="true" />
+        <i
+          className="bx bx-caret-left"
+          aria-hidden="true"
+          style={{ color: "var(--primary)" }}
+        />
       </button>
 
       <MonthInput
@@ -333,6 +385,12 @@ const Analytics = () => {
         type="button"
         className="analytics__navArrow"
         onClick={() => handleNavigate(1)}
+        onMouseEnter={() => {
+          if (canGoNext) prefetch({ ...nextPeriod, compare });
+        }}
+        onFocus={() => {
+          if (canGoNext) prefetch({ ...nextPeriod, compare });
+        }}
         disabled={!canGoNext}
         aria-label="ช่วงเวลาถัดไป"
         title={
@@ -482,49 +540,71 @@ const Analytics = () => {
       )}
 
       {user?.admin && error && (
-        <div className="analytics__state" role="alert">
-          {error}{" "}
+        <div className="analytics__state analytics__state--error" role="alert">
+          <span>{error}</span>
           <button type="button" onClick={() => void refresh().catch(() => {})}>
             ลองใหม่
           </button>
         </div>
       )}
 
-      {loading && (
-        <p className="analytics__state" role="status">
-          กำลังโหลดข้อมูล Analytics…
-        </p>
-      )}
+      {isInitialLoading && <AnalyticsSkeleton />}
 
       {data && (
         <div
-          className="analytics__content"
+          className={`analytics__content hf-fadeIn ${isStalePeriod ? "analytics__content--stale" : ""}`.trim()}
           role="region"
           aria-labelledby={`analytics-tab-${activeTab}`}
-          aria-busy={loading}
+          aria-busy={isRefreshing}
         >
-          {(monthOutlook ||
+          {(isRefreshing ||
+            isStalePeriod ||
+            monthOutlook ||
             !data.period.hasCompletedDays ||
             data.period.isCappedAtCompletedDay) && (
-            <p className="analytics__periodStatus" role="status">
-              {monthOutlook ? (
-                <>
-                  <strong>ทั้งเดือน</strong> ·{" "}
-                  {data.period.hasCompletedDays
-                    ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)} + ยอดจองล่วงหน้า`
-                    : "ยอดจองล่วงหน้า"}
-                  {monthOutlook.previous &&
-                    ` · เทียบ ${analyticsMonthLabel(monthOutlook.previous.month)}`}
-                </>
-              ) : data.period.hasCompletedDays ? (
-                `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)}`
-              ) : (
-                "ยังไม่มีผลจริงในช่วงนี้"
+            <div className="analytics__periodStatusBar">
+              {(monthOutlook ||
+                !data.period.hasCompletedDays ||
+                data.period.isCappedAtCompletedDay) && (
+                <p className="analytics__periodStatus" role="status">
+                  {monthOutlook ? (
+                    <>
+                      <strong>ทั้งเดือน</strong> ·{" "}
+                      {data.period.hasCompletedDays
+                        ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)} + ยอดจองล่วงหน้า`
+                        : "ยอดจองล่วงหน้า"}
+                      {monthOutlook.previous &&
+                        ` · เทียบ ${analyticsMonthLabel(monthOutlook.previous.month)}`}
+                    </>
+                  ) : data.period.hasCompletedDays ? (
+                    `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)}`
+                  ) : (
+                    "ยังไม่มีผลจริงในช่วงนี้"
+                  )}
+                </p>
               )}
-            </p>
+
+              {isRefreshing ? (
+                <ZoomiesLoader
+                  active={isRefreshing}
+                  width="md"
+                  delayMs={isStalePeriod ? 120 : 160}
+                  label={
+                    isStalePeriod
+                      ? `กำลังโหลด ${selectedLabel} · แสดงข้อมูล ${displayedPeriodLabel} ชั่วคราว`
+                      : "กำลังอัปเดตข้อมูล..."
+                  }
+                  className="analytics__refreshIndicator"
+                />
+              ) : isStalePeriod ? (
+                <span className="analytics__staleBadge" role="status">
+                  แสดงข้อมูลเดิม: {displayedPeriodLabel}
+                </span>
+              ) : null}
+            </div>
           )}
 
-          {isEmptyPeriod && (
+          {isEmptyPeriod && !isStalePeriod && (
             <p className="analytics__state" role="status">
               ยังไม่มีข้อมูลรายได้หรือการเข้าพักในช่วงเวลานี้
             </p>
@@ -533,30 +613,42 @@ const Analytics = () => {
           {activeTab === "overview" && (
             <AnalyticsOverviewTab
               data={data}
-              showChangeBadges={showChangeBadges}
-              periodLabel={selectedLabel}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
+              periodLabel={displayedPeriodLabel}
               onOpenRevenueBreakdown={openRevenueBreakdown}
             />
           )}
           {activeTab === "revenue" && (
             <AnalyticsRevenueTab
               data={data}
-              showChangeBadges={showChangeBadges}
-              periodLabel={selectedLabel}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
+              periodLabel={displayedPeriodLabel}
               onOpenRevenueBreakdown={openRevenueBreakdown}
             />
           )}
           {activeTab === "occupancy" && (
             <AnalyticsOccupancyTab
               data={data}
-              periodLabel={selectedLabel}
-              showChangeBadges={showChangeBadges}
+              periodLabel={displayedPeriodLabel}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
             />
           )}
           {activeTab === "channels" && (
             <AnalyticsChannelsTab
               data={data}
-              showChangeBadges={showChangeBadges}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
             />
           )}
         </div>

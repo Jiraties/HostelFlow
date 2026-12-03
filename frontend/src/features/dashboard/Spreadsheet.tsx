@@ -18,6 +18,10 @@ import type {
   ValueGetterParams,
 } from "ag-grid-community";
 import type { booking } from "../../types/bookingTypes";
+import {
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
 import "./Spreadsheet.css";
 import { platformMap } from "../../helpers/maps.ts";
 import { roomChargeDisplayPaymentMethod } from "../../helpers/bookingHelpers.ts";
@@ -190,8 +194,12 @@ const thbValueFormatter = (value?: number | null) =>
 const CustomLoadingOverlay = () => {
   return (
     <div className="custom-loading">
-      <div className="custom-loading__spinner"></div>
-      <p>กำลังโหลดข้อมูล...</p>
+      <SquircleLoader
+        size="lg"
+        label="กำลังโหลดข้อมูล..."
+        showLabel
+        layout="centered"
+      />
     </div>
   );
 };
@@ -846,6 +854,7 @@ const Spreadsheet = ({
           getRowHeight={(params: RowHeightParams<SpreadsheetRow>) =>
             isSeparatorRow(params.data) ? separatorRowHeight : rowHeight
           }
+          loading={loading && bookings.length === 0}
           loadingOverlayComponent={CustomLoadingOverlay}
           onFirstDataRendered={scrollToTodaySeparator}
           onRowDataUpdated={scrollToTodaySeparator}
@@ -855,14 +864,24 @@ const Spreadsheet = ({
               : undefined
           }
         />
+        {loading && bookings.length > 0 && (
+          <div className="spreadsheet__refreshPill">
+            <ZoomiesLoader
+              active={loading && bookings.length > 0}
+              width="sm"
+              delayMs={140}
+              label="กำลังอัปเดต..."
+            />
+          </div>
+        )}
         {isMaster && loadingMore && (
           <div
             className="spreadsheet__infiniteLoading"
             role="status"
             aria-live="polite"
           >
-            <span aria-hidden="true" />
-            กำลังโหลดรายการเพิ่มเติม...
+            <SquircleLoader size="sm" label="กำลังโหลดรายการเพิ่มเติม..." />
+            <span>กำลังโหลดรายการเพิ่มเติม...</span>
           </div>
         )}
       </div>

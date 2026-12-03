@@ -124,3 +124,18 @@
     transform: translateX(0);
   }
 }
+
+.loadingButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.9;
+  background-color: var(--primary-color) !important;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shake {
+    animation: none !important;
+  }
+}

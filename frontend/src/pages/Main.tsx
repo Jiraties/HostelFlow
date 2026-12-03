@@ -1,22 +1,10 @@
-import MonthInput from "../components/MonthInput";
 import axios from "axios";
 import Modal from "../components/MotionModal";
 import { useLocation, useNavigate } from "react-router";
 import toast from "react-hot-toast";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 
 import ActionButton from "../components/ActionButton";
-import AppTooltip from "../components/Tooltip";
 import AddBooking from "../features/bookings/AddBooking";
 import UnsavedChangesModal from "../components/UnsavedChangesModal";
 import PageHeader from "../components/PageHeader";
@@ -25,7 +13,6 @@ import { useAuth } from "../context/AuthContext";
 import {
   formatBookingsDates,
   roomChargeOutstandingAmount,
-  truncateDecimal,
 } from "../helpers/bookingHelpers";
 import { platformMap } from "../helpers/maps";
 import { API_URL } from "../config/api";
@@ -37,7 +24,6 @@ import { formatDisplayDate as formatPreferredDate } from "../helpers/displayDate
 
 import type {
   booking,
-  PlatformId,
   TransactionType,
 } from "../types/bookingTypes";
 import type { CashPositionData } from "../types/cashShiftTypes";
@@ -47,6 +33,11 @@ import "./Home.css";
 import "../features/bookings/CheckIn.css";
 import "./Main.css";
 import FinancialBreakdown from "../features/finance/FinancialBreakdown";
+import {
+  SkeletonBox,
+  ZoomiesLoader,
+} from "../components/loading/LoadingPrimitives";
+import { invalidateOperationalCaches } from "../helpers/queryCache";
 import StandaloneSaleModal from "../features/finance/StandaloneSaleModal";
 import { DepositReturnReminderModal } from "../features/finance/DepositReturnReminderModal";
 import { ReopenFinalCashShiftModal } from "../features/finance/ReopenFinalCashShiftModal";
@@ -134,85 +125,15 @@ const priorityTodayServiceTypes: TransactionType[] = [
   "sleeperBus",
 ];
 
-type AdminDashboardStats = {
-  selectedMonth: string;
-  monthlyGrossRevenue: number;
-  monthlyCollectedRevenue: number;
-  monthBookings: number;
-  unpaidAmount: number;
-  occupancyRate: number;
-  rangeOccupancyRate: number;
-  channelMix: Array<{
-    platformId: PlatformId;
-    count: number;
-    percentage: number;
-  }>;
-  channelMixTotal: number;
-  channelMixUnit: "commercialSegment";
-  revenueRange: RevenueRange;
-  revenueSeries: Array<{
-    date: string;
-    grossRevenue: number;
-    collectedRevenue: number;
-    occupancyRate: number;
-    occupiedCapacity: number;
-  }>;
-  esrSeries: Array<{
-    date: string;
-    grossRevenue: number;
-    collectedRevenue: number;
-  }>;
-};
-
-type RevenueRange = "mtd" | "1m" | "3m" | "1y";
-type ChartMetric = "revenue" | "occupancy";
-
-const revenueRangeOptions: Array<{ value: RevenueRange; label: string }> = [
-  { value: "mtd", label: "MTD" },
-  { value: "1m", label: "1M" },
-  { value: "3m", label: "3M" },
-  { value: "1y", label: "1Y" },
-];
-
-const occupancyRangeTitleMap: Record<RevenueRange, string> = {
-  mtd: "อัตราเข้าพัก MTD",
-  "1m": "อัตราเข้าพัก 1M",
-  "3m": "อัตราเข้าพัก 3M",
-  "1y": "อัตราเข้าพัก 1Y",
-};
-
-const chartMetricOptions: Array<{ value: ChartMetric; label: string }> = [
-  { value: "revenue", label: "ESR" },
-  { value: "occupancy", label: "เข้าพัก" },
-];
-
 const dashboardHelpText = {
-  bookedRevenue:
-    "รายได้รวม (Total Revenue): ค่าห้องเดิมนับตามวันเข้าพัก · ขยายคืนนับตามวันเริ่มขยาย · บริการเสริม ขายหน้าร้าน ค่าบัตร และปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)",
-  collectedRevenue:
-    "ส่วนของรายได้รวมเดือนที่เลือกที่รับชำระเงินแล้วจริง ไม่รวมยอดค้างชำระและเงินมัดจำ",
   todayCollectedRevenue:
     "เงินที่รับแล้วสำหรับการจองที่เช็คอินวันนี้เท่านั้น ไม่ว่าจะรับชำระวันไหน",
   todayRevenue:
     "มูลค่าการเข้าพักทั้งหมดของผู้ที่เช็คอินวันนี้ รวมบริการเสริมที่ขายวันนี้ หลังหักรายการคืนเงินและรายการลดวันนี้",
   unpaid: "ยอดจองที่ยังไม่ได้รับเงินจากลูกค้า",
-  cashToday: "เงินสดรับ ลบ เงินสดจ่าย สำหรับวันที่เลือก",
-  occupancy:
-    "สัดส่วนความจุที่จองไว้ต่อคืนตลอดเดือน ห้องส่วนตัวนับเต็มความจุของห้อง",
   checkedInBeds:
     "จำนวนเตียงที่เช็คอินอยู่ตอนนี้ โดยห้องส่วนตัวจะนับเต็มความจุของห้อง",
 };
-
-const ExpectedStayRevenueInfo = () => (
-  <AppTooltip
-    className="main__metricInfo"
-    content={dashboardHelpText.bookedRevenue}
-    ariaLabel={dashboardHelpText.bookedRevenue}
-    stopClickPropagation
-  >
-    <i className="bx bx-info-circle" />
-  </AppTooltip>
-);
 
 type ReviewBooking = booking & {
   reviewLabel: string;
@@ -236,166 +157,11 @@ type NeedsReviewResponse = {
   lateCheckOuts: booking[];
 };
 
-const formatCompactNumber = (value: number) =>
-  new Intl.NumberFormat("th-TH", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-
-const formatCurrency = (value: number) => `${value.toLocaleString("th-TH")} ฿`;
-
 const formatMoney = (value: number) =>
   value.toLocaleString("th-TH", {
     minimumFractionDigits: value % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   });
-
-const toCumulativeRevenueSeries = (
-  series: AdminDashboardStats["esrSeries"],
-) => {
-  let cumulativeRevenue = 0;
-
-  return series.map((point) => {
-    cumulativeRevenue += point.grossRevenue;
-    return { ...point, grossRevenue: cumulativeRevenue };
-  });
-};
-
-const bangkokMonthKey = (date = new Date()) => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(date);
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value;
-  return `${value("year")}-${value("month")}`;
-};
-
-const formatEnglishMonthLabel = (monthKey: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    month: "long",
-    calendar: "gregory",
-    year: "numeric",
-    timeZone: "Asia/Bangkok",
-  }).format(new Date(`${monthKey}-01T00:00:00+07:00`));
-
-const formatTrendAxisLabel = (
-  label: string,
-  metric: ChartMetric,
-  range: RevenueRange,
-) =>
-  metric === "occupancy" && range === "1y"
-    ? label.replace(/^\d+\s+/, "")
-    : label;
-
-const TrendLineChart = ({
-  series,
-  metric,
-  range,
-}: {
-  series:
-    | AdminDashboardStats["revenueSeries"]
-    | AdminDashboardStats["esrSeries"];
-  metric: ChartMetric;
-  range: RevenueRange;
-}) => (
-  <div className="main__chartWrapper">
-    <ResponsiveContainer width="100%" height={260}>
-      <ComposedChart
-        data={series.map((point) => {
-          const date = new Date(`${point.date}T00:00:00`);
-
-          return {
-            ...point,
-            occupancyPercent:
-              ("occupancyRate" in point ? point.occupancyRate : 0) * 100,
-            label: new Intl.DateTimeFormat("en-GB", {
-              day: "numeric",
-              month: "short",
-              calendar: "gregory",
-            }).format(date),
-          };
-        })}
-        margin={{ top: 12, right: 12, bottom: 0, left: 0 }}
-      >
-        <CartesianGrid
-          stroke="#e7e7e7"
-          strokeDasharray="4 4"
-          vertical={false}
-        />
-        <XAxis
-          dataKey="label"
-          axisLine={false}
-          tickLine={false}
-          minTickGap={18}
-          tick={{ fill: "#777777", fontSize: 12 }}
-          tickFormatter={(label) =>
-            formatTrendAxisLabel(String(label), metric, range)
-          }
-        />
-        <YAxis
-          axisLine={false}
-          tickLine={false}
-          width={54}
-          domain={metric === "occupancy" ? [0, 100] : undefined}
-          tick={{ fill: "#777777", fontSize: 12 }}
-          tickFormatter={(value) =>
-            metric === "revenue"
-              ? formatCompactNumber(Number(value))
-              : `${formatMoney(Number(value))}%`
-          }
-        />
-        <Tooltip
-          cursor={{
-            stroke: "var(--primary-color)",
-            strokeDasharray: "4 4",
-          }}
-          contentStyle={{
-            border: "none",
-            borderRadius: "1rem",
-            boxShadow: "var(--main-shadow)",
-            fontFamily: '"IBM Plex Sans Thai", sans-serif',
-          }}
-          formatter={(value, _name, item) => {
-            if (metric === "occupancy") {
-              const payload =
-                item && typeof item === "object" && "payload" in item
-                  ? (item.payload as { occupiedCapacity?: number })
-                  : {};
-
-              return [
-                `${formatMoney(Number(value))}% · ${formatMoney(
-                  payload.occupiedCapacity || 0,
-                )} เตียง`,
-                "อัตราเข้าพัก",
-              ];
-            }
-
-            return [formatCurrency(Number(value)), "ESR"];
-          }}
-          labelFormatter={(label) => String(label)}
-        />
-        <Area
-          type="monotone"
-          dataKey={metric === "revenue" ? "grossRevenue" : "occupancyPercent"}
-          stroke="none"
-          fill="var(--primary-color)"
-          fillOpacity={0.12}
-          activeDot={false}
-        />
-        <Line
-          type="monotone"
-          dataKey={metric === "revenue" ? "grossRevenue" : "occupancyPercent"}
-          stroke="var(--primary-color)"
-          strokeWidth={3}
-          dot={{ r: 3, fill: "#fff", strokeWidth: 2 }}
-          activeDot={{ r: 5, fill: "var(--primary-color)" }}
-        />
-      </ComposedChart>
-    </ResponsiveContainer>
-  </div>
-);
 
 const TodayList = ({
   title,
@@ -405,6 +171,7 @@ const TodayList = ({
   onBookingClick,
   isBookingsThatNeedReview,
   dateFormat,
+  loading = false,
 }: {
   title: string;
   icon: string;
@@ -413,6 +180,7 @@ const TodayList = ({
   onBookingClick: (booking: booking) => void;
   isBookingsThatNeedReview?: boolean;
   dateFormat: DateFormatPreference;
+  loading?: boolean;
 }) => {
   const visibleBookings = bookings.slice(0, 6);
   const hiddenBookingCount = Math.max(
@@ -425,17 +193,37 @@ const TodayList = ({
       className={`main__todaySection${
         isBookingsThatNeedReview ? " main__todaySection--review" : ""
       }`}
+      aria-busy={loading || undefined}
     >
       <div className="main__sectionHeader">
         <div>
           <i className={`bx ${icon}`} />
           <h2>{title}</h2>
         </div>
-        <span>{bookings.length}</span>
+        {loading ? (
+          <SkeletonBox width="1.75rem" height="1.25rem" radius="999px" />
+        ) : (
+          <span>{bookings.length}</span>
+        )}
       </div>
 
       <div className="main__bookingList">
-        {bookings.length === 0 ? (
+        {loading ? (
+          <div className="main__bookingSkeletonList" aria-label={`กำลังโหลด${title}`}>
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index} className="main__bookingSkeletonRow">
+                <div className="main__bookingSkeletonPrimary">
+                  <SkeletonBox width={`${58 - index * 8}%`} height="1rem" radius="0.35rem" />
+                  <SkeletonBox width="36%" height="0.82rem" radius="0.35rem" />
+                </div>
+                <div className="main__bookingSkeletonMeta">
+                  <SkeletonBox width="5.5rem" height="0.85rem" radius="0.35rem" />
+                  <SkeletonBox width="4rem" height="0.8rem" radius="0.35rem" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : bookings.length === 0 ? (
           <div className="main__emptyState">
             <i className="bx bx-check-circle" />
             <p>{emptyText}</p>
@@ -542,18 +330,9 @@ const Main = () => {
   >([]);
   const [occupancy, setOccupancy] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [adminLoading, setAdminLoading] = useState(false);
   const [todayRevenueLoading, setTodayRevenueLoading] = useState(false);
   const [todayRevenueStats, setTodayRevenueStats] =
     useState<TodayRevenueStats | null>(null);
-  const [adminStats, setAdminStats] = useState<AdminDashboardStats | null>(
-    null,
-  );
-  const adminRequestIdRef = useRef(0);
-  const currentDashboardMonth = bangkokMonthKey();
-  const [dashboardMonth, setDashboardMonth] = useState(currentDashboardMonth);
-  const [revenueRange, setRevenueRange] = useState<RevenueRange>("1m");
-  const [chartMetric, setChartMetric] = useState<ChartMetric>("occupancy");
   const [cashCloseLoading, setCashCloseLoading] = useState(false);
   const [cashCloseSaving, setCashCloseSaving] = useState(false);
   const [cashValidationAttempted, setCashValidationAttempted] = useState(false);
@@ -570,9 +349,7 @@ const Main = () => {
   const [depositReminderIsOpen, setDepositReminderIsOpen] = useState(false);
   const [reopenFinalShiftIsOpen, setReopenFinalShiftIsOpen] = useState(false);
   const [addBookingIsDirty, setAddBookingIsDirty] = useState(false);
-  const [financialBreakdownMode, setFinancialBreakdownMode] = useState<
-    "monthly" | "today" | null
-  >(null);
+  const [financialBreakdownOpen, setFinancialBreakdownOpen] = useState(false);
   const [financialBreakdownType, setFinancialBreakdownType] =
     useState<TransactionType | null>(null);
   const [pendingUnsavedClose, setPendingUnsavedClose] = useState<
@@ -580,6 +357,9 @@ const Main = () => {
   >(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [headerNow, setHeaderNow] = useState(() => new Date());
+  const opsRequestIdRef = useRef(0);
+  const todayRevenueRequestIdRef = useRef(0);
+  const cashCloseRequestIdRef = useRef(0);
 
   const fullFormattedDate = formatDashboardHeaderDate(headerNow);
 
@@ -589,6 +369,7 @@ const Main = () => {
   }, []);
 
   const fetchDailyOps = useCallback(async () => {
+    const requestId = ++opsRequestIdRef.current;
     setLoading(true);
     try {
       const [
@@ -609,6 +390,8 @@ const Main = () => {
           },
         ),
       ]);
+
+      if (requestId !== opsRequestIdRef.current) return;
 
       setArrivals(formatBookingsDates(arrivalsResponse.data.bookings));
       setDepartures(formatBookingsDates(departuresResponse.data.bookings));
@@ -637,58 +420,34 @@ const Main = () => {
       setOccupancy(arrivalsResponse.data.occupancy);
       setLastUpdated(new Date());
     } finally {
-      setLoading(false);
+      if (requestId === opsRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
-  const fetchAdminStats = useCallback(async () => {
-    const requestId = ++adminRequestIdRef.current;
-    if (!user?.admin) {
-      setAdminStats(null);
-      setAdminLoading(false);
-      return;
-    }
-
-    setAdminLoading(true);
-    try {
-      const response = await axios.get<AdminDashboardStats>(
-        `${API_URL}/bookings/getAdminDashboardStats`,
-        {
-          params: { revenueRange, month: dashboardMonth },
-          withCredentials: true,
-        },
-      );
-
-      if (requestId !== adminRequestIdRef.current) return;
-      setAdminStats(response.data);
-    } catch (err) {
-      if (requestId !== adminRequestIdRef.current) return;
-      setAdminStats(null);
-      toast.error(getFetchErrorMessage(err));
-    } finally {
-      if (requestId === adminRequestIdRef.current) {
-        setAdminLoading(false);
-      }
-    }
-  }, [dashboardMonth, revenueRange, user?.admin]);
-
   const fetchTodayRevenue = useCallback(async () => {
+    const requestId = ++todayRevenueRequestIdRef.current;
     setTodayRevenueLoading(true);
     try {
       const response = await axios.get<TodayRevenueStats>(
         `${API_URL}/finance/today-revenue-summary`,
         { withCredentials: true },
       );
+      if (requestId !== todayRevenueRequestIdRef.current) return;
       setTodayRevenueStats(response.data);
     } catch (err) {
-      setTodayRevenueStats(null);
+      if (requestId !== todayRevenueRequestIdRef.current) return;
       toast.error(getFetchErrorMessage(err));
     } finally {
-      setTodayRevenueLoading(false);
+      if (requestId === todayRevenueRequestIdRef.current) {
+        setTodayRevenueLoading(false);
+      }
     }
   }, []);
 
   const fetchCashClose = useCallback(async () => {
+    const requestId = ++cashCloseRequestIdRef.current;
     setCashCloseLoading(true);
     try {
       const positionResponse = await axios.get(
@@ -698,6 +457,7 @@ const Main = () => {
         },
       );
 
+      if (requestId !== cashCloseRequestIdRef.current) return;
       const nextPosition = positionResponse.data as CashPositionData;
       setCashPosition(nextPosition);
       setOperatingOpeningCash(String(nextPosition.handoff.operatingCash || 0));
@@ -712,27 +472,27 @@ const Main = () => {
           !previousShiftBelongsToCurrentStaff,
       );
     } catch (err) {
-      setCashPosition(null);
+      if (requestId !== cashCloseRequestIdRef.current) return;
       toast.error(getFetchErrorMessage(err));
     } finally {
-      setCashCloseLoading(false);
+      if (requestId === cashCloseRequestIdRef.current) {
+        setCashCloseLoading(false);
+      }
     }
   }, [currentUsername]);
 
   const refreshDashboard = useCallback(async () => {
-    await fetchDailyOps();
-    await fetchTodayRevenue();
-    await fetchAdminStats();
-    await fetchCashClose();
-  }, [fetchAdminStats, fetchCashClose, fetchDailyOps, fetchTodayRevenue]);
+    invalidateOperationalCaches();
+    await Promise.all([
+      fetchDailyOps(),
+      fetchTodayRevenue(),
+      fetchCashClose(),
+    ]);
+  }, [fetchCashClose, fetchDailyOps, fetchTodayRevenue]);
 
   useEffect(() => {
     fetchDailyOps().catch((err) => toast.error(getFetchErrorMessage(err)));
   }, [fetchDailyOps]);
-
-  useEffect(() => {
-    fetchAdminStats();
-  }, [fetchAdminStats]);
 
   useEffect(() => {
     fetchTodayRevenue();
@@ -932,9 +692,6 @@ const Main = () => {
   const unpaidArrivals = arrivals.filter(
     (booking) => roomChargeOutstandingAmount(booking) > 0,
   ).length;
-  const occupancyRatePercent = adminStats
-    ? truncateDecimal(adminStats.occupancyRate * 100, 2)
-    : 0;
   const statCards = [
     {
       label: "เช็คอินวันนี้",
@@ -964,11 +721,6 @@ const Main = () => {
       valueColor: "var(--red)",
     },
   ];
-  const revenueChartSeries = adminStats
-    ? toCumulativeRevenueSeries(adminStats.esrSeries)
-    : [];
-  const chartRevenueTotal =
-    revenueChartSeries[revenueChartSeries.length - 1]?.grossRevenue || 0;
   const todayServiceHighlights = [
     ...(todayRevenueStats?.todayServiceHighlights || []),
   ]
@@ -987,17 +739,6 @@ const Main = () => {
       );
     })
     .slice(0, 6);
-  const occupancyFillPercent = Math.min(Math.max(occupancyRatePercent, 0), 100);
-  const dashboardMonthLabel = formatEnglishMonthLabel(dashboardMonth);
-  const dashboardMonthIsCurrent = dashboardMonth === currentDashboardMonth;
-  const chartTitle =
-    chartMetric === "revenue"
-      ? "ESR เดือนที่เลือก"
-      : occupancyRangeTitleMap[revenueRange];
-  const chartSummary =
-    chartMetric === "revenue"
-      ? `${chartRevenueTotal.toLocaleString()} ฿`
-      : `${formatMoney((adminStats?.rangeOccupancyRate || 0) * 100)}%`;
 
   const appendToBookings = () => {
     setAddBookingIsOpen(false);
@@ -1096,20 +837,19 @@ const Main = () => {
         />
       </Modal>
       <Modal
-        open={financialBreakdownMode !== null}
+        open={financialBreakdownOpen}
         className="home__modalCenter"
         onClose={() => {
-          setFinancialBreakdownMode(null);
+          setFinancialBreakdownOpen(false);
           setFinancialBreakdownType(null);
         }}
       >
         <FinancialBreakdown
-          key={`${financialBreakdownMode}-${financialBreakdownType || "all"}-${dashboardMonth}`}
-          mode={financialBreakdownMode || "monthly"}
-          month={dashboardMonth}
+          key={`today-${financialBreakdownType || "all"}`}
+          mode="today"
           initialType={financialBreakdownType}
           onClose={() => {
-            setFinancialBreakdownMode(null);
+            setFinancialBreakdownOpen(false);
             setFinancialBreakdownType(null);
           }}
         />
@@ -1141,7 +881,7 @@ const Main = () => {
             <StatCard
               label={stat.label}
               value={stat.value}
-              loading={loading}
+              loading={loading && !lastUpdated}
               helperText={stat.helperText}
               valueColor={stat.valueColor}
             />
@@ -1154,56 +894,79 @@ const Main = () => {
           className="main__adminPanel main__todayRevenue"
           onClick={() => {
             setFinancialBreakdownType(null);
-            setFinancialBreakdownMode("today");
+            setFinancialBreakdownOpen(true);
           }}
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget) return;
             if (event.key !== "Enter" && event.key !== " ") return;
             event.preventDefault();
             setFinancialBreakdownType(null);
-            setFinancialBreakdownMode("today");
+            setFinancialBreakdownOpen(true);
           }}
           role="button"
           tabIndex={0}
           aria-label="ดูรายละเอียดรายได้วันนี้"
+          aria-busy={todayRevenueLoading || undefined}
         >
-          {/* <div className="main__todayRevenueEyebrow">
-            <span>TODAY</span>
-          </div> */}
           <div className="main__todayRevenueHeader">
-            <h2 title={dashboardHelpText.todayRevenue}>รายได้วันนี้</h2>
-            <strong>
-              {todayRevenueLoading && !todayRevenueStats
-                ? "-"
-                : `${formatMoney(todayRevenueStats?.todayRevenue || 0)} ฿`}
-            </strong>
+            <div className="main__panelHeadingGroup">
+              <h2 title={dashboardHelpText.todayRevenue}>รายได้วันนี้</h2>
+              <ZoomiesLoader
+                active={todayRevenueLoading && Boolean(todayRevenueStats)}
+                width="sm"
+                delayMs={160}
+              />
+            </div>
+            {todayRevenueLoading && !todayRevenueStats ? (
+              <SkeletonBox width="7.5rem" height="2rem" radius="0.45rem" />
+            ) : (
+              <strong>
+                {formatMoney(todayRevenueStats?.todayRevenue || 0)} ฿
+              </strong>
+            )}
           </div>
           <div className="main__todayRevenueBreakdown">
             <div>
               <span>การจองที่เช็คอินวันนี้</span>
-              <strong>
-                {formatMoney(todayRevenueStats?.todayArrivalRevenue || 0)} ฿
-              </strong>
+              {todayRevenueLoading && !todayRevenueStats ? (
+                <SkeletonBox width="4.5rem" height="1rem" radius="0.35rem" />
+              ) : (
+                <strong>
+                  {formatMoney(todayRevenueStats?.todayArrivalRevenue || 0)} ฿
+                </strong>
+              )}
             </div>
             <div>
               <span>บริการเสริมวันนี้</span>
-              <strong>
-                {formatMoney(todayRevenueStats?.todayExtrasRevenue || 0)} ฿
-              </strong>
+              {todayRevenueLoading && !todayRevenueStats ? (
+                <SkeletonBox width="4rem" height="1rem" radius="0.35rem" />
+              ) : (
+                <strong>
+                  {formatMoney(todayRevenueStats?.todayExtrasRevenue || 0)} ฿
+                </strong>
+              )}
             </div>
             <div>
               <span>คืนเงิน/รายการลดวันนี้</span>
-              <strong className="main__todayRevenueReduction">
-                −{formatMoney(todayRevenueStats?.todayReductions || 0)} ฿
-              </strong>
+              {todayRevenueLoading && !todayRevenueStats ? (
+                <SkeletonBox width="4rem" height="1rem" radius="0.35rem" />
+              ) : (
+                <strong className="main__todayRevenueReduction">
+                  −{formatMoney(todayRevenueStats?.todayReductions || 0)} ฿
+                </strong>
+              )}
             </div>
             <div>
               <span title={dashboardHelpText.todayCollectedRevenue}>
                 รับแล้วสำหรับเช็คอินวันนี้
               </span>
-              <strong className="main__todayCollectedRevenue">
-                {formatMoney(todayRevenueStats?.todayCollectedRevenue || 0)} ฿
-              </strong>
+              {todayRevenueLoading && !todayRevenueStats ? (
+                <SkeletonBox width="4.5rem" height="1rem" radius="0.35rem" />
+              ) : (
+                <strong className="main__todayCollectedRevenue">
+                  {formatMoney(todayRevenueStats?.todayCollectedRevenue || 0)} ฿
+                </strong>
+              )}
             </div>
           </div>
           {todayServiceHighlights.length > 0 && (
@@ -1224,7 +987,7 @@ const Main = () => {
                       onClick={(event) => {
                         event.stopPropagation();
                         setFinancialBreakdownType(service.type);
-                        setFinancialBreakdownMode("today");
+                        setFinancialBreakdownOpen(true);
                       }}
                       style={
                         {
@@ -1244,199 +1007,6 @@ const Main = () => {
           )}
         </section>
       </section>
-
-      {user?.admin && (adminStats || adminLoading) && (
-        <section className="main__adminSection">
-          <div className="main__adminHeader">
-            <div>
-              <i className="bx bx-bar-chart-big" />
-              <h2>ผลการดำเนินงานรายเดือน</h2>
-            </div>
-            <label className="main__adminMonthPicker" htmlFor="dashboard-month">
-              <span>เลือกเดือน</span>
-              <MonthInput
-                id="dashboard-month"
-                allowClear={false}
-                value={dashboardMonth}
-                max={currentDashboardMonth}
-                aria-label="เลือกเดือนสำหรับผลการดำเนินงาน"
-                onChange={(value) => {
-                  if (!value) return;
-                  setAdminLoading(true);
-                  setAdminStats(null);
-                  setDashboardMonth(value);
-                }}
-              />
-            </label>
-          </div>
-
-          <div className="main__adminDashboardGrid">
-            <div className="main__adminPrimaryColumn">
-              <section
-                className="main__adminPanel main__revenueHero"
-                onClick={() => setFinancialBreakdownMode("monthly")}
-              >
-                <div className="main__adminPanelHeader">
-                  <div>
-                    <div className="main__metricTitle">
-                      <h3>Total Revenue</h3>
-                      <ExpectedStayRevenueInfo />
-                    </div>
-                  </div>
-                  <p>
-                    {dashboardMonthIsCurrent ? "เดือนนี้" : dashboardMonthLabel}
-                  </p>
-                </div>
-                <div className="main__revenueHeroValue">
-                  <strong>
-                    {adminLoading && !adminStats
-                      ? "-"
-                      : `${formatMoney(adminStats?.monthlyGrossRevenue || 0)} ฿`}
-                  </strong>
-                  <span title={dashboardHelpText.collectedRevenue}>
-                    เงินที่รับแล้ว{" "}
-                    {adminLoading && !adminStats
-                      ? "-"
-                      : `${formatMoney(adminStats?.monthlyCollectedRevenue || 0)} ฿`}
-                  </span>
-                </div>
-              </section>
-
-              {adminStats && (
-                <section className="main__adminPanel main__trendPanel">
-                  <div className="main__cardHeader">
-                    <div>
-                      <h3>{chartTitle}</h3>
-                      <span>{chartSummary}</span>
-                    </div>
-                    <div className="main__chartControls">
-                      <div className="main__chartMetricControl">
-                        {chartMetricOptions.map((option) => (
-                          <button
-                            className={
-                              option.value === chartMetric
-                                ? "main__chartRangeButton main__chartRangeButton--active"
-                                : "main__chartRangeButton"
-                            }
-                            key={option.value}
-                            type="button"
-                            onClick={() => {
-                              setChartMetric(option.value);
-                              if (option.value === "revenue") {
-                                setRevenueRange("mtd");
-                              }
-                            }}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                      {chartMetric === "occupancy" && (
-                        <div className="main__chartRangeControl">
-                          {revenueRangeOptions.map((option) => (
-                            <button
-                              className={
-                                option.value === revenueRange
-                                  ? "main__chartRangeButton main__chartRangeButton--active"
-                                  : "main__chartRangeButton"
-                              }
-                              key={option.value}
-                              type="button"
-                              onClick={() => setRevenueRange(option.value)}
-                            >
-                              {option.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <TrendLineChart
-                    metric={chartMetric}
-                    range={revenueRange}
-                    series={
-                      chartMetric === "revenue"
-                        ? revenueChartSeries
-                        : adminStats.revenueSeries
-                    }
-                  />
-                </section>
-              )}
-            </div>
-
-            <aside className="main__adminSideColumn">
-              <section
-                className="main__adminPanel main__occupancyPanel"
-                style={
-                  {
-                    "--operation-fill": `${occupancyFillPercent}%`,
-                  } as React.CSSProperties
-                }
-              >
-                <div className="main__adminPanelHeader">
-                  <div>
-                    <span>Occupancy</span>
-                    <h3 title={dashboardHelpText.occupancy}>การเข้าพัก</h3>
-                  </div>
-                  <p>ทั้งเดือน</p>
-                </div>
-                <div className="main__sideMetric main__sideMetric--large">
-                  <p title={dashboardHelpText.occupancy}>อัตราเข้าพัก</p>
-                  <strong>
-                    {adminLoading && !adminStats
-                      ? "-"
-                      : `${formatMoney(occupancyRatePercent)}%`}
-                  </strong>
-                </div>
-              </section>
-
-              {adminStats && (
-                <section className="main__adminPanel main__channelPanel">
-                  <div className="main__adminPanelHeader">
-                    <div>
-                      <span>Reservation segments by channel</span>
-                      <h3 title="นับช่วงการจองเดิมและช่วงเพิ่มคืนที่ทับซ้อนเดือนที่เลือก รวมทุกสถานะ">ช่วงการจองแยกช่องทาง</h3>
-                    </div>
-                    <p>{adminStats.channelMixTotal} ช่วงการจอง</p>
-                  </div>
-                  <div className="main__channelList">
-                    {adminStats.channelMix.length === 0 ? (
-                      <div className="main__emptyState">
-                        <i className="bx bx-info-circle" />
-                        <p>ยังไม่มีรายการจองในเดือนที่เลือก</p>
-                      </div>
-                    ) : (
-                      adminStats.channelMix.map((channel) => {
-                        const platform = platformMap[channel.platformId];
-
-                        return (
-                          <div
-                            className="main__channelItem"
-                            key={channel.platformId}
-                          >
-                            <div>
-                              <span
-                                style={{
-                                  backgroundColor:
-                                    platform?.color || "var(--primary-color)",
-                                }}
-                              />
-                              <p>{platform?.label || channel.platformId}</p>
-                            </div>
-                            <strong>
-                              {channel.count} ช่วง · {channel.percentage}%
-                            </strong>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
-              )}
-            </aside>
-          </div>
-        </section>
-      )}
 
       <section className="main__cashCloseSection" id="cash-close">
         <div className="main__cashCloseHero">
@@ -1506,12 +1076,19 @@ const Main = () => {
                 <div className="main__cashCloseTileHeader">
                   <i className="bx bx-wallet" />
                   <span>รายได้เงินสด</span>
+                  <ZoomiesLoader
+                    active={cashCloseLoading && Boolean(cashPosition)}
+                    width="sm"
+                    delayMs={160}
+                  />
                 </div>
-                <strong>
-                  {cashCloseLoading
-                    ? "-"
-                    : `${formatMoney(cashPosition?.current.operatingCash || 0)} ฿`}
-                </strong>
+                {cashCloseLoading && !cashPosition ? (
+                  <SkeletonBox width="7rem" height="2rem" radius="0.45rem" />
+                ) : (
+                  <strong>
+                    {formatMoney(cashPosition?.current.operatingCash || 0)} ฿
+                  </strong>
+                )}
               </div>
             </div>
 
@@ -1610,8 +1187,9 @@ const Main = () => {
                         : "bx-save"
                     }
                     highlight
+                    loading={cashCloseSaving}
+                    loadingLabel="กำลังบันทึกกะเงินสด"
                     disabled={
-                      cashCloseSaving ||
                       cashCloseLoading ||
                       (cashDayIsFinalized && !finalCloseRecovery?.eligible) ||
                       Boolean(activeCashShift && !canCloseActiveShift)
@@ -1675,6 +1253,7 @@ const Main = () => {
             isBookingsThatNeedReview={true}
             onBookingClick={openBookingInMaster}
             dateFormat={dateFormat}
+            loading={loading && !lastUpdated}
           />
         ) : (
           <TodayList
@@ -1684,6 +1263,7 @@ const Main = () => {
             emptyText="ไม่มีเช็คอินที่ต้องจัดการวันนี้"
             onBookingClick={openArrivalBooking}
             dateFormat={dateFormat}
+            loading={loading && !lastUpdated}
           />
         )}
         <div className="main__todayStack">
@@ -1695,6 +1275,7 @@ const Main = () => {
               emptyText="ไม่มีเช็คอินที่ต้องจัดการวันนี้"
               onBookingClick={openArrivalBooking}
               dateFormat={dateFormat}
+              loading={loading && !lastUpdated}
             />
           )}
           <TodayList
@@ -1704,6 +1285,7 @@ const Main = () => {
             emptyText="ไม่มีเช็คเอาท์ที่ต้องจัดการวันนี้"
             onBookingClick={openDepartureBooking}
             dateFormat={dateFormat}
+            loading={loading && !lastUpdated}
           />
         </div>
       </div>

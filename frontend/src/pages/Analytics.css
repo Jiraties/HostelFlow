@@ -1413,6 +1413,102 @@
   outline-offset: 2px;
 }
 
+.analytics__periodStatusBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.analytics__refreshIndicator {
+  margin-left: auto;
+}
+
+.analytics__staleBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--primary-color) 12%, #ffffff);
+  color: #2f777d;
+  font-size: 0.82rem;
+  font-weight: 500;
+  margin-left: auto;
+}
+
+.analytics__content {
+  transition: opacity 150ms ease;
+}
+
+.analytics__content--stale {
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analytics__content {
+    transition: none;
+  }
+}
+
+.analytics__state--error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+/* Analytics layout-matched skeletons */
+.analytics__skeletonRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.analytics__skeletonHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.analytics__skeletonCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 7.75rem;
+}
+
+.analytics__skeletonPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.analytics__skeletonChart {
+  height: 18.5rem;
+  width: 100%;
+}
+
+.analytics__skeletonBreakdown {
+  padding: 0.5rem 0;
+}
+
+.analytics__skeletonDonut {
+  padding: 0.5rem;
+}
+
+.analytics__skeletonList {
+  gap: 0.85rem;
+}
+
+.analytics__skeletonRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .analytics__periodStatus {
   color: var(--analytics-muted);
   font-size: 0.9rem;

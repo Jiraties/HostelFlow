@@ -727,3 +727,13 @@
     animation: none;
   }
 }
+
+.documents__exportProgress {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.35rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: 2rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+}

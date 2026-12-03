@@ -1133,6 +1133,8 @@ const ResolveBooking = ({
             isNoShow ? "bx-user-x" : isPostClose ? "bx-history" : "bx-receipt"
           }
           highlight
+          loading={submitting}
+          loadingLabel="กำลังบันทึก..."
           disabled={!canSubmit}
           onClick={() =>
             toast.promise(submitHandler(), {
