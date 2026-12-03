@@ -551,6 +551,7 @@ const FinancialBreakdown = ({
   inclusiveEndDate,
   initialType = null,
   initialGroupKey = null,
+  monthOutlook = false,
   contextNote,
   onClose,
 }: {
@@ -563,6 +564,7 @@ const FinancialBreakdown = ({
   inclusiveEndDate?: string;
   initialType?: TransactionType | null;
   initialGroupKey?: string | null;
+  monthOutlook?: boolean;
   contextNote?: string;
   onClose: () => void;
 }) => {
@@ -728,6 +730,7 @@ const FinancialBreakdown = ({
             ) : (
               <AnalyticsInfo
                 guideId="total_revenue"
+                monthOutlook={monthOutlook}
                 description="วิธีคำนวณ Total Revenue"
               />
             )}

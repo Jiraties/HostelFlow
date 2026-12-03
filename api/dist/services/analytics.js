@@ -153,6 +153,18 @@ const summarizeIndexedOccupancy = (occupiedByDay, start, end, roomFilter, filter
         roomOccupancyRate: availableRoomNights > 0 ? soldRoomNights / availableRoomNights : 0,
     };
 };
+const summarizeMonthOutlookMetrics = (revenue, occupancy) => ({
+    totalRevenue: revenue.totalRevenue,
+    collectedRevenue: revenue.collectedRevenue,
+    outstandingBalance: revenue.unpaidRevenue,
+    collectionRate: revenue.totalRevenue > 0 ? percent(revenue.collectedRevenue / revenue.totalRevenue) : 0,
+    roomRevenue: revenue.accommodationRevenue,
+    serviceRevenue: revenue.byGroup.services,
+    otherRevenue: revenue.byGroup.other,
+    occupancy: percent(occupancy.occupancyRate),
+    adr: occupancy.soldBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.soldBedNights) : 0,
+    revpab: occupancy.availableBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.availableBedNights) : 0,
+});
 const channelSummary = (entries) => {
     const channels = new Map();
     entries.forEach((entry) => {
@@ -425,7 +437,7 @@ const summarizeBookingBehavior = (records, summary, start, end) => {
 };
 const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
     const period = (0, analyticsPeriod_1.resolveAnalyticsPeriod)(options, now);
-    const { preset, today, latestCompletedDay, requestedStartDate, requestedEndDate, requestedStart, requestedEnd, requestedDays, hasCompletedDays, isCappedAtCompletedDay, startDate, endDate, start, end, days, hasFuturePortion, futureStartDate, futureEndDate, futureStart, futureEnd, futureDays, compare, previousStartDate, previousEndDate, previousStart, previousEnd, previousDays, month, previousMonth, nextMonth, nextMonthBounds, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
+    const { preset, today, latestCompletedDay, requestedStartDate, requestedEndDate, requestedStart, requestedEnd, requestedDays, hasCompletedDays, isCappedAtCompletedDay, startDate, endDate, start, end, days, hasFuturePortion, futureStartDate, futureEndDate, futureStart, futureEnd, futureDays, compare, previousStartDate, previousEndDate, previousStart, previousEnd, previousDays, isCurrentMonthOutlook, monthOutlookComparison, month, previousMonth, nextMonth, nextMonthBounds, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
     const summary = hasCompletedDays
         ? (0, expectedStayRevenueHelpers_1.summarizeExpectedStayRevenue)(records, start, end)
         : emptyEsrSummary();
@@ -441,10 +453,29 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
         { start: requestedStart, end: legacyOutlookEnd },
         { start: liveCurrentMonthStart, end: liveOutlookEnd },
     ];
-    if (comparisonEnabled && previousStart && previousEnd) {
+    if (monthOutlookComparison) {
+        occupancyWindows.push(monthOutlookComparison);
+    }
+    else if (comparisonEnabled && previousStart && previousEnd) {
         occupancyWindows.push({ start: previousStart, end: previousEnd });
     }
     const occupiedByDay = buildOccupiedRoomsIndex(records, occupancyWindows);
+    const previousOutlook = monthOutlookComparison
+        ? (() => {
+            const { month: comparisonMonth, start: comparisonStart, end: comparisonEnd } = monthOutlookComparison;
+            const revenue = (0, canonicalRevenue_1.summarizeCanonicalRevenue)(records, comparisonStart, comparisonEnd);
+            const occupancy = summarizeIndexedOccupancy(occupiedByDay, comparisonStart, comparisonEnd);
+            return revenue.entries.length || occupancy.soldBedNights
+                ? { month: comparisonMonth, ...summarizeMonthOutlookMetrics(revenue, occupancy) }
+                : null;
+        })()
+        : null;
+    const monthOutlook = isCurrentMonthOutlook
+        ? {
+            ...summarizeMonthOutlookMetrics((0, canonicalRevenue_1.summarizeCanonicalRevenue)(records, requestedStart, requestedEnd), summarizeIndexedOccupancy(occupiedByDay, requestedStart, requestedEnd)),
+            previous: previousOutlook,
+        }
+        : null;
     const occupancy = hasCompletedDays
         ? summarizeIndexedOccupancy(occupiedByDay, start, end)
         : {
@@ -1221,6 +1252,7 @@ const buildRangeAnalytics = (records, blocks, options, now = new Date()) => {
                     : null,
             },
         },
+        monthOutlook,
         onTheBooks,
         dailyTrend,
         trendSeries: {

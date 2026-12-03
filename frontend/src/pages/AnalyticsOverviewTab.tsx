@@ -72,19 +72,30 @@ const METRIC_CONFIG: Record<
 
 const AnalyticsOverviewTab = ({
   data,
+  showChangeBadges,
   periodLabel,
   onOpenRevenueBreakdown,
 }: {
   data: AnalyticsResponse;
+  showChangeBadges: boolean;
   periodLabel: string;
-  onOpenRevenueBreakdown: (groupKey?: string) => void;
+  onOpenRevenueBreakdown: (groupKey?: string, scope?: "actual" | "month") => void;
 }) => {
   const [metric, setMetric] = useState<AnalyticsTrendMetric>("revenue");
   const activeMetric = METRIC_CONFIG[metric];
 
   const showComparison = data.comparison.enabled;
   const comparisonHasData = data.comparison.hasData;
-  const prev = data.stats.previous;
+  const outlook = data.monthOutlook;
+  const kpis = outlook ?? data.stats;
+  const prev = outlook ? outlook.previous : data.stats.previous;
+  const showKpiComparison = outlook ? outlook.previous !== null : showComparison;
+  const kpiComparisonHasData = outlook ? outlook.previous !== null : comparisonHasData;
+  const previousRevenue = outlook ? outlook.previous?.totalRevenue : data.stats.previous?.stayRevenue;
+  const canOpenActualBreakdown = data.period.hasCompletedDays;
+  const actualPeriodLabel = outlook && canOpenActualBreakdown
+    ? analyticsUnambiguousRangeLabel(data.period.startDate, data.period.endDate)
+    : periodLabel;
 
   const positiveRevenue = data.revenueGroups.filter((group) => group.amount > 0);
   const grossRevenue = positiveRevenue.reduce((sum, group) => sum + group.amount, 0);
@@ -109,10 +120,11 @@ const AnalyticsOverviewTab = ({
     chartData.some((pt) => pt.comparisonValue !== null);
 
   const hasFutureSeries = chartData.some((pt) => pt.isFuture);
+  const dailyTrend = data.trendSeries.granularity === "day";
 
   return (
     <>
-      {data.onTheBooks && (
+      {data.onTheBooks && !outlook && (
         <section className="analytics__onTheBooksStrip" aria-label="การจองล่วงหน้า On-the-books">
           <div className="analytics__onTheBooksLead">
             <span className="analytics__onTheBooksBadge">On-the-books</span>
@@ -121,9 +133,7 @@ const AnalyticsOverviewTab = ({
                 การจองที่มีอยู่แล้วสำหรับช่วง{" "}
                 {analyticsUnambiguousRangeLabel(data.onTheBooks.startDate, data.onTheBooks.endDate)}
               </strong>
-              <p>
-                แยกออกจากตัวเลขย้อนหลังด้านล่าง เพื่อไม่ให้นำการจองอนาคตมารวมกับผลประกอบการที่เกิดขึ้นแล้ว
-              </p>
+              <p>แสดงแยกจากผลจริง</p>
             </div>
           </div>
           <div className="analytics__onTheBooksMetrics">
@@ -147,66 +157,80 @@ const AnalyticsOverviewTab = ({
         <div className="analytics__statsGrid analytics__statsGrid--six">
           <AnalyticsKpiCard
             label="Total Revenue"
-            value={analyticsWholeMoney(data.stats.totalRevenue ?? data.stats.stayRevenue)}
+            value={analyticsWholeMoney(outlook?.totalRevenue ?? data.stats.totalRevenue ?? data.stats.stayRevenue)}
             helper="รายได้รวม: ค่าห้องนับตามวันเข้าพัก · ขยายคืนนับตามวันเริ่มขยาย · บริการ ขายหน้าร้าน ค่าบัตร ปัดเศษนับตามวันที่ทำรายการ · ค่าธรรมเนียม No-Show และยกเลิกนับเฉพาะยอดที่มีสิทธิ์เก็บจริง (ไม่รวมเงินมัดจำ)"
             guideId="total_revenue"
+            monthOutlook={!!outlook}
             change={data.stats.changes.stayRevenue}
-            previousValue={prev ? analyticsWholeMoney(prev.stayRevenue) : null}
-            showComparison={showComparison}
-            comparisonHasData={comparisonHasData}
-            onClick={() => onOpenRevenueBreakdown()}
+            previousValue={previousRevenue != null ? analyticsWholeMoney(previousRevenue) : null}
+            showComparison={showKpiComparison}
+            showChangeBadges={showChangeBadges}
+            comparisonHasData={kpiComparisonHasData}
+            onClick={outlook || canOpenActualBreakdown ? () => onOpenRevenueBreakdown(undefined, outlook ? "month" : "actual") : undefined}
             clickAriaLabel={`ดูรายละเอียดรายได้รวม ${periodLabel}`}
           />
           <AnalyticsKpiCard
             label="ยอดรับชำระแล้ว"
-            value={analyticsWholeMoney(data.stats.collectedRevenue)}
-            subtext={`เก็บได้ ${data.stats.collectionRate.toFixed(1)}%`}
-            helper="ยอดที่รับชำระแล้วของรายการรายได้ในช่วงที่เลือก"
+            value={analyticsWholeMoney(kpis.collectedRevenue)}
+            subtext={`เก็บได้ ${kpis.collectionRate.toFixed(1)}%`}
+            helper={outlook
+              ? "ยอดที่รับชำระแล้ว รวมเงินที่รับล่วงหน้าสำหรับการจองในเดือนนี้"
+              : "ยอดที่รับชำระแล้วของรายการรายได้ในช่วงที่เลือก"}
             change={data.stats.changes.collectedRevenue}
             previousValue={prev ? analyticsWholeMoney(prev.collectedRevenue) : null}
-            showComparison={showComparison}
-            comparisonHasData={comparisonHasData}
+            showComparison={showKpiComparison}
+            showChangeBadges={showChangeBadges}
+            comparisonHasData={kpiComparisonHasData}
           />
           <AnalyticsKpiCard
             label="ยอดค้างชำระ"
-            value={analyticsWholeMoney(data.stats.outstandingBalance)}
-            helper="ยอดที่ยังค้างชำระของรายการรายได้ในช่วงที่เลือก (ลดลงถือว่าดีขึ้น)"
+            value={analyticsWholeMoney(kpis.outstandingBalance)}
+            helper={outlook
+              ? "ยอดที่ยังไม่ได้รับชำระ รวมยอดคงเหลือของการจองล่วงหน้าในเดือนนี้"
+              : "ยอดที่ยังค้างชำระของรายการรายได้ในช่วงที่เลือก (ลดลงถือว่าดีขึ้น)"}
             change={data.stats.changes.outstandingBalance}
             lowerIsBetter
             previousValue={prev ? analyticsWholeMoney(prev.outstandingBalance) : null}
-            showComparison={showComparison}
-            comparisonHasData={comparisonHasData}
+            showComparison={showKpiComparison}
+            showChangeBadges={showChangeBadges}
+            comparisonHasData={kpiComparisonHasData}
           />
           <AnalyticsKpiCard
             label="Occupancy"
-            value={`${data.stats.occupancy.toFixed(1)}%`}
+            value={`${kpis.occupancy.toFixed(1)}%`}
             helper="สัดส่วนความจุเตียงที่ขายได้ต่อคืนในช่วงวันที่เสร็จสิ้นแล้ว"
             guideId="occupancy"
+            monthOutlook={!!outlook}
             change={data.stats.changes.occupancy}
             unit="pts"
             previousValue={prev ? `${prev.occupancy.toFixed(1)}%` : null}
-            showComparison={showComparison}
-            comparisonHasData={comparisonHasData}
+            showComparison={showKpiComparison}
+            showChangeBadges={showChangeBadges}
+            comparisonHasData={kpiComparisonHasData}
           />
           <AnalyticsKpiCard
             label="RevPAB"
-            value={analyticsWholeMoney(data.stats.revpab)}
+            value={analyticsWholeMoney(kpis.revpab)}
             helper="รายได้ค่าห้องสุทธิ (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน)"
             guideId="revpab"
+            monthOutlook={!!outlook}
             change={data.stats.changes.revpab}
             previousValue={prev ? analyticsWholeMoney(prev.revpab) : null}
-            showComparison={showComparison}
-            comparisonHasData={comparisonHasData}
+            showComparison={showKpiComparison}
+            showChangeBadges={showChangeBadges}
+            comparisonHasData={kpiComparisonHasData}
           />
           <AnalyticsKpiCard
             label="ADR"
-            value={analyticsWholeMoney(data.stats.adr)}
+            value={analyticsWholeMoney(kpis.adr)}
             helper="Average Daily Rate = รายได้ค่าห้องสุทธิ (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) ÷ จำนวน bed-nights ที่ขายได้"
             guideId="adr"
+            monthOutlook={!!outlook}
             change={data.stats.changes.adr}
             previousValue={prev ? analyticsWholeMoney(prev.adr) : null}
-            showComparison={showComparison}
-            comparisonHasData={comparisonHasData}
+            showComparison={showKpiComparison}
+            showChangeBadges={showChangeBadges}
+            comparisonHasData={kpiComparisonHasData}
           />
         </div>
       </section>
@@ -265,7 +289,7 @@ const AnalyticsOverviewTab = ({
           <ResponsiveContainer width="100%" height={280}>
             <ComposedChart
               data={chartData}
-              barCategoryGap="26%"
+              barCategoryGap={dailyTrend ? "40%" : "26%"}
               margin={{ top: 16, right: 16, bottom: 0, left: 0 }}
             >
               <CartesianGrid
@@ -349,21 +373,23 @@ const AnalyticsOverviewTab = ({
                 <>
                   <Bar
                     dataKey="historicalValue"
+                    stackId="revenue"
                     name={activeMetric.label}
                     fill="var(--primary-color)"
                     radius={[8, 8, 0, 0]}
-                    maxBarSize={26}
+                    maxBarSize={dailyTrend ? 10 : 26}
                   />
                   {hasFutureSeries && (
                     <Bar
                       dataKey="futureValue"
+                      stackId="revenue"
                       name="On-the-books"
                       fill="color-mix(in srgb, var(--primary-color) 20%, #ffffff)"
                       stroke="var(--primary-color)"
                       strokeDasharray="4 3"
                       strokeWidth={1.5}
                       radius={[8, 8, 0, 0]}
-                      maxBarSize={26}
+                      maxBarSize={dailyTrend ? 10 : 26}
                     />
                   )}
                 </>
@@ -415,7 +441,7 @@ const AnalyticsOverviewTab = ({
       <section className="analytics__detailPanel" aria-labelledby="analytics-overview-breakdown">
         <div className="analytics__detailHeader">
           <h2 className="analytics__title" id="analytics-overview-breakdown">
-            สัดส่วนรายได้
+            {outlook ? "สัดส่วนรายได้จริง" : "สัดส่วนรายได้"}
             <AnalyticsInfo
               guideId="revenue_breakdown"
               description={`สัดส่วนรายได้ตามประเภทบริการ · วงแหวนแสดงรายการยอดบวก ยอดติดลบแสดงแยกในรายการด้านข้าง · ยอดรวมหลังปรับปรุง ${analyticsMoney(data.totalRevenue)}`}
@@ -459,15 +485,22 @@ const AnalyticsOverviewTab = ({
                 />
               </PieChart>
             </ResponsiveContainer>
-            <button
-              className="analytics__donutLabel"
-              type="button"
-              onClick={() => onOpenRevenueBreakdown()}
-              aria-label={`ดูรายละเอียดรายได้จริง ${periodLabel}`}
-            >
-              <strong>{analyticsWholeMoney(data.totalRevenue)}</strong>
-              <span>Total Revenue</span>
-            </button>
+            {canOpenActualBreakdown ? (
+              <button
+                className="analytics__donutLabel"
+                type="button"
+                onClick={() => onOpenRevenueBreakdown()}
+                aria-label={`ดูรายละเอียดรายได้จริง ${actualPeriodLabel}`}
+              >
+                <strong>{analyticsWholeMoney(data.totalRevenue)}</strong>
+                <span>Total Revenue</span>
+              </button>
+            ) : (
+              <div className="analytics__donutLabel">
+                <strong>{analyticsWholeMoney(data.totalRevenue)}</strong>
+                <span>Total Revenue</span>
+              </div>
+            )}
           </div>
           <dl className="analytics__revenueList">
             {data.revenueGroups.map((group) => {
@@ -476,7 +509,7 @@ const AnalyticsOverviewTab = ({
               return (
                 <div key={group.label}>
                   <dt>
-                    {group.groupKey ? (
+                    {group.groupKey && canOpenActualBreakdown ? (
                       <button
                         className="analytics__categoryButton"
                         type="button"
@@ -515,21 +548,24 @@ const AnalyticsOverviewTab = ({
             })}
           </dl>
         </div>
-        <div className="analytics__breakdownFooter">
-          <span className="analytics__breakdownPeriod">{periodLabel}</span>
-          <button
-            type="button"
-            className="analytics__linkAction"
-            onClick={() => onOpenRevenueBreakdown()}
-          >
-            ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
-          </button>
-        </div>
+        {canOpenActualBreakdown && (
+          <div className="analytics__breakdownFooter">
+            <span className="analytics__breakdownPeriod">{actualPeriodLabel}</span>
+            <button
+              type="button"
+              className="analytics__linkAction"
+              onClick={() => onOpenRevenueBreakdown()}
+            >
+              ดูรายละเอียดจริง <i className="bx bx-chevron-right" aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </section>
 
       <AnalyticsForwardOutlook
         upcomingMonths={data.upcomingMonths}
         today={data.period.today}
+        remainingRevenue={outlook ? data.onTheBooks?.stayRevenue : undefined}
         headingId="analytics-overview-upcoming"
       />
     </>

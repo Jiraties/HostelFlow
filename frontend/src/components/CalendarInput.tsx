@@ -28,6 +28,10 @@ type PickerState = {
   container: Element;
 };
 
+const focusCalendarDay = (button: HTMLButtonElement | null) => {
+  button?.focus({ preventScroll: true });
+};
+
 export const CalendarInput = ({
   value,
   onChange,
@@ -95,6 +99,7 @@ export const CalendarInput = ({
 
   useEffect(() => {
     if (!open) return;
+    const anchor = triggerRef.current?.getBoundingClientRect();
     const outside = (event: Event) => {
       if (event.target instanceof Node && !triggerRef.current?.contains(event.target) && !panelRef.current?.contains(event.target)) setPicker((current) => current ? { ...current, open: false } : null);
     };
@@ -108,6 +113,9 @@ export const CalendarInput = ({
     const closeOnResize = () => setPicker((current) => current ? { ...current, open: false } : null);
     const closeOnScroll = (event: Event) => {
       if (event.target instanceof Node && panelRef.current?.contains(event.target)) return;
+      const currentAnchor = triggerRef.current?.getBoundingClientRect();
+      // The dashboard can dispatch a scroll event without moving the trigger.
+      if (anchor && currentAnchor && anchor.top === currentAnchor.top && anchor.left === currentAnchor.left) return;
       setPicker((current) => current ? { ...current, open: false } : null);
     };
     document.addEventListener("pointerdown", outside);
@@ -129,7 +137,10 @@ export const CalendarInput = ({
   const focusDay = (date: Dayjs) => {
     if (!calendarValueInBounds(date, minimum, maximum, "date")) return;
     updateView(date);
-    window.requestAnimationFrame(() => panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${formatCalendarKey(date, "date")}"]`)?.focus());
+    window.requestAnimationFrame(() => {
+      const day = panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${formatCalendarKey(date, "date")}"]`);
+      day?.focus({ preventScroll: true });
+    });
   };
 
   return (
@@ -203,7 +214,8 @@ export const CalendarInput = ({
                     aria-label={date.format("D MMMM YYYY")}
                     aria-pressed={Boolean(isSelected)}
                     disabled={!calendarValueInBounds(date, minimum, maximum, "date")}
-                    autoFocus={isSelected || (!selected?.isSame(picker.viewMonth, "month") && date.isSame(picker.viewMonth, "day"))}
+                    ref={isSelected || (!selected?.isSame(picker.viewMonth, "month") && date.isSame(picker.viewMonth, "day"))
+                      ? focusCalendarDay : undefined}
                     onClick={() => select(date)}
                     onKeyDown={(event) => {
                       const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];

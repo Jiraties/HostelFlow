@@ -100,7 +100,7 @@ export const computePresetRange = (
   if (preset === "this_month") {
     return { startDate: `${currentMonth}-01`, endDate: monthLastDayKey(currentMonth) };
   }
-  if (preset === "last_month") {
+  if (preset === "last_month" || preset === "month") {
     return { startDate: `${lastCompletedMonth}-01`, endDate: monthLastDayKey(lastCompletedMonth) };
   }
   if (preset === "last_3m") {
@@ -161,7 +161,7 @@ export const shiftAnalyticsPeriod = (
     if (span === 1) {
       if (nextStartMonth === currentMonth) nextPreset = "this_month";
       else if (nextStartMonth === lastCompletedMonth) nextPreset = "last_month";
-      else nextPreset = "custom";
+      else if (preset !== "custom") nextPreset = "month";
     }
     return { startDate: nextStart, endDate: nextEnd, preset: nextPreset };
   }

@@ -33,13 +33,15 @@ const THAI_DOW_LABELS: Record<string, string> = {
 
 const AnalyticsOccupancyTab = ({
   data,
+  showChangeBadges,
   periodLabel,
 }: {
   data: AnalyticsResponse;
+  showChangeBadges: boolean;
   periodLabel: string;
 }) => {
   const [dowMetric, setDowMetric] = useState<"occupancy" | "revenue">("occupancy");
-  const showComparison = data.comparison.enabled && data.comparison.hasData;
+  const showComparisonChanges = showChangeBadges && data.comparison.enabled && data.comparison.hasData;
   const dowData = data.dayOfWeek.map((d) => ({
     ...d,
     thaiLabel: THAI_DOW_LABELS[d.label] ?? d.label,
@@ -94,7 +96,7 @@ const AnalyticsOccupancyTab = ({
                     <dt>{isPrivate ? "Room Occupancy" : "Bed Occupancy"}</dt>
                     <dd>
                       <strong>{primaryOccupancy.toFixed(1)}%</strong>
-                      {showComparison && (
+                      {showComparisonChanges && (
                         <AnalyticsChangeBadge value={item.changes[0] ?? null} unit="pts" emptyLabel="—" />
                       )}
                     </dd>
@@ -103,7 +105,7 @@ const AnalyticsOccupancyTab = ({
                     <dt>รายได้ค่าห้อง</dt>
                     <dd>
                       <strong>{analyticsWholeMoney(item.revenue)}</strong>
-                      {showComparison && (
+                      {showComparisonChanges && (
                         <AnalyticsChangeBadge value={item.changes[1] ?? null} emptyLabel="—" />
                       )}
                     </dd>
@@ -112,7 +114,7 @@ const AnalyticsOccupancyTab = ({
                     <dt>{item.rateLabel}</dt>
                     <dd>
                       <strong>{analyticsWholeMoney(item.rate)}</strong>
-                      {showComparison && (
+                      {showComparisonChanges && (
                         <AnalyticsChangeBadge value={item.changes[2] ?? null} emptyLabel="—" />
                       )}
                     </dd>
@@ -207,7 +209,7 @@ const AnalyticsOccupancyTab = ({
                     <div className="analytics__inlineBarCell">
                       <span className="analytics__tableMetric">
                         {group.occupancy.toFixed(1)}%
-                        {showComparison && (
+                        {showComparisonChanges && (
                           <AnalyticsChangeBadge value={group.occupancyChange} unit="pts" emptyLabel="—" />
                         )}
                       </span>

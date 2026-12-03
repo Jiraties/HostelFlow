@@ -70,6 +70,9 @@ export type ResolvedAnalyticsPeriod = {
   previousStart: Date | null;
   previousEnd: Date | null;
   previousDays: number;
+  /** Calendar-month basis for the live summary, independent of the elapsed-days chart. */
+  isCurrentMonthOutlook: boolean;
+  monthOutlookComparison: { month: string; start: Date; end: Date } | null;
   /** Legacy fields kept for backwards compatibility. */
   month: string;
   previousMonth: string;
@@ -320,6 +323,12 @@ export const resolveAnalyticsPeriod = (
 
   // Live Forward Outlook is ALWAYS anchored to today in Asia/Bangkok (3 calendar months: current, +1, +2)
   const liveCurrentMonth = today.slice(0, 7);
+  const isCurrentMonthOutlook = hasFuturePortion && month === liveCurrentMonth &&
+    fullCalendarMonthSpan(requestedStartDate, requestedEndDate) === 1;
+  const outlookComparisonMonth = isCurrentMonthOutlook && compare !== "none"
+    ? shiftBusinessMonth(liveCurrentMonth, compare === "yoy" ? -12 : -1)
+    : null;
+  const outlookComparisonBounds = outlookComparisonMonth && businessMonthBounds(outlookComparisonMonth);
   const liveMonthPlus2 = shiftBusinessMonth(liveCurrentMonth, 2);
   const liveOutlookEnd = businessMonthBounds(liveMonthPlus2)!.end;
   const legacyOutlookEnd = new Date(
@@ -354,6 +363,10 @@ export const resolveAnalyticsPeriod = (
     previousStart: prevBounds?.start ?? null,
     previousEnd: prevBounds?.end ?? null,
     previousDays: prevBounds?.days ?? 0,
+    isCurrentMonthOutlook,
+    monthOutlookComparison: outlookComparisonMonth && outlookComparisonBounds
+      ? { month: outlookComparisonMonth, ...outlookComparisonBounds }
+      : null,
     month,
     previousMonth,
     nextMonth,

@@ -1,4 +1,5 @@
 export type AnalyticsPreset =
+  | "month"
   | "this_month"
   | "last_month"
   | "last_3m"
@@ -172,6 +173,23 @@ export type AnalyticsOnTheBooks = {
   bookingsCount: number;
 };
 
+type AnalyticsMonthOutlookMetrics = {
+  totalRevenue: number;
+  collectedRevenue: number;
+  outstandingBalance: number;
+  collectionRate: number;
+  roomRevenue: number;
+  serviceRevenue: number;
+  otherRevenue: number;
+  occupancy: number;
+  adr: number;
+  revpab: number;
+};
+
+export type AnalyticsMonthOutlook = AnalyticsMonthOutlookMetrics & {
+  previous: (AnalyticsMonthOutlookMetrics & { month: string }) | null;
+};
+
 export type AnalyticsResponse = {
   month: string;
   previousMonth: string;
@@ -260,6 +278,7 @@ export type AnalyticsResponse = {
       bookingsCount: number | null;
     };
   };
+  monthOutlook?: AnalyticsMonthOutlook | null;
   onTheBooks: AnalyticsOnTheBooks | null;
   dailyTrend: {
     date: string;

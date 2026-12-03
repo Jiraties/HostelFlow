@@ -16,7 +16,7 @@ Per owner requirements, HostelFlow uses a simplified management reporting conven
 - **Services, extras, and standalone sales** (including Slow Boat and tours) are attributed to the **transaction date** (`transaction.createdAt`). Third-party services are entered into HostelFlow at the hostel's own net revenue share; no further operator or OTA commission deductions are invented.
 - **No-show fees** and **cancellation fees** are legitimate business revenue when the hostel has an established entitlement to retain them, and are reported separately from accommodation revenue.
 - **Refundable deposits** (`deposit`, `depositRefund`) are liability movements and are **excluded** from Total Revenue.
-- **Future reservations** are reported separately as **On-the-Books Revenue** and are never silently mixed into historical Total Revenue.
+- **Future reservations** are shown separately as **On-the-Books Revenue** in the Analytics trend and historical reporting. Analytics labels its open calendar-month summary when it combines actuals and existing bookings.
 
 ---
 
@@ -68,7 +68,8 @@ Blanket exclusion of cancelled and no-show bookings is prohibited. Instead, the 
 1. **Total Revenue (`totalRevenue`):** Net recognized revenue for completed reporting dates in the selected period, including both collected and unpaid revenue.
 2. **Collected Payments (`collectedRevenue`):** The portion of Total Revenue in the selected period that has actually been paid (`OTA`, `Cash`, `Card`, `Transfer`), excluding `Unpaid` balances and refundable deposits.
 3. **Outstanding Balance (`unpaidRevenue`):** The unpaid receivable portion of Total Revenue (`Total Revenue - Collected Payments` for positive revenue items).
-4. **On-the-Books Revenue (`onTheBooks.stayRevenue`):** Revenue associated with existing reservations scheduled for today or future dates, always displayed separately from historical Total Revenue.
+4. **On-the-Books Revenue (`onTheBooks.stayRevenue`):** Revenue associated with existing reservations scheduled for today or future dates, displayed separately from historical Total Revenue in the trend.
+5. **Analytics full-month outlook (`monthOutlook`):** For the entire open Bangkok calendar month, the summary cards show actuals through the latest completed day plus revenue from bookings already on the books. Collected and Outstanding cover the same dates and use payments already recorded and the remaining balances on that revenue, including advance payments. ADR and RevPAB use net room revenue divided by sold or available bed-nights for the whole month, respectively. Occupancy uses sold and reserved bed-nights against the same full-month inventory. Summary comparisons use the full comparison month, and the daily chart compares completed days. The overview total opens the full-month Financial Breakdown. Historical detail panels use the completed-day window.
 
 ---
 

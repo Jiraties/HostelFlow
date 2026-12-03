@@ -4,20 +4,25 @@ import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
 import AnalyticsFormulaModal from "./AnalyticsFormulaModal";
 import {
   ANALYTICS_METRIC_GUIDES,
+  ANALYTICS_MONTH_OUTLOOK_GUIDES,
   type AnalyticsMetricGuideId,
 } from "./analyticsMetricGuides";
 
 export const AnalyticsInfo = ({
   description,
   guideId,
+  monthOutlook = false,
 }: {
   description: string;
   guideId?: AnalyticsMetricGuideId;
+  monthOutlook?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
 
   if (guideId) {
-    const guide = ANALYTICS_METRIC_GUIDES[guideId];
+    const guide = monthOutlook
+      ? { ...ANALYTICS_METRIC_GUIDES[guideId], ...ANALYTICS_MONTH_OUTLOOK_GUIDES[guideId] }
+      : ANALYTICS_METRIC_GUIDES[guideId];
     return (
       <>
         <button
@@ -58,12 +63,14 @@ export type AnalyticsKpiCardProps = {
   value: string;
   helper: string;
   guideId?: AnalyticsMetricGuideId;
+  monthOutlook?: boolean;
   subtext?: string;
   change?: number | null;
   unit?: "%" | "pts";
   lowerIsBetter?: boolean;
   previousValue?: string | null;
   showComparison?: boolean;
+  showChangeBadges?: boolean;
   comparisonHasData?: boolean;
   compactValue?: boolean;
   onClick?: () => void;
@@ -75,12 +82,14 @@ const AnalyticsKpiCard = ({
   value,
   helper,
   guideId,
+  monthOutlook,
   subtext,
   change = null,
   unit = "%",
   lowerIsBetter = false,
   previousValue = null,
   showComparison = false,
+  showChangeBadges = true,
   comparisonHasData = true,
   compactValue = false,
   onClick,
@@ -101,7 +110,7 @@ const AnalyticsKpiCard = ({
     )}
     <div className="analytics__statHeader">
       <p className="analytics__statLabel">{label}</p>
-      <AnalyticsInfo description={helper} guideId={guideId} />
+      <AnalyticsInfo description={helper} guideId={guideId} monthOutlook={monthOutlook} />
     </div>
     <strong
       className={`analytics__statValue${compactValue ? " analytics__statValue--compact" : ""}`}
@@ -109,16 +118,18 @@ const AnalyticsKpiCard = ({
       {value}
     </strong>
     {subtext && <span className="analytics__statSubtext">{subtext}</span>}
-    {showComparison && (
+    {showComparison && (showChangeBadges || (comparisonHasData && previousValue !== null)) && (
       <div className="analytics__comparison">
         {comparisonHasData ? (
           <>
-            <AnalyticsChangeBadge
-              value={change}
-              unit={unit}
-              lowerIsBetter={lowerIsBetter}
-              emptyLabel="ไม่มีฐานเทียบ"
-            />
+            {showChangeBadges && (
+              <AnalyticsChangeBadge
+                value={change}
+                unit={unit}
+                lowerIsBetter={lowerIsBetter}
+                emptyLabel="ไม่มีฐานเทียบ"
+              />
+            )}
             {previousValue !== null && (
               <span className="analytics__change--versus">ก่อนหน้า {previousValue}</span>
             )}

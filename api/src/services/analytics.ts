@@ -6,7 +6,7 @@ import {
   type ExpectedStayRevenueEntry,
   type ExpectedStayRevenueSummary,
 } from "../helpers/expectedStayRevenueHelpers";
-import { fromSatang } from "../helpers/canonicalRevenue";
+import { fromSatang, summarizeCanonicalRevenue, type CanonicalRevenueSummary } from "../helpers/canonicalRevenue";
 import {
   assignmentBoundary,
   bookingKeepsRoomForOccupancy,
@@ -207,6 +207,22 @@ const summarizeIndexedOccupancy = (
     roomOccupancyRate: availableRoomNights > 0 ? soldRoomNights / availableRoomNights : 0,
   };
 };
+
+const summarizeMonthOutlookMetrics = (
+  revenue: CanonicalRevenueSummary,
+  occupancy: ReturnType<typeof summarizeIndexedOccupancy>,
+) => ({
+  totalRevenue: revenue.totalRevenue,
+  collectedRevenue: revenue.collectedRevenue,
+  outstandingBalance: revenue.unpaidRevenue,
+  collectionRate: revenue.totalRevenue > 0 ? percent(revenue.collectedRevenue / revenue.totalRevenue) : 0,
+  roomRevenue: revenue.accommodationRevenue,
+  serviceRevenue: revenue.byGroup.services,
+  otherRevenue: revenue.byGroup.other,
+  occupancy: percent(occupancy.occupancyRate),
+  adr: occupancy.soldBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.soldBedNights) : 0,
+  revpab: occupancy.availableBedNights > 0 ? money(revenue.accommodationRevenue / occupancy.availableBedNights) : 0,
+});
 
 const channelSummary = (entries: ExpectedStayRevenueEntry[]) => {
   const channels = new Map<string, { ids: Set<string>; revenue: number; nights: number }>();
@@ -560,6 +576,8 @@ export const buildRangeAnalytics = (
     previousStart,
     previousEnd,
     previousDays,
+    isCurrentMonthOutlook,
+    monthOutlookComparison,
     month,
     previousMonth,
     nextMonth,
@@ -588,11 +606,33 @@ export const buildRangeAnalytics = (
     { start: requestedStart, end: legacyOutlookEnd },
     { start: liveCurrentMonthStart, end: liveOutlookEnd },
   ];
-  if (comparisonEnabled && previousStart && previousEnd) {
+  if (monthOutlookComparison) {
+    occupancyWindows.push(monthOutlookComparison);
+  } else if (comparisonEnabled && previousStart && previousEnd) {
     occupancyWindows.push({ start: previousStart, end: previousEnd });
   }
 
   const occupiedByDay = buildOccupiedRoomsIndex(records, occupancyWindows);
+
+  const previousOutlook = monthOutlookComparison
+    ? (() => {
+        const { month: comparisonMonth, start: comparisonStart, end: comparisonEnd } = monthOutlookComparison;
+        const revenue = summarizeCanonicalRevenue(records, comparisonStart, comparisonEnd);
+        const occupancy = summarizeIndexedOccupancy(occupiedByDay, comparisonStart, comparisonEnd);
+        return revenue.entries.length || occupancy.soldBedNights
+          ? { month: comparisonMonth, ...summarizeMonthOutlookMetrics(revenue, occupancy) }
+          : null;
+      })()
+    : null;
+  const monthOutlook = isCurrentMonthOutlook
+    ? {
+        ...summarizeMonthOutlookMetrics(
+          summarizeCanonicalRevenue(records, requestedStart, requestedEnd),
+          summarizeIndexedOccupancy(occupiedByDay, requestedStart, requestedEnd),
+        ),
+        previous: previousOutlook,
+      }
+    : null;
 
   const occupancy = hasCompletedDays
     ? summarizeIndexedOccupancy(occupiedByDay, start, end)
@@ -1537,6 +1577,7 @@ export const buildRangeAnalytics = (
           : null,
       },
     },
+    monthOutlook,
     onTheBooks,
     dailyTrend,
     trendSeries: {

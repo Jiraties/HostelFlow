@@ -41,12 +41,13 @@ type ChannelSortKey =
   | "cancellationRate"
   | "share";
 
-const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
+const AnalyticsChannelsTab = ({ data, showChangeBadges }: { data: AnalyticsResponse; showChangeBadges: boolean }) => {
   const [sortKey, setSortKey] = useState<ChannelSortKey>("revenue");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const showComparison = data.comparison.enabled;
   const comparisonHasData = data.comparison.hasData;
+  const showComparisonChanges = showChangeBadges && showComparison && comparisonHasData;
   const prev = data.stats.previous;
   const { bookingBehavior, guestOrigins } = data;
   const totalChannelRevenue = data.channels.reduce(
@@ -137,6 +138,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
               prev ? prev.bookingsCount.toLocaleString("en-US") : null
             }
             showComparison={showComparison}
+            showChangeBadges={showChangeBadges}
             comparisonHasData={comparisonHasData}
             compactValue
           />
@@ -169,6 +171,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
                 : null
             }
             showComparison={showComparison}
+            showChangeBadges={showChangeBadges}
             comparisonHasData={comparisonHasData}
             compactValue
           />
@@ -182,6 +185,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
             unit="pts"
             previousValue={prev ? `${prev.extensionRate.toFixed(1)}%` : null}
             showComparison={showComparison}
+            showChangeBadges={showChangeBadges}
             comparisonHasData={comparisonHasData}
             compactValue
           />
@@ -248,7 +252,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
                     <td>
                       <span className="analytics__tableMetric">
                         {channel.bookings}
-                        {showComparison && comparisonHasData && (
+                        {showComparisonChanges && (
                           <AnalyticsChangeBadge
                             value={channel.change}
                             emptyLabel="—"
@@ -259,7 +263,7 @@ const AnalyticsChannelsTab = ({ data }: { data: AnalyticsResponse }) => {
                     <td>
                       <span className="analytics__tableMetric">
                         {analyticsMoney(channel.revenue)}
-                        {showComparison && comparisonHasData && (
+                        {showComparisonChanges && (
                           <AnalyticsChangeBadge
                             value={channel.revenueChange}
                             emptyLabel="—"

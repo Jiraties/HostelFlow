@@ -1,15 +1,17 @@
 import { Link } from "react-router";
 import type { AnalyticsUpcomingMonth } from "../types/analytics";
-import { analyticsFullDateLabel, analyticsMonthLabel } from "../helpers/analyticsFormatting";
+import { analyticsFullDateLabel, analyticsMonthLabel, analyticsWholeMoney } from "../helpers/analyticsFormatting";
 import { AnalyticsInfo } from "./AnalyticsKpiCard";
 
 const AnalyticsForwardOutlook = ({
   upcomingMonths,
   today,
+  remainingRevenue,
   headingId = "analytics-upcoming-occupancy",
 }: {
   upcomingMonths: AnalyticsUpcomingMonth[];
   today: string;
+  remainingRevenue?: number;
   headingId?: string;
 }) => (
   <section className="analytics__detailPanel" aria-labelledby={headingId}>
@@ -86,6 +88,12 @@ const AnalyticsForwardOutlook = ({
                 <dt>ยังว่าง</dt>
                 <dd>{item.remainingAvailableBedNights.toLocaleString("en-US")} bednights</dd>
               </div>
+              {item.isCurrentMonth && remainingRevenue !== undefined && (
+                <div>
+                  <dt>รายได้ตามการจอง</dt>
+                  <dd>{analyticsWholeMoney(remainingRevenue)}</dd>
+                </div>
+              )}
             </dl>
           </article>
         );

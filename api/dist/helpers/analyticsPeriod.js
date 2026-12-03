@@ -208,6 +208,12 @@ const resolveAnalyticsPeriod = (input, now = new Date()) => {
     const nextMonthBounds = (0, businessDateHelpers_1.businessMonthBounds)(nextMonth);
     // Live Forward Outlook is ALWAYS anchored to today in Asia/Bangkok (3 calendar months: current, +1, +2)
     const liveCurrentMonth = today.slice(0, 7);
+    const isCurrentMonthOutlook = hasFuturePortion && month === liveCurrentMonth &&
+        (0, businessDateHelpers_1.fullCalendarMonthSpan)(requestedStartDate, requestedEndDate) === 1;
+    const outlookComparisonMonth = isCurrentMonthOutlook && compare !== "none"
+        ? (0, businessDateHelpers_1.shiftBusinessMonth)(liveCurrentMonth, compare === "yoy" ? -12 : -1)
+        : null;
+    const outlookComparisonBounds = outlookComparisonMonth && (0, businessDateHelpers_1.businessMonthBounds)(outlookComparisonMonth);
     const liveMonthPlus2 = (0, businessDateHelpers_1.shiftBusinessMonth)(liveCurrentMonth, 2);
     const liveOutlookEnd = (0, businessDateHelpers_1.businessMonthBounds)(liveMonthPlus2).end;
     const legacyOutlookEnd = new Date(Math.max(requestedBounds.end.getTime() + 90 * businessDateHelpers_1.BUSINESS_DAY_MS, nextMonthBounds.end.getTime()));
@@ -239,6 +245,10 @@ const resolveAnalyticsPeriod = (input, now = new Date()) => {
         previousStart: prevBounds?.start ?? null,
         previousEnd: prevBounds?.end ?? null,
         previousDays: prevBounds?.days ?? 0,
+        isCurrentMonthOutlook,
+        monthOutlookComparison: outlookComparisonMonth && outlookComparisonBounds
+            ? { month: outlookComparisonMonth, ...outlookComparisonBounds }
+            : null,
         month,
         previousMonth,
         nextMonth,

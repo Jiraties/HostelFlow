@@ -494,3 +494,23 @@ export const ANALYTICS_METRIC_GUIDES: Record<
     summary: "อันดับสัญชาติของแขกที่เข้าพัก โดยไม่เปิดเผยข้อมูลส่วนบุคคล",
   },
 };
+
+export const ANALYTICS_MONTH_OUTLOOK_GUIDES: Partial<
+  Record<AnalyticsMetricGuideId, Pick<AnalyticsMetricGuide, "summary" | "included" | "excluded">>
+> = {
+  total_revenue: {
+    summary: "รายได้จริงถึงวันที่ปิดแล้ว รวมกับมูลค่าการจองที่มีอยู่สำหรับวันที่เหลือของเดือน",
+    included: ANALYTICS_METRIC_GUIDES.total_revenue.included,
+    excluded: ["เงินมัดจำที่ต้องคืนแขก", "การจองที่ Void", "ยอดคาดการณ์จากการจองที่ยังไม่มี"],
+  },
+  occupancy: {
+    summary: "คืนเตียงที่ขายแล้วและจองไว้ เทียบกับคืนเตียงพร้อมขายทั้งเดือน",
+    included: ["การเข้าพักจริงและการจองล่วงหน้าที่มีอยู่ (ห้องส่วนตัวนับเต็มความจุเตียงของห้อง)"],
+    excluded: ["การจองที่ยกเลิก, No-Show และ Void", "ห้องที่ปิดซ่อมบำรุงหรือใช้ภายใน (Room Blocks)"],
+  },
+  adr: {
+    summary: "รายได้ค่าห้องสุทธิทั้งเดือนต่อคืนเตียงที่ขายแล้วหรือจองไว้",
+    included: ANALYTICS_METRIC_GUIDES.adr.included,
+    excluded: ANALYTICS_METRIC_GUIDES.adr.excluded,
+  },
+};

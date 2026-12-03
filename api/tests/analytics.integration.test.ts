@@ -9,6 +9,7 @@ import Booking from "../src/models/booking";
 import StandaloneSale from "../src/models/standaloneSale";
 import RoomBlock from "../src/models/roomBlock";
 import User from "../src/models/user";
+import { businessDateKey, businessMonthDateRange, shiftBusinessDateKey, shiftBusinessMonth } from "../src/helpers/businessDateHelpers";
 import { syntheticAnalyticsBooking, syntheticDate as date } from "./fixtures/analyticsFixtures";
 
 let database: MongoMemoryServer;
@@ -126,6 +127,66 @@ test("previous-month comparisons and month switching come from database records"
   assert.equal(august.stats.stayRevenue, 450);
   assert.equal(august.dailyTrend.length, 31);
   assert.equal(september.dailyTrend.length, 30);
+});
+
+test("open-month summary reads the full comparison month and matches its finance drilldown", async () => {
+  const today = businessDateKey(new Date());
+  const month = today.slice(0, 7);
+  const priorMonth = shiftBusinessMonth(month, -1);
+  const priorDay = businessMonthDateRange(priorMonth)!.endDate;
+  const priorCheckout = shiftBusinessDateKey(priorDay, 1);
+  const checkout = shiftBusinessDateKey(today, 1);
+  const current = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-OPEN-MONTH-BOOKING",
+    checkIn: date(today),
+    checkOut: date(checkout),
+    roomStays: [{ from: date(today), to: date(checkout), roomIds: ["Siesta 1"] }],
+  });
+  current.commercialSegments[0].from = current.checkIn;
+  current.commercialSegments[0].to = current.checkOut;
+  current.transactions.push({
+    _id: "synthetic-open-month-prepayment",
+    type: "settlementCharge",
+    paymentMethod: "Card",
+    amount: 300,
+    relatedTransactionId: "synthetic-charge",
+    createdAt: date(shiftBusinessDateKey(today, -1)),
+  });
+  await Booking.collection.insertOne(current);
+  await StandaloneSale.collection.insertOne({
+    saleId: "SYNTHETIC-PRIOR-MONTH-END",
+    transactions: [{ type: "laundry", paymentMethod: "Cash", amount: 110, createdAt: date(priorDay) }],
+  });
+  const prior = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-PRIOR-MONTH-END-STAY",
+    checkIn: date(priorDay),
+    checkOut: date(priorCheckout),
+    roomStays: [{ from: date(priorDay), to: date(priorCheckout), roomIds: ["Siesta 1"] }],
+  });
+  prior.commercialSegments[0].from = prior.checkIn;
+  prior.commercialSegments[0].to = prior.checkOut;
+  await Booking.collection.insertOne(prior);
+
+  const response = await get("/bookings/analytics?preset=this_month");
+  assert.equal(response.status, 200);
+  const analytics = await response.json() as ReturnType<typeof import("../src/services/analytics").buildRangeAnalytics>;
+  assert.equal(analytics.stats.totalRevenue, 0);
+  assert.equal(analytics.onTheBooks?.stayRevenue, 900);
+  assert.equal(analytics.monthOutlook?.previous?.month, priorMonth);
+  assert.equal(analytics.monthOutlook?.previous?.totalRevenue, 1010);
+  assert.equal(analytics.monthOutlook?.previous?.adr, 900);
+
+  const nextStart = shiftBusinessMonth(month, 1) + "-01";
+  const drilldown = await get(`/finance/expected-stay-revenue-breakdown?startDate=${month}-01&endDate=${nextStart}`);
+  assert.equal(drilldown.status, 200);
+  const { totals } = await drilldown.json() as {
+    totals: { expectedStayRevenue: number; collectedRevenue: number; unpaidRevenue: number };
+  };
+  assert.equal(analytics.monthOutlook?.totalRevenue, totals.expectedStayRevenue);
+  assert.equal(analytics.monthOutlook?.collectedRevenue, totals.collectedRevenue);
+  assert.equal(analytics.monthOutlook?.outstandingBalance, totals.unpaidRevenue);
+  assert.equal(analytics.monthOutlook?.collectedRevenue, 300);
+  assert.equal(analytics.monthOutlook?.outstandingBalance, 600);
 });
 
 test("approved standalone corrections reconcile analytics with operational drilldown", async () => {

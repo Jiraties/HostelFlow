@@ -383,6 +383,21 @@ test("historical KPIs exclude future reservations, onTheBooks captures them, and
   futureStay.commercialSegments[0].to = date("2026-12-22");
   futureStay.transactions[0].amount = 1500;
   futureStay.transactions[0].paymentMethod = "Unpaid";
+  futureStay.transactions.push(
+    { _id: "synthetic-advance-payment", type: "settlementCharge", paymentMethod: "Card", amount: 600.25,
+      relatedTransactionId: "synthetic-charge", createdAt: date("2026-12-10") },
+    { _id: "synthetic-refund-deposit", type: "deposit", paymentMethod: "Cash", amount: 200,
+      createdAt: date("2026-12-10") },
+  );
+
+  const priorLateStay = fixture({
+    bookingId: "SYNTHETIC-PRIOR-LATE",
+    checkIn: date("2026-11-26"),
+    checkOut: date("2026-11-28"),
+    roomStays: [{ from: date("2026-11-26"), to: date("2026-11-28"), roomIds: ["Balcony"] }],
+  });
+  priorLateStay.commercialSegments[0].from = priorLateStay.checkIn;
+  priorLateStay.commercialSegments[0].to = priorLateStay.checkOut;
 
   // Live January reservation (must appear in upcomingMonths even when viewing historical August)
   const janStay = fixture({
@@ -395,7 +410,7 @@ test("historical KPIs exclude future reservations, onTheBooks captures them, and
   janStay.commercialSegments[0].to = date("2027-01-10");
 
   const decReport = buildRangeAnalytics(
-    [pastStay, futureStay, janStay],
+    [pastStay, futureStay, priorLateStay, janStay],
     [],
     { preset: "this_month", compare: "previous" },
     dec15,
@@ -406,11 +421,28 @@ test("historical KPIs exclude future reservations, onTheBooks captures them, and
   assert.equal(decReport.stats.outstandingBalance, 0);
   assert.equal(decReport.onTheBooks?.stayRevenue, 1500);
   assert.equal(decReport.onTheBooks?.reservedBedNights, 2);
+  assert.equal(decReport.monthOutlook?.totalRevenue, 2300);
+  assert.equal(decReport.monthOutlook?.collectedRevenue, 1400.25);
+  assert.equal(decReport.monthOutlook?.outstandingBalance, 899.75);
+  assert.equal(decReport.monthOutlook?.collectionRate, 60.88);
+  assert.equal(decReport.monthOutlook?.occupancy, 0.25);
+  assert.equal(decReport.monthOutlook?.adr, 575);
+  assert.equal(decReport.monthOutlook?.revpab, 1.43);
+  assert.equal(decReport.monthOutlook?.previous?.month, "2026-11");
+  assert.equal(decReport.monthOutlook?.previous?.totalRevenue, 900);
+  assert.equal(decReport.stats.previous?.stayRevenue, 0);
   assert.equal(decReport.trendSeries.todayBoundaryKey, "2026-12-15");
   assert.equal(decReport.trendSeries.points.filter((p) => p.isFuture).length, 17); // Dec 15..31
   assert.equal(decReport.paidPaymentMethods.every((m) => (m.method as string) !== "Unpaid"), true);
   assert.equal(decReport.paidPaymentMethods.find((m) => m.method === "Cash")!.share, 100);
   assert.equal(decReport.unpaidSummary.amount, 0);
+
+  const openingDay = buildRangeAnalytics([pastStay, futureStay, priorLateStay], [],
+    { preset: "this_month", compare: "none" }, new Date("2026-12-01T10:00:00+07:00"));
+  assert.equal(openingDay.period.hasCompletedDays, false);
+  assert.equal(openingDay.stats.totalRevenue, 0);
+  assert.equal(openingDay.monthOutlook?.totalRevenue, 2300);
+  assert.equal(openingDay.monthOutlook?.previous, null);
 
   // Viewing historical August 2026 still anchors upcomingMonths to Dec 2026, Jan 2027, Feb 2027
   const augReport = buildRangeAnalytics(
@@ -421,6 +453,7 @@ test("historical KPIs exclude future reservations, onTheBooks captures them, and
   );
   assert.equal(augReport.comparison.enabled, false);
   assert.equal(augReport.stats.previous, null);
+  assert.equal(augReport.monthOutlook, null);
   assert.deepEqual(
     augReport.upcomingMonths.map((m) => m.month),
     ["2026-12", "2027-01", "2027-02"],
