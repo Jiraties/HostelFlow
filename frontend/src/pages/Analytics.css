@@ -858,22 +858,27 @@
   max-width: 100%;
 }
 
-.analytics__rangeSelect {
+.analytics__rangeSelect,
+.analytics__comparisonSelect {
   width: max-content;
   min-width: 0;
   max-width: 100%;
+  font-size: 0.95rem;
+  font-weight: 400;
+  line-height: 1.55;
 }
 
-.analytics__comparisonSelect {
-  flex-shrink: 0;
-  width: 2.75rem;
+.analytics__rangeSelect:has(:focus-visible),
+.analytics__comparisonSelect:has(:focus-visible) {
+  border-radius: 0.5rem;
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
 }
 
-.analytics__rangeSelect,
 .analytics__monthPicker {
   font-size: 1.125rem;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.4;
 }
 
 .analytics__monthPicker {

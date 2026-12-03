@@ -11,6 +11,7 @@ type CalendarInputProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" 
   value: string;
   onChange?: (value: string) => void;
   mode?: CalendarInputMode;
+  align?: "left" | "center";
   min?: string;
   max?: string;
   displayFormat?: string;
@@ -21,7 +22,7 @@ type CalendarInputProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" 
 
 type PickerState = {
   open: boolean;
-  origin: "top-left" | "bottom-left";
+  origin: "top-left" | "top-center" | "bottom-left" | "bottom-center";
   viewMonth: Dayjs;
   chooseMonth: boolean;
   position: CSSProperties;
@@ -36,6 +37,7 @@ export const CalendarInput = ({
   value,
   onChange,
   mode = "date",
+  align = mode === "month" ? "center" : "left",
   min,
   max,
   displayFormat = mode === "month" ? "MMMM YYYY" : "DD/MM/YYYY",
@@ -65,10 +67,11 @@ export const CalendarInput = ({
     const width = Math.min(mode === "month" ? 256 : 320, window.innerWidth - 32);
     const height = mode === "month" ? 280 : 350;
     const fitsBelow = window.innerHeight - bounds.bottom >= height + 8;
+    const idealLeft = align === "center" ? bounds.left + bounds.width / 2 - width / 2 : bounds.left;
     return {
       position: "fixed",
       width,
-      left: Math.max(16, Math.min(bounds.left, window.innerWidth - width - 16)),
+      left: Math.max(16, Math.min(idealLeft, window.innerWidth - width - 16)),
       top: fitsBelow ? bounds.bottom + 8 : Math.max(16, bounds.top - height - 8),
     };
   };
@@ -85,7 +88,11 @@ export const CalendarInput = ({
     if (initial.isBefore(minimum, mode)) initial = minimum;
     if (initial.isAfter(maximum, mode)) initial = maximum;
     const position = popupPosition();
-    setPicker({ open: true, origin: Number(position.top) >= trigger.getBoundingClientRect().bottom ? "top-left" : "bottom-left", viewMonth: initial.startOf("month"), chooseMonth: mode === "month", position, container });
+    const isBelow = Number(position.top) >= trigger.getBoundingClientRect().bottom;
+    const origin = isBelow
+      ? (align === "center" ? "top-center" : "top-left")
+      : (align === "center" ? "bottom-center" : "bottom-left");
+    setPicker({ open: true, origin, viewMonth: initial.startOf("month"), chooseMonth: mode === "month", position, container });
   };
   const closeAndRestoreFocus = () => {
     setPicker((current) => current ? { ...current, open: false } : null);
