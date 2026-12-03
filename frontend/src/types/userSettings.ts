@@ -43,7 +43,8 @@ export const resolveInitialPage = (
   initialPage: InitialPage | undefined,
   isAdmin: boolean,
 ): InitialPage => {
-  if (!initialPage) return "/";
+  const fallback: InitialPage = isAdmin ? "/analytics" : "/";
+  if (!initialPage) return fallback;
   if (!isAdmin && ADMIN_ONLY_INITIAL_PAGES.has(initialPage)) return "/";
   return initialPage;
 };

@@ -91,8 +91,30 @@ const AnalyticsOverviewTab = ({
   const prev = data.stats.previous;
   const canOpenBreakdown = data.period.hasCompletedDays;
 
-  const positiveRevenue = data.revenueGroups.filter((group) => group.amount > 0);
-  const grossRevenue = positiveRevenue.reduce((sum, group) => sum + group.amount, 0);
+  const MAX_PIE_CATEGORIES = 9;
+  const positiveAll = data.revenueGroups
+    .filter((group) => group.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  const negativeRevenue = data.revenueGroups.filter((group) => group.amount < 0);
+  const positiveRevenue =
+    positiveAll.length > MAX_PIE_CATEGORIES
+      ? [
+          ...positiveAll.slice(0, MAX_PIE_CATEGORIES - 1),
+          {
+            label: "อื่นๆ",
+            amount: Number(
+              positiveAll
+                .slice(MAX_PIE_CATEGORIES - 1)
+                .reduce((sum, g) => sum + g.amount, 0)
+                .toFixed(2),
+            ),
+            color: "#cbd5e1",
+            groupKey: "__others__" as string | null,
+          },
+        ]
+      : positiveAll;
+  const displayedRevenueGroups = [...positiveRevenue, ...negativeRevenue];
+  const grossRevenue = positiveAll.reduce((sum, group) => sum + group.amount, 0);
 
   const granularityLabel =
     data.trendSeries.granularity === "month"
@@ -491,17 +513,21 @@ const AnalyticsOverviewTab = ({
             )}
           </div>
           <dl className="analytics__revenueList">
-            {data.revenueGroups.map((group) => {
+            {displayedRevenueGroups.map((group) => {
               const share =
                 data.totalRevenue > 0 ? (group.amount / data.totalRevenue) * 100 : 0;
+              const isOthers = group.groupKey === "__others__";
+              const isClickable = Boolean(group.groupKey) && canOpenBreakdown;
               return (
                 <div key={group.label}>
                   <dt>
-                    {group.groupKey && canOpenBreakdown ? (
+                    {isClickable ? (
                       <button
                         className="analytics__categoryButton"
                         type="button"
-                        onClick={() => onOpenRevenueBreakdown(group.groupKey ?? undefined)}
+                        onClick={() =>
+                          onOpenRevenueBreakdown(isOthers ? undefined : group.groupKey ?? undefined)
+                        }
                         aria-label={`ดูรายละเอียดรายได้ ${group.label}`}
                       >
                         <span

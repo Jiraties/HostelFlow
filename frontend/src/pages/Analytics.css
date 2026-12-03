@@ -484,7 +484,7 @@
 
 .analytics__channelTable th:not(:first-child),
 .analytics__channelTable td {
-  text-align: right;
+  text-align: left;
 }
 
 .analytics__channelTable td:last-child {
@@ -492,7 +492,8 @@
 }
 
 .analytics__channelTable .analytics__tableMetric {
-  justify-content: flex-end;
+  justify-content: flex-start;
+  gap: 0.5rem;
 }
 
 .analytics__channelIdentity,
@@ -1254,13 +1255,16 @@
   border-top: 1px solid var(--analytics-divider);
 }
 
-.analytics__compactTable th:nth-child(n + 3),
-.analytics__compactTable td:nth-child(n + 3) {
-  text-align: right;
+.analytics__compactTable th:nth-child(n + 2),
+.analytics__compactTable td:nth-child(n + 2) {
+  text-align: left;
 }
 
 .analytics__compactTable .analytics__tableMetric {
-  justify-content: flex-end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
 }
 
 .analytics__softBadge {
@@ -1290,12 +1294,21 @@
 .analytics__inlineBarCell {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 0.3rem;
+  align-items: stretch;
+  gap: 0.35rem;
+  width: 9.75rem;
+}
+
+.analytics__inlineBarCell .analytics__tableMetric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
 }
 
 .analytics__inlineBarTrack {
-  width: 6.5rem;
+  width: 100%;
   height: 0.35rem;
   border-radius: 999rem;
   background-color: var(--light-background);

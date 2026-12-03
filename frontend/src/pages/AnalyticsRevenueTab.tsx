@@ -20,6 +20,7 @@ import {
 } from "../helpers/analyticsFormatting";
 import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
 import AnalyticsKpiCard from "./AnalyticsKpiCard";
+import { getTransactionDisplay } from "../helpers/transactionDisplay";
 
 const PAID_METHOD_META: Record<
   AnalyticsPaidMethodItem["method"],
@@ -29,12 +30,6 @@ const PAID_METHOD_META: Record<
   Cash: { label: "Cash", color: "var(--payment-method-cash)", icon: "bx-currency-notes" },
   Card: { label: "Card", color: "var(--payment-method-card)", icon: "bx-credit-card-alt" },
   Transfer: { label: "Transfer", color: "var(--payment-method-transfer)", icon: "bx-arrow-right-left" },
-};
-
-const SERVICE_CATEGORY_META: Record<string, { label: string; color: string }> = {
-  tours: { label: "ทัวร์ / เดินทาง", color: "#2dd4bf" },
-  rentals: { label: "เช่ายานพาหนะ", color: "#fb923c" },
-  extras: { label: "บริการเสริม", color: "#60a5fa" },
 };
 
 type RevenueChartDatum = {
@@ -388,7 +383,6 @@ const AnalyticsRevenueTab = ({
                 <thead>
                   <tr>
                     <th scope="col">รายการ</th>
-                    <th scope="col">หมวดหมู่</th>
                     <th scope="col">จำนวน</th>
                     <th scope="col">รายได้</th>
                     <th scope="col">สัดส่วน</th>
@@ -396,27 +390,31 @@ const AnalyticsRevenueTab = ({
                 </thead>
                 <tbody>
                   {data.serviceBreakdown.map((service) => {
-                    const catMeta = SERVICE_CATEGORY_META[service.category] ?? {
-                      label: service.category,
-                      color: "#94a3b8",
-                    };
+                    const dotColor =
+                      service.color ??
+                      getTransactionDisplay(service.type).color;
                     return (
                       <tr key={service.type}>
-                        <th scope="row">{service.label}</th>
-                        <td>
-                          <span className="analytics__categoryDotLabel">
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="analytics__categoryButton"
+                            onClick={() => onOpenRevenueBreakdown(service.type)}
+                            aria-label={`ดูรายละเอียดรายได้ ${service.label}`}
+                          >
                             <span
                               className="analytics__colorDot"
-                              style={{ backgroundColor: catMeta.color }}
+                              style={{ backgroundColor: dotColor }}
                               aria-hidden="true"
                             />
-                            {catMeta.label}
-                          </span>
-                        </td>
+                            {service.label}
+                            <i className="bx bx-chevron-right" aria-hidden="true" />
+                          </button>
+                        </th>
                         <td>{service.count}</td>
                         <td>
                           <span className="analytics__tableMetric">
-                            {analyticsMoney(service.revenue)}
+                            <span>{analyticsMoney(service.revenue)}</span>
                             {showComparisonChanges && (
                               <AnalyticsChangeBadge value={service.change} emptyLabel="—" />
                             )}

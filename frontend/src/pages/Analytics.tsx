@@ -317,9 +317,6 @@ const Analytics = () => {
   const isCurrentMonthView = Boolean(data?.period.isCurrentMonth);
   const drilldownStart = data?.period.startDate ?? startDate;
   const drilldownEnd = data?.period.endDate ?? endDate;
-  const drilldownBasis = isCurrentMonthView
-    ? "ทั้งเดือน · ผลจริงและยอดจองล่วงหน้า"
-    : "ผลจริง";
 
   const isEmptyPeriod =
     data &&
@@ -409,7 +406,7 @@ const Analytics = () => {
             inclusiveEndDate={drilldownEnd}
             initialGroupKey={revenueDetail.groupKey}
             monthOutlook={isCurrentMonthView}
-            contextNote={`${drilldownBasis} · ${analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)}`}
+            contextNote={analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)}
             onClose={closeRevenueBreakdown}
           />
         </Modal>

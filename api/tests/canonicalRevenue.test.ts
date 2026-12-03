@@ -555,13 +555,14 @@ test("off-by-one regression and full cross-surface parity (Nov 30 included ident
   assert.equal(nov30Point.revenue, 15586); // 14483.79 + 434.51 - 0.30 + 318 + 350 = 15586.00
   assert(exportRows.some((r) => r.revenueDateKey === "2026-11-30" && r.channelBookingId === "NOV-30-LAST-DAY"));
 
-  // Future Dec reservation is excluded from Nov historical, and isolated as On-the-Books in Dec range
+  // Future Dec reservation is excluded from Nov historical, and included in unified full-month Dec range
   const decAnalytics = buildRangeAnalytics(
     records,
     [],
     { startDate: "2026-12-01", endDate: "2026-12-31", compare: "none" },
     new Date("2026-12-01T12:00:00+07:00"),
   );
-  assert.equal(decAnalytics.totalRevenue, 0);
-  assert.equal(decAnalytics.onTheBooks?.stayRevenue, 2000);
+  assert.equal(decAnalytics.period.isCurrentMonth, true);
+  assert.equal(decAnalytics.totalRevenue, 2000);
+  assert.equal(decAnalytics.onTheBooks, null);
 });

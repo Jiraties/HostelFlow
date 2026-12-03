@@ -137,6 +137,7 @@ export type AnalyticsServiceItem = {
   type: string;
   label: string;
   category: "tours" | "rentals" | "extras";
+  color?: string;
   count: number;
   revenue: number;
   share: number;

@@ -70,7 +70,6 @@ const userSettingsSchema = new mongoose.Schema<UserSettings>(
         "/documents",
         "/manage",
       ],
-      default: defaultUserSettings.initialPage,
     },
     calendarColorMode: {
       type: String,

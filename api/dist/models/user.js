@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.defaultUserSettings = void 0;
 const mongoose_1 = __importDefault(require("mongoose"));
 exports.defaultUserSettings = {
+    initialPage: "/",
     calendarColorMode: "status",
     calendarDensity: "comfortable",
     tableDensity: "comfortable",
@@ -15,6 +16,19 @@ exports.defaultUserSettings = {
     spreadsheetColumnOrders: {},
 };
 const userSettingsSchema = new mongoose_1.default.Schema({
+    initialPage: {
+        type: String,
+        enum: [
+            "/",
+            "/analytics",
+            "/arrivals",
+            "/departures",
+            "/calendar",
+            "/master",
+            "/documents",
+            "/manage",
+        ],
+    },
     calendarColorMode: {
         type: String,
         enum: ["status", "source"],

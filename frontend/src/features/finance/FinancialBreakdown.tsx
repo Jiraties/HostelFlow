@@ -782,10 +782,12 @@ const FinancialBreakdown = ({
           </label>
         ) : breakdown ? (
           <div className="financialBreakdown__headerActions">
-            <span className="financialBreakdown__periodPill">
-              {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
-              {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
-            </span>
+            {!contextNote && (
+              <span className="financialBreakdown__periodPill">
+                {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
+                {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
+              </span>
+            )}
             <button
               type="button"
               className="financialBreakdown__exportBtn"

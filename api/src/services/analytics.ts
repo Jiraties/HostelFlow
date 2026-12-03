@@ -50,24 +50,26 @@ const channelNames: Record<string, string> = {
 const ALL_PAYMENT_METHODS: PaymentMethod[] = ["OTA", "Cash", "Card", "Transfer", "Unpaid"];
 const PAID_ONLY_METHODS: Exclude<PaymentMethod, "Unpaid">[] = ["OTA", "Cash", "Card", "Transfer"];
 
-const SERVICE_META: Partial<Record<TransactionType, { label: string; category: "tours" | "rentals" | "extras" }>> = {
-  slowBoat: { label: "Slow Boat", category: "tours" },
-  joinTour: { label: "Join Tour", category: "tours" },
-  trek2D: { label: "2-Day Trek", category: "tours" },
-  onlyWalk: { label: "Only Walk", category: "tours" },
-  sleeperBus: { label: "Sleeper Bus", category: "tours" },
-  motorbike: { label: "Motorbike", category: "rentals" },
-  bicycle: { label: "Bicycle", category: "rentals" },
-  car: { label: "Car", category: "rentals" },
-  towel: { label: "Towel", category: "extras" },
-  laundry: { label: "Laundry", category: "extras" },
-  extraBed: { label: "Extra Bed", category: "extras" },
-  pickACraft: { label: "Pick a Craft", category: "extras" },
-  setMenu: { label: "Set Menu", category: "extras" },
-  rainCoat: { label: "Rain Coat", category: "extras" },
-  passwordLock: { label: "Password Lock", category: "extras" },
-  cooking: { label: "Cooking Class", category: "extras" },
-  misc: { label: "Misc", category: "extras" },
+const SERVICE_META: Partial<
+  Record<TransactionType, { label: string; category: "tours" | "rentals" | "extras"; color: string }>
+> = {
+  slowBoat: { label: "Slow Boat", category: "tours", color: "#2dd4bf" },
+  joinTour: { label: "Join Tour", category: "tours", color: "#22c55e" },
+  trek2D: { label: "Trek 2D", category: "tours", color: "#16a34a" },
+  onlyWalk: { label: "Only Walk", category: "tours", color: "#14b8a6" },
+  sleeperBus: { label: "Sleeper Bus", category: "tours", color: "#6366f1" },
+  motorbike: { label: "Motorbike", category: "rentals", color: "#fb923c" },
+  bicycle: { label: "Bicycle", category: "rentals", color: "#fb923c" },
+  car: { label: "Car", category: "rentals", color: "#64748b" },
+  towel: { label: "Towel", category: "extras", color: "#38bdf8" },
+  laundry: { label: "Laundry", category: "extras", color: "#60a5fa" },
+  extraBed: { label: "Extra Bed", category: "extras", color: "#ec4899" },
+  pickACraft: { label: "Pick A Craft", category: "extras", color: "#f59e0b" },
+  setMenu: { label: "Set Menu", category: "extras", color: "#84cc16" },
+  rainCoat: { label: "Rain Coat", category: "extras", color: "#0ea5e9" },
+  passwordLock: { label: "Password Lock", category: "extras", color: "#8b5cf6" },
+  cooking: { label: "Cooking", category: "extras", color: "#f97316" },
+  misc: { label: "Misc", category: "extras", color: "#94a3b8" },
 };
 
 const ROOM_BLOCK_LABELS: Record<string, string> = {
@@ -1229,8 +1231,96 @@ export const buildRangeAnalytics = (
     };
   });
 
-  // Canonical revenue breakdown groups — exact satang partition matching FinancialBreakdown modal palette
+  // Itemized services & extras breakdown (computed before revenueGroups so each service is ungrouped)
+  const currentServices = summarizeServices(summary);
+  const priorServices = summarizeServices(previous);
+  const totalServicesRev = Array.from(currentServices.values()).reduce((s, v) => s + v.revenue, 0);
+  const serviceBreakdown = Array.from(currentServices.entries())
+    .map(([type, stats]) => {
+      const meta = SERVICE_META[type] ?? {
+        label: type,
+        category: "extras" as const,
+        color: "#94a3b8",
+      };
+      const rev = money(stats.revenue);
+      const prevRev = money(priorServices.get(type)?.revenue ?? 0);
+      return {
+        type,
+        label: meta.label,
+        category: meta.category,
+        color: meta.color,
+        count: stats.count,
+        revenue: rev,
+        share: totalServicesRev > 0 ? percent(rev / totalServicesRev) : 0,
+        previousRevenue: comparisonEnabled ? prevRev : 0,
+        change: comparisonEnabled ? percentageChange(rev, prevRev) : null,
+      };
+    })
+    .sort((a, b) => b.revenue - a.revenue);
+
+  // Canonical revenue breakdown groups — ungrouped per FinancialBreakdown category with exact satang partition
   const catSatang = summary.canonical.byCategorySatang;
+  const adjustmentSatang =
+    catSatang.adjustment_discount_refund +
+    catSatang.adjustment_rounding +
+    catSatang.adjustment_other;
+
+  const extraRevenueGroups: Array<{
+    label: string;
+    amount: number;
+    color: string;
+    groupKey: string | null;
+  }> = [
+    ...serviceBreakdown
+      .filter((service) => service.revenue !== 0)
+      .map((service) => ({
+        label: service.label,
+        amount: service.revenue,
+        color: service.color,
+        groupKey: service.type as string,
+      })),
+    ...(catSatang.no_show_fee !== 0
+      ? [
+          {
+            label: "ค่าธรรมเนียม No-Show",
+            amount: fromSatang(catSatang.no_show_fee),
+            color: "#f59e0b",
+            groupKey: "noShowFee",
+          },
+        ]
+      : []),
+    ...(catSatang.cancellation_fee !== 0
+      ? [
+          {
+            label: "ค่าธรรมเนียมยกเลิก",
+            amount: fromSatang(catSatang.cancellation_fee),
+            color: "#f97316",
+            groupKey: "cancellationFee",
+          },
+        ]
+      : []),
+    ...(catSatang.card_surcharge !== 0
+      ? [
+          {
+            label: "ค่าธรรมเนียมบัตร 3%",
+            amount: fromSatang(catSatang.card_surcharge),
+            color: "#94a3b8",
+            groupKey: "cardSurcharge",
+          },
+        ]
+      : []),
+    ...(adjustmentSatang !== 0
+      ? [
+          {
+            label: "ปรับยอด / คืนเงิน / ปัดเศษ",
+            amount: fromSatang(adjustmentSatang),
+            color: "#a78bfa",
+            groupKey: "adjustment",
+          },
+        ]
+      : []),
+  ].sort((a, b) => b.amount - a.amount);
+
   const revenueGroups = [
     {
       label: "ค่าห้อง — การจองเดิม",
@@ -1244,42 +1334,7 @@ export const buildRangeAnalytics = (
       color: "#8adfe6",
       groupKey: "roomCharge-extension",
     },
-    {
-      label: "Slow Boat และทัวร์",
-      amount: fromSatang(catSatang.service_tour),
-      color: "#2dd4bf",
-      groupKey: null,
-    },
-    {
-      label: "บริการเสริมและขายหน้าร้าน",
-      amount: fromSatang(
-        catSatang.service_rental + catSatang.service_other + catSatang.standalone_sale,
-      ),
-      color: "#60a5fa",
-      groupKey: null,
-    },
-    {
-      label: "ค่าธรรมเนียม No-Show และยกเลิก",
-      amount: fromSatang(catSatang.no_show_fee + catSatang.cancellation_fee),
-      color: "#f59e0b",
-      groupKey: null,
-    },
-    {
-      label: "ค่าธรรมเนียมบัตร 3%",
-      amount: fromSatang(catSatang.card_surcharge),
-      color: "#94a3b8",
-      groupKey: null,
-    },
-    {
-      label: "ปรับยอด / คืนเงิน / ปัดเศษ",
-      amount: fromSatang(
-        catSatang.adjustment_discount_refund +
-          catSatang.adjustment_rounding +
-          catSatang.adjustment_other,
-      ),
-      color: "#a78bfa",
-      groupKey: null,
-    },
+    ...extraRevenueGroups,
   ];
 
   // Payment methods (legacy all-5 + clean paid-only vs unpaid status separation)
@@ -1322,28 +1377,6 @@ export const buildRangeAnalytics = (
       ? percentageChange(money(currentPayments.Unpaid), money(priorPayments.Unpaid))
       : null,
   };
-
-  // Itemized services & extras breakdown
-  const currentServices = summarizeServices(summary);
-  const priorServices = summarizeServices(previous);
-  const totalServicesRev = Array.from(currentServices.values()).reduce((s, v) => s + v.revenue, 0);
-  const serviceBreakdown = Array.from(currentServices.entries())
-    .map(([type, stats]) => {
-      const meta = SERVICE_META[type] ?? { label: type, category: "extras" as const };
-      const rev = money(stats.revenue);
-      const prevRev = money(priorServices.get(type)?.revenue ?? 0);
-      return {
-        type,
-        label: meta.label,
-        category: meta.category,
-        count: stats.count,
-        revenue: rev,
-        share: totalServicesRev > 0 ? percent(rev / totalServicesRev) : 0,
-        previousRevenue: comparisonEnabled ? prevRev : 0,
-        change: comparisonEnabled ? percentageChange(rev, prevRev) : null,
-      };
-    })
-    .sort((a, b) => b.revenue - a.revenue);
 
   // Day-of-week patterns (historical completed days only)
   const dayOfWeek = DAY_OF_WEEK_LABELS.map((label, idx) => ({

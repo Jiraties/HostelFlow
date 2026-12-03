@@ -33,10 +33,11 @@ const normalizeUserSettings = (
   settings?: Partial<UserSettings>,
   isAdmin = false,
 ) => {
-  const rawInitialPage = settings?.initialPage || defaultUserSettings.initialPage;
+  const fallbackInitialPage = isAdmin ? "/analytics" : "/";
+  const rawInitialPage = settings?.initialPage || fallbackInitialPage;
   const initialPage =
     !isAdmin && ADMIN_ONLY_INITIAL_PAGES.has(rawInitialPage)
-      ? defaultUserSettings.initialPage
+      ? "/"
       : rawInitialPage;
 
   return {
