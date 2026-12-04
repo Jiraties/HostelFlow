@@ -87,7 +87,11 @@ const Sidebar = () => {
           `${API_URL}/bookings/getNeedsReviewBookings/count`,
           { withCredentials: true, signal: nextController.signal },
         );
-        if (active && !nextController.signal.aborted && Number.isFinite(response.data.count)) {
+        if (
+          active &&
+          !nextController.signal.aborted &&
+          Number.isFinite(response.data.count)
+        ) {
           setBookingReviewCount(Math.max(0, response.data.count));
         }
       } catch {
@@ -140,9 +144,14 @@ const Sidebar = () => {
             },
           ),
         ]);
-        if (active && !nextController.signal.aborted && Number.isFinite(response.data.count)) {
+        if (
+          active &&
+          !nextController.signal.aborted &&
+          Number.isFinite(response.data.count)
+        ) {
           setReviewQueueCount(
-            Math.max(0, response.data.count) + (requests.data.pendingCount || 0),
+            Math.max(0, response.data.count) +
+              (requests.data.pendingCount || 0),
           );
         }
       } catch {
@@ -269,7 +278,7 @@ const Sidebar = () => {
 
       {settingsItem && (
         <>
-          <p className="sidebar__version">HostelFlow v1.1.1</p>
+          <p className="sidebar__version">HostelFlow v1.2</p>
           <Link
             to={settingsItem.link}
             title={settingsItem.label}

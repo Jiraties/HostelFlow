@@ -67,17 +67,7 @@ const AnalyticsOccupancyTab = ({
 
   return (
     <>
-      <section className="analytics__detailPanel" aria-labelledby="analytics-inventory-title">
-        <div className="analytics__detailHeader">
-          <h2 className="analytics__title" id="analytics-inventory-title">
-            ผลประกอบการแยกประเภทห้องพัก
-            <AnalyticsInfo
-              guideId="inventory_performance"
-              description="ห้องดอร์มใช้หน่วย bednights และ RevPAB · ห้องส่วนตัวใช้หน่วย room-nights และ RevPAR (ส่วน Occupancy รวมของทั้งโฮสเทลคิดตามความจุเตียงรวม 52 เตียง)"
-            />
-          </h2>
-          <span className="analytics__periodLabel">ห้องดอร์ม (bednights) · ห้องส่วนตัว (room-nights)</span>
-        </div>
+      <section className="analytics__inventorySection" aria-label="ผลประกอบการแยกประเภทห้องพัก">
         <div className="analytics__inventoryGrid">
           {data.inventory.map((item) => {
             const isPrivate = item.id === "private";

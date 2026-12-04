@@ -389,7 +389,9 @@ const Spreadsheet = ({
   const handleLoadPreviousClick = useCallback(() => {
     if (!onLoadPrevious || loadingPrevious) return;
 
-    const firstContentRow = rowData.find((row) => !isLoadPreviousRow(row));
+    const firstContentRow = rowData.find(
+      (row): row is booking | SeparatorRow => !isLoadPreviousRow(row),
+    );
     if (firstContentRow) {
       pendingPreviousAnchorRowIdRef.current = isSeparatorRow(firstContentRow)
         ? `separator-${firstContentRow.dateKey}`
@@ -665,7 +667,6 @@ const Spreadsheet = ({
     if (loading) api.showLoadingOverlay();
     window.requestAnimationFrame(() => {
       setAnimationsEnabledForStatus(status);
-      scrollToTodaySeparator();
       repaintVisibleGrid();
     });
   };

@@ -182,9 +182,20 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  height: 0;
+  min-height: max(100%, 25rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4d4 transparent;
+  box-sizing: border-box;
   padding: 1rem;
   border-radius: 1rem;
   box-shadow: var(--main-shadow);
+}
+
+.viewBooking__mainLeft > * {
+  flex-shrink: 0;
 }
 
 .viewBooking__staySummary {
@@ -585,31 +596,25 @@
 .viewBooking__priceChildMarker {
   position: absolute;
   left: var(--transaction-branch-x);
-  top: 50%;
+  top: 0;
   width: 1.35rem;
-  height: 0.8rem;
+  height: 50%;
+  box-sizing: border-box;
   border-left: 2px solid #d8d8d8;
   border-bottom: 2px solid #d8d8d8;
   border-radius: 0 0 0 0.65rem;
-  transform: translateY(-100%);
+  pointer-events: none;
 }
 
-.viewBooking__priceChild::before {
+.viewBooking__priceChild--continues::before {
   position: absolute;
-  top: -0.65rem;
-  bottom: calc(50% + 0.8rem);
+  top: 0;
+  bottom: 0;
   left: var(--transaction-branch-x);
   width: 2px;
   background: #d8d8d8;
   content: "";
-}
-
-.viewBooking__price + .viewBooking__priceChild::before {
-  top: -2.1rem;
-}
-
-.viewBooking__priceChild--continues::before {
-  bottom: -0.65rem;
+  pointer-events: none;
 }
 
 .viewBooking__priceChild--request {
@@ -1124,11 +1129,22 @@
 }
 
 .viewBooking__actions {
+  position: sticky;
+  bottom: calc(-1 * var(--app-modal-padding));
+  z-index: 20;
   display: flex;
   gap: 1rem;
-  margin-top: 2rem;
+  margin: 1.25rem calc(-1 * var(--app-modal-padding))
+    calc(-1 * var(--app-modal-padding));
+  padding: 1.25rem var(--app-modal-padding) var(--app-modal-padding);
   justify-content: space-between;
   align-items: flex-start;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--background) 0%, transparent) 0%,
+    var(--background) 1.1rem
+  );
+  border-radius: 0 0 1rem 1rem;
 }
 
 .viewBooking__noShowAction {
@@ -1494,6 +1510,8 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0.85rem;
     height: auto;
+    min-height: auto;
+    overflow-y: visible;
     padding: 0;
     border-radius: 0;
     box-shadow: none;
@@ -1628,7 +1646,7 @@
     border-radius: 1rem 1rem 0 0;
     margin: 1.25rem calc(-1 * var(--app-modal-padding)) calc(-1 * (var(--app-modal-padding) + env(safe-area-inset-bottom)));
     padding: 0.8rem 1.1rem calc(2rem + env(safe-area-inset-bottom));
-    background-color: var(--background);
+    background: var(--background);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

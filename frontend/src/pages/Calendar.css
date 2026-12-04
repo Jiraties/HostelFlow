@@ -11,6 +11,8 @@
 .timeline__wrapper {
   width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   box-shadow: var(--main-shadow);
   border-radius: 1rem;
   min-width: 0;
@@ -40,26 +42,37 @@
 }
 
 .timeline__itemNights {
+  flex: 0 0 auto;
   background-color: #ffffff40;
-  margin-left: 0.2rem;
   border-radius: 1rem;
-  padding-left: 0.5rem;
-  padding-right: 0.5rem;
+  font-size: 0.78rem;
+  padding: 0.05rem 0.5rem;
+  white-space: nowrap;
 }
 
 .timeline__statusChip {
+  flex: 0 0 auto;
   background-color: #ffffff33;
   border-radius: 999px;
   font-size: 0.72rem;
-  margin-left: 0.25rem;
   padding: 0.1rem 0.45rem;
   white-space: nowrap;
 }
 
+.timeline__itemText {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  width: 100%;
+}
+
 .timeline__bookingName {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .timeline__roomIdItem {
@@ -67,6 +80,7 @@
   left: 0;
   border-right: 1px solid #e6e6e6;
   border-bottom: 1px solid #e6e6e6;
+  contain: layout style paint;
 
   z-index: 4;
   background: white;
@@ -98,6 +112,7 @@
   scroll-margin-left: 12.5rem;
   border-bottom: 1px solid #e6e6e6;
   border-right: 1px solid #e6e6e6;
+  contain: layout style paint;
 
   z-index: 3;
   background: white;
@@ -106,8 +121,9 @@
 .timeline__bookedRoomItem {
   background-color: var(--primary-color);
   color: #fff;
-  box-shadow: var(--main-shadow);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
   border-radius: 0.5rem;
+  contain: layout style paint;
   z-index: 2;
   cursor: pointer;
 
@@ -130,8 +146,9 @@
     #748398 0.9rem
   );
   border: 0;
-  box-shadow: var(--main-shadow);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
   color: white;
+  contain: layout style paint;
   cursor: pointer;
   font: inherit;
   font-size: 0.82rem;
@@ -156,7 +173,7 @@
 
 .timeline__bookedRoomItem--unpaid {
   box-shadow:
-    var(--main-shadow),
+    0 1px 2px rgba(15, 23, 42, 0.14),
     inset 0 0 0 1px #ffffff70;
 }
 
@@ -290,7 +307,13 @@
 }
 
 .calendar__legendExtraSale {
-  background: repeating-linear-gradient(135deg, #fff8e8, #fff8e8 4px, #f6dfaf 4px, #f6dfaf 5px);
+  background: repeating-linear-gradient(
+    135deg,
+    #fff8e8,
+    #fff8e8 4px,
+    #f6dfaf 4px,
+    #f6dfaf 5px
+  );
   border-radius: 0.15rem;
   height: 0.7rem;
   width: 0.7rem;
@@ -298,11 +321,18 @@
 
 .timeline__extraSaleAnnotation {
   align-self: stretch;
-  background: repeating-linear-gradient(135deg, #fff8e878, #fff8e878 8px, #ebc57355 8px, #ebc57355 9px);
+  background: repeating-linear-gradient(
+    135deg,
+    #fff8e878,
+    #fff8e878 8px,
+    #ebc57355 8px,
+    #ebc57355 9px
+  );
   border: 0;
   border-radius: 0.35rem;
-  box-shadow: 0 0.1rem 0.35rem #a86b1214;
+  box-shadow: 0 1px 2px #a86b1214;
   color: #8c5d19;
+  contain: layout style paint;
   cursor: pointer;
   font: inherit;
   justify-content: flex-start;
@@ -326,19 +356,24 @@
 
 .timeline__extraSaleAnnotation:hover,
 .timeline__extraSaleAnnotation:focus-visible {
-  background: repeating-linear-gradient(135deg, #fff2d4bd, #fff2d4bd 8px, #ebc5737a 8px, #ebc5737a 9px);
+  background: repeating-linear-gradient(
+    135deg,
+    #fff2d4bd,
+    #fff2d4bd 8px,
+    #ebc5737a 8px,
+    #ebc5737a 9px
+  );
   outline: none;
 }
 
-.timeline__extraSaleAnnotation:focus-visible { box-shadow: 0 0 0 2px var(--primary-color); }
-
-@media (max-width: 600px) {
-  .timeline__extraSaleAnnotation span { display: none; }
+.timeline__extraSaleAnnotation:focus-visible {
+  box-shadow: 0 0 0 2px var(--primary-color);
 }
 
-.timeline__emptyCell {
-  position: relative;
-  z-index: 1;
+@media (max-width: 600px) {
+  .timeline__extraSaleAnnotation span {
+    display: none;
+  }
 }
 
 .timeline__booked {
@@ -351,15 +386,26 @@
   cursor: pointer;
   border-right: 1px solid #e6e6e6;
   border-bottom: 1px solid #e6e6e6;
-  transition: background-color 0.15s ease;
-  z-index: 1;
+  contain: layout style;
 }
 
-.timeline__emptyCell:hover {
-  background-color: #00000005;
+@media (hover: hover) {
+  .timeline__emptyCell:hover {
+    position: relative;
+    background-color: #00000005;
+  }
+
+  .timeline__emptyCell:hover::after {
+    content: "+";
+    position: absolute;
+    font-size: 1.5rem;
+    color: #00000070;
+    pointer-events: none;
+  }
 }
 
 .timeline__emptyCell--searchHighlight {
+  position: relative;
   background: color-mix(in srgb, var(--primary-color) 22%, white) !important;
   box-shadow: inset 0 0 0 3px var(--primary-color);
   z-index: 3;
@@ -487,31 +533,18 @@
   position: relative;
 }
 
-.timeline__emptyCell:hover::after {
-  content: "+";
-  position: absolute;
-  font-size: 1.5rem;
-  color: #00000070;
-  pointer-events: none;
-}
-
 .calendar__refreshIndicator {
   margin-left: auto;
 }
 
-.calendar__skeletonTimeline {
+.calendar__initialLoading {
   display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  padding: 1rem;
-  width: 100%;
-}
-
-.calendar__skeletonRow {
-  display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
-  gap: 0.75rem;
   align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 24rem;
+  height: clamp(24rem, 58vh, 38rem);
+  background-color: var(--background);
 }
 
 .timeline {

@@ -46,7 +46,7 @@ const ConfirmationModal = ({
     );
     return (
       <ModalSurface
-        size="compact"
+        size="standard"
         spacing="normal"
         onClose={onClose}
         className="confirmationModal"
@@ -187,7 +187,7 @@ const ConfirmationModal = ({
 
   return (
     <ModalSurface
-      size="compact"
+      size="standard"
       spacing="normal"
       onClose={onClose}
       className="confirmationModal"

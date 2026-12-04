@@ -456,8 +456,11 @@ const BreakdownSection = ({
                           </strong>
                           <div className="financialBreakdown__transactionMeta">
                             <span className="financialBreakdown__transactionMetaText">
-                              {transaction.saleId || transaction.bookingId} ·{" "}
-                              {transaction.label} ·{" "}
+                              {transaction.saleId || transaction.bookingId}
+                              {transaction.label &&
+                                transaction.label !== group.label &&
+                                ` · ${transaction.label}`}
+                              {" · "}
                               {transaction.createdAt
                                 ? formatDateTime(
                                     transaction.createdAt,
@@ -467,32 +470,14 @@ const BreakdownSection = ({
                               {transaction.stayStartDate &&
                                 bangkokDateKey(transaction.createdAt) !==
                                   transaction.stayStartDate &&
-                                ` · ช่วงพักเริ่ม ${formatDate(
-                                  transaction.stayStartDate,
+                                ` · เริ่มพัก ${formatDisplayDate(
+                                  `${transaction.stayStartDate}T00:00:00`,
                                   dateFormat,
+                                  { includeYear: false },
                                 )}`}
                             </span>
                             {transaction.staff && (
-                              // <Tooltip
-                              //   className="financialBreakdown__staffTooltip"
-                              //   ariaLabel={`บันทึกโดย ${transaction.staff.name || transaction.staff.username}`}
-                              //   content={
-                              //     <>
-                              //       <span>
-                              //         บันทึกโดย {transaction.staff.name || transaction.staff.username}
-                              //       </span>
-                              //       {transaction.staff.name &&
-                              //         transaction.staff.name !== transaction.staff.username && (
-                              //           <span>@{transaction.staff.username}</span>
-                              //         )}
-                              //     </>
-                              //   }
-                              // >
                               <div className="financialBreakdown__transactionStaffNameBadge">
-                                <p>
-                                  {transaction.staff.name ||
-                                    "ไม่ทราบชื่อพนักงาน"}
-                                </p>
                                 <img
                                   className="financialBreakdown__staffAvatar"
                                   src={profilePictureUrl(
@@ -500,8 +485,11 @@ const BreakdownSection = ({
                                   )}
                                   alt=""
                                 />
+                                <span>
+                                  {transaction.staff.name ||
+                                    "ไม่ทราบชื่อพนักงาน"}
+                                </span>
                               </div>
-                              // </Tooltip>
                             )}
                           </div>
                           {transaction.note?.trim() && (
