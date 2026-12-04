@@ -11,10 +11,8 @@ import ModalCloseButton from "../../components/ModalCloseButton";
 import Tooltip from "../../components/Tooltip";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useAuth } from "../../context/AuthContext";
-import { useDocumentExport } from "../documents/useDocumentExport";
 import { AnalyticsInfo } from "../../pages/AnalyticsKpiCard";
 import {
-  BouncyLoader,
   SkeletonBox,
   ZoomiesLoader,
 } from "../../components/loading/LoadingPrimitives";
@@ -575,7 +573,6 @@ const FinancialBreakdown = ({
   onClose: () => void;
 }) => {
   const { user } = useAuth();
-  const { busy: exportBusy, download: downloadExport } = useDocumentExport();
   const dateFormat = user?.settings.dateFormat || "dd/MM/yyyy";
   const resolvedExclusiveEndDate = inclusiveEndDate
     ? addOneCalendarDay(inclusiveEndDate)
@@ -721,31 +718,6 @@ const FinancialBreakdown = ({
     };
   }, [mode, month, startDate, resolvedExclusiveEndDate, selectedBusinessDate]);
 
-  const handleExportExcel = () => {
-    if (!breakdown || mode !== "monthly") return;
-    const inclusiveEnd = subtractOneCalendarDay(breakdown.period.endDate);
-    const isSingleMonth =
-      breakdown.period.startDate.endsWith("-01") &&
-      breakdown.period.endDate.endsWith("-01") &&
-      breakdown.period.startDate.slice(0, 7) === inclusiveEnd.slice(0, 7);
-    const filename = isSingleMonth
-      ? `bookings-${breakdown.period.startDate.slice(0, 7)}.xlsx`
-      : `bookings-${breakdown.period.startDate}_to_${inclusiveEnd}.xlsx`;
-
-    void downloadExport({
-      key: "breakdown-excel",
-      endpoint: "getBookingsReport",
-      params: {
-        startDate: breakdown.period.startDate,
-        endDate: breakdown.period.endDate,
-        filterVersion: "2",
-      },
-      filename,
-      successMessage: "เริ่มดาวน์โหลดรายงานรายได้แล้ว",
-      failureMessage: "ไม่สามารถส่งออกรายงานรายได้ได้ กรุณาลองใหม่",
-    });
-  };
-
   return (
     <div className="viewBooking__wrapper">
       <ModalCloseButton onClick={onClose} />
@@ -780,34 +752,12 @@ const FinancialBreakdown = ({
               }}
             />
           </label>
-        ) : breakdown ? (
+        ) : breakdown && !contextNote ? (
           <div className="financialBreakdown__headerActions">
-            {!contextNote && (
-              <span className="financialBreakdown__periodPill">
-                {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
-                {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
-              </span>
-            )}
-            <button
-              type="button"
-              className="financialBreakdown__exportBtn"
-              disabled={Boolean(exportBusy["breakdown-excel"])}
-              aria-busy={Boolean(exportBusy["breakdown-excel"]) || undefined}
-              onClick={handleExportExcel}
-            >
-              {exportBusy["breakdown-excel"] ? (
-                <BouncyLoader
-                  size="sm"
-                  tone="brand"
-                  message="กำลังสร้างไฟล์ Excel..."
-                />
-              ) : (
-                <>
-                  <i className="bx bx-arrow-to-bottom" aria-hidden="true" />
-                  <span>Export Excel</span>
-                </>
-              )}
-            </button>
+            <span className="financialBreakdown__periodPill">
+              {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
+              {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
+            </span>
           </div>
         ) : null}
       </div>

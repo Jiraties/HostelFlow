@@ -152,9 +152,18 @@ const DailyReportCard = ({
             <h1 id={`${id}-missing-title`} className="addBooking__title">
               รายการที่ยังไม่พร้อม
             </h1>
-            <p>
-              ครบ {data?.complete || 0} / {data?.total || 0} รายการ
-            </p>
+            <div className="documents__missingSummary">
+              <div>
+                <span>
+                  {title} · {subtitle}
+                </span>
+                <strong>ยังไม่พร้อม {data?.missing || 0} รายการ</strong>
+                <small>
+                  ครบแล้ว {data?.complete || 0} จาก {data?.total || 0} รายการ
+                </small>
+              </div>
+              <i className="bx bx-alert-triangle" aria-hidden="true" />
+            </div>
             <ul className="documents__missingList">
               {data?.missingBookings.map((booking, index) => (
                 <li key={`${booking.bookingId}-${booking.guestId || index}`}>
@@ -163,27 +172,31 @@ const DailyReportCard = ({
                     to={`/master?bookingId=${encodeURIComponent(booking.bookingId)}`}
                     aria-label={`แก้ไขข้อมูล ${booking.name}${booking.guestLabel ? ` · ${booking.guestLabel}` : ""}`}
                   >
-                    <span>
+                    <span className="documents__missingItemDetails">
                       <strong>{booking.name}</strong>
-                      <span>
-                        {[
-                          booking.guestLabel,
-                          booking.reason || "ข้อมูล Passport ไม่ครบ",
-                        ]
+                      <small>
+                        {[booking.bookingId, booking.guestLabel]
                           .filter(Boolean)
                           .join(" · ")}
-                      </span>
+                      </small>
                     </span>
-                    <i className="bx bx-chevron-right" aria-hidden="true" />
+                    <span className="documents__missingItemSide">
+                      <span className="documents__missingReason">
+                        {booking.reason || "ข้อมูล Passport ไม่ครบ"}
+                      </span>
+                      <i className="bx bx-chevron-right" aria-hidden="true" />
+                    </span>
                   </Link>
                 </li>
               ))}
             </ul>
-            <ActionButton
-              text="ปิด"
-              icon="bx-x"
-              onClick={() => setMissingOpen(false)}
-            />
+            <div className="documents__missingActions">
+              <ActionButton
+                text="ปิด"
+                icon="bx-x"
+                onClick={() => setMissingOpen(false)}
+              />
+            </div>
           </div>
         </Modal>
       </div>

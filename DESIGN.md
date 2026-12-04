@@ -66,6 +66,11 @@ Use [ViewBooking.tsx](frontend/src/features/bookings/ViewBooking.tsx) and [ViewB
 
 The white modal is centered over the backdrop, with `1rem` corners, `2rem` padding, width `min(50rem, calc(100vw - 2rem))`, and maximum height `calc(100vh - 2rem)`. Its content scrolls when necessary.
 
+**Modal width conventions (strict):** Do not invent arbitrary modal widths. Stick to HostelFlow's established sizes:
+- **Standard modal (`min(50rem, calc(100vw - 2rem))`)**: Default for all form, export, management, search, and detail modals (`AddBooking`, `ViewBooking`, `CheckIn`, `ExtendBooking`, `Cancellation`, `ManageUser`, `ManagementExportPanel`, `GlobalSearchPalette`, etc.).
+- **Compact confirmation (`min(34rem, calc(100vw - 2rem))`)**: Only for short confirmation dialogs (`useAppConfirmation`, `UnsavedChangesModal`).
+- **Wide audit modal (`min(60rem, calc(100vw - 2rem))`)**: Only for multi-column financial audit tables (`FinancialBreakdown`).
+
 The hierarchy is:
 
 1. **Identity and state:** guest name, room context, and compact status badges. Status uses a dot plus text; room-release information remains distinguishable from booking status.

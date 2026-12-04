@@ -15,7 +15,6 @@ import { useAnalytics } from "../hooks/useAnalytics";
 import { customStyles } from "../helpers/selectStyling";
 import {
   analyticsFullDateLabel,
-  analyticsMonthLabel,
   analyticsUnambiguousRangeLabel,
   canShiftAnalyticsForward,
   computePresetRange,
@@ -43,9 +42,9 @@ const PRESET_OPTIONS: {
 }[] = [
   { id: "this_month", label: "เดือนนี้" },
   { id: "last_month", label: "เดือนที่แล้ว" },
-  { id: "last_3m", label: "3 เดือนล่าสุด (ปิดเดือนแล้ว)" },
-  { id: "last_6m", label: "6 เดือนล่าสุด (ปิดเดือนแล้ว)" },
-  { id: "last_12m", label: "12 เดือนล่าสุด (ปิดเดือนแล้ว)" },
+  { id: "last_3m", label: "3 เดือนล่าสุด" },
+  { id: "last_6m", label: "6 เดือนล่าสุด" },
+  { id: "last_12m", label: "12 เดือนล่าสุด" },
   { id: "ytd", label: "ตั้งแต่ต้นปี (YTD)" },
   { id: "custom", label: "กำหนดช่วงวันที่เอง" },
 ];
@@ -547,30 +546,15 @@ const Analytics = () => {
         >
           {(isRefreshing ||
             isStalePeriod ||
-            isCurrentMonthView ||
             !data.period.hasCompletedDays ||
             data.period.isCappedAtCompletedDay) && (
             <div className="analytics__periodStatusBar">
-              {(isCurrentMonthView ||
-                !data.period.hasCompletedDays ||
+              {(!data.period.hasCompletedDays ||
                 data.period.isCappedAtCompletedDay) && (
                 <p className="analytics__periodStatus" role="status">
-                  {isCurrentMonthView ? (
-                    <>
-                      <strong>ทั้งเดือน</strong> ·{" "}
-                      {data.period.latestCompletedDay >= data.period.startDate
-                        ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.latestCompletedDay)} + ยอดจองล่วงหน้า`
-                        : "ยอดจองล่วงหน้า"}
-                      {data.comparison.enabled &&
-                        data.comparison.hasData &&
-                        data.comparison.startDate &&
-                        ` · เทียบ ${analyticsMonthLabel(data.comparison.startDate.slice(0, 7))}`}
-                    </>
-                  ) : data.period.hasCompletedDays ? (
-                    `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)}`
-                  ) : (
-                    "ยังไม่มีผลจริงในช่วงนี้"
-                  )}
+                  {data.period.hasCompletedDays
+                    ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)}`
+                    : "ยังไม่มีผลจริงในช่วงนี้"}
                 </p>
               )}
 

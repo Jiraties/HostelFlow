@@ -30,8 +30,28 @@ export type BookingExportFilters = ReturnType<typeof defaultBookingExportFilters
 export const bookingExportIsEmpty = (filters: BookingExportFilters) =>
   Object.values(filters).some((values) => values.length === 0);
 
+const addOneCalendarDay = (dateKey: string) => {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+};
+
 export const bookingExportQuery = (month: string, filters: BookingExportFilters) => ({
   month,
+  filterVersion: "2",
+  bookingChannels: filters.bookingChannels.join(","),
+  bookingStatuses: filters.bookingStatuses.join(","),
+  paymentMethods: filters.paymentMethods.join(","),
+  categories: filters.categories.join(","),
+});
+
+export const bookingExportRangeQuery = (
+  startDate: string,
+  inclusiveEndDate: string,
+  filters: BookingExportFilters,
+) => ({
+  startDate,
+  endDate: addOneCalendarDay(inclusiveEndDate),
   filterVersion: "2",
   bookingChannels: filters.bookingChannels.join(","),
   bookingStatuses: filters.bookingStatuses.join(","),
