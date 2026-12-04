@@ -1944,13 +1944,6 @@
 }
 
 /* ---- Metric Calculation Guide Modal (Clean HostelFlow shell, LaTeX-aligned formulas) ---- */
-.analyticsFormulaModal {
-  gap: 1.5rem;
-}
-
-.analyticsFormulaModal__header {
-  padding-right: 2.5rem;
-}
 
 .analyticsFormulaModal__summary {
   margin: 0;
@@ -2136,9 +2129,6 @@
 }
 
 @media (max-width: 640px) {
-  .analyticsFormulaModal {
-    padding: 1.5rem 1.25rem;
-  }
 
   .analyticsFormula__card {
     padding: 1.15rem 1rem;

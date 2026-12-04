@@ -1,9 +1,9 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import type { booking } from "../../types/bookingTypes";
 
 import { API_URL } from "../../config/api";
@@ -153,10 +153,9 @@ const CheckOut = ({
   };
 
   return (
-    <div className="checkIn__wrapper">
-      {onClose && <ModalCloseButton onClick={onClose} />}
+    <ModalSurface layout="block" onClose={onClose}>
       <div className="checkIn__header">
-        <h1 className="checkIn__title">เช็คเอาท์ {booking.name}</h1>
+        <ModalHeading>เช็คเอาท์ {booking.name}</ModalHeading>
       </div>
 
       <div className="checkOut__grid">
@@ -200,7 +199,7 @@ const CheckOut = ({
         </div>
 
         <div className="checkOut__details">
-          <p className="checkIn__label">สรุปยอดการคืนมัดจำ</p>
+          <p className="appModal__fieldLabel">สรุปยอดการคืนมัดจำ</p>
           {hasUnpaidBalance && (
             <section className="checkOut__unpaidWarning">
               <div className="checkOut__unpaidHeader">
@@ -311,7 +310,7 @@ const CheckOut = ({
 
           {isEarlyCheckOut && (
             <section className="checkOut__section">
-              <p className="checkIn__label">สถานะห้องสำหรับคืนที่เหลือ</p>
+              <p className="appModal__fieldLabel">สถานะห้องสำหรับคืนที่เหลือ</p>
               <div
                 className="cancellation__segmentedControl roomStatusSegmentedControl"
                 role="group"
@@ -392,7 +391,7 @@ const CheckOut = ({
         </div>
       </div>
 
-      <div className="checkOut__actions">
+      <ModalFooter className="checkOut__actions">
         <ActionButton
           text={isEarlyCheckOut ? "Early Check Out" : "Check Out"}
           icon="bx-door-open"
@@ -410,8 +409,8 @@ const CheckOut = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

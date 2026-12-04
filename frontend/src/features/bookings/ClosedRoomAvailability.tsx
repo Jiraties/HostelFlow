@@ -1,8 +1,8 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import type { booking } from "../../types/bookingTypes";
@@ -67,20 +67,19 @@ const ClosedRoomAvailability = ({
   };
 
   return (
-    <div className="addBooking__wrapper resolveBooking__wrapper resolveBooking__wrapper--compact">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose}>
       <div className="resolveBooking__header">
-        <h1 className="addBooking__title">แก้ไขการเปิดห้องหลังปิด Booking</h1>
+        <ModalHeading>แก้ไขการเปิดห้องหลังปิด Booking</ModalHeading>
         <p className="resolveBooking__intro">
           สถานะ Booking และข้อมูลการปิดเดิมจะไม่เปลี่ยน
         </p>
       </div>
       <section className="resolveBooking__section">
-        <p className="addBooking__label">สถานะปัจจุบัน</p>
+        <p className="appModal__fieldLabel">สถานะปัจจุบัน</p>
         <strong>{current === "released" ? "เปิดให้จอง" : "กันห้องไว้"}</strong>
       </section>
       <section className="resolveBooking__section">
-        <p className="addBooking__label">เปลี่ยนเป็น</p>
+        <p className="appModal__fieldLabel">เปลี่ยนเป็น</p>
         <div className="cancellation__segmentedControl" role="group" aria-label="สถานะห้องที่ต้องการ">
           <button
             type="button"
@@ -108,7 +107,7 @@ const ClosedRoomAvailability = ({
         )}
       </section>
       <section className="resolveBooking__section">
-        <p className="addBooking__label">เหตุผล (จำเป็น)</p>
+        <p className="appModal__fieldLabel">เหตุผล (จำเป็น)</p>
         <textarea
           className="boxInput"
           aria-label="เหตุผล"
@@ -120,7 +119,7 @@ const ClosedRoomAvailability = ({
         />
         {validationAttempted && !reason.trim() && <p id="closed-room-reason-error" className="formField__error">กรุณาระบุเหตุผล</p>}
       </section>
-      <div className="resolveBooking__actions">
+      <ModalFooter className="resolveBooking__actions">
         <ActionButton text="ยกเลิก" icon="bx-x" onClick={onClose} />
         <ActionButton
           text="บันทึก"
@@ -140,8 +139,8 @@ const ClosedRoomAvailability = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

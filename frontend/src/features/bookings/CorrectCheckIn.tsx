@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter, ModalFormGrid } from "../../components/modal/AppModal";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import Select from "../../components/MotionSelect";
@@ -8,7 +9,6 @@ import {
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { effectiveTransactions } from "../../helpers/bookingHelpers";
 import { customStyles, type OptionType } from "../../helpers/selectStyling";
@@ -313,17 +313,16 @@ const CorrectCheckIn = ({
   };
 
   return (
-    <div className="correctCheckIn">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose} className="correctCheckIn">
       <header>
-        <h1 className="addBooking__title">
+        <ModalHeading>
           {mode === "replace_passport" ? "แก้ข้อมูล Passport" : "Undo Check-In"}{" "}
           ของ {currentBooking.name}
-        </h1>
+        </ModalHeading>
       </header>
 
       {mode === "replace_passport" ? (
-        <div className="correctCheckIn__passportGrid">
+        <ModalFormGrid relaxed>
           <div>
             <label htmlFor="correct-check-in-passport-no">
               {isThaiGuest ? "เลขประจำตัวประชาชน" : "เลข Passport"}
@@ -428,7 +427,7 @@ const CorrectCheckIn = ({
             />
             {validationAttempted && !nextDestinationCountry && <p id="correct-check-in-destination-error" className="formField__error">กรุณาเลือกประเทศปลายทางถัดไป</p>}
           </div>
-        </div>
+        </ModalFormGrid>
       ) : (
         <div className="correctCheckIn__undoFlow">
           {requiresDepositChoice && (
@@ -485,7 +484,7 @@ const CorrectCheckIn = ({
           )}
 
           <div>
-            <p className="addBooking__label">หลังยืนยัน</p>
+            <p className="appModal__fieldLabel">หลังยืนยัน</p>
             <section
               className="resolveBooking__summary correctBookingStatus__summary"
               aria-live="polite"
@@ -551,7 +550,7 @@ const CorrectCheckIn = ({
         {validationAttempted && !reason.trim() && <p id="correct-check-in-reason-error" className="formField__error">กรุณาระบุเหตุผลที่แก้ไข</p>}
       </div>
 
-      <div className="correctCheckIn__actions">
+      <ModalFooter className="correctCheckIn__actions">
         <ActionButton
           text={
             mode === "replace_passport"
@@ -571,8 +570,8 @@ const CorrectCheckIn = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

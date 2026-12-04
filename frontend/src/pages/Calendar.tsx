@@ -46,7 +46,7 @@ import {
   useState,
   useRef,
 } from "react";
-import Modal from "../components/MotionModal";
+import { ModalRoot } from "../components/modal/AppModal";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
   calculateNights,
@@ -1405,10 +1405,9 @@ const Calendar = () => {
       <p className="calendar__searchAnnouncement" aria-live="polite">
         {searchAnnouncement}
       </p>
-      <Modal
+      <ModalRoot
         open={!!viewBookingBooking}
         onClose={() => setViewBookingBooking(null)}
-        className="home__modalCenter"
       >
         <ViewBooking
           booking={null}
@@ -1417,13 +1416,12 @@ const Calendar = () => {
           onUpdated={() => getRooms().catch(showCalendarLoadError)}
           removeBookingHandler={removeBookingHandler}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={confirmationModalIsOpen.isOpen}
         onClose={() =>
           setConfirmationModalIsOpen((prev) => ({ ...prev, isOpen: false }))
         }
-        className="home__modalCenter"
       >
         <ConfirmationModal
           booking={confirmationModalIsOpen.booking}
@@ -1432,10 +1430,9 @@ const Calendar = () => {
           }
           closeAllModals={closeAllModals}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={addBookingIsOpen}
-        className="home__modalCenter"
         onClose={closeAddBookingModal}
       >
         <AddBooking
@@ -1444,10 +1441,9 @@ const Calendar = () => {
           onClose={closeAddBookingModal}
           onDirtyChange={setAddBookingIsDirty}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!newRoomBlock}
-        className="home__modalCenter"
         onClose={() => setNewRoomBlock(null)}
       >
         <RoomBlockModal
@@ -1455,10 +1451,9 @@ const Calendar = () => {
           onClose={() => setNewRoomBlock(null)}
           onChanged={() => getRooms().catch(showCalendarLoadError)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!viewRoomBlock}
-        className="home__modalCenter"
         onClose={() => setViewRoomBlock(null)}
       >
         <RoomBlockModal
@@ -1466,10 +1461,9 @@ const Calendar = () => {
           onClose={() => setViewRoomBlock(null)}
           onChanged={() => getRooms().catch(showCalendarLoadError)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!newExtraSaleAnnotation}
-        className="home__modalCenter"
         onClose={() => setNewExtraSaleAnnotation(null)}
       >
         <ExtraSaleAnnotationModal
@@ -1482,10 +1476,9 @@ const Calendar = () => {
           onClose={() => setNewExtraSaleAnnotation(null)}
           onChanged={() => getRooms().catch(showCalendarLoadError)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!viewExtraSaleAnnotation}
-        className="home__modalCenter"
         onClose={() => setViewExtraSaleAnnotation(null)}
       >
         <ExtraSaleAnnotationModal
@@ -1494,10 +1487,9 @@ const Calendar = () => {
           onClose={() => setViewExtraSaleAnnotation(null)}
           onChanged={() => getRooms().catch(showCalendarLoadError)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -1507,7 +1499,7 @@ const Calendar = () => {
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
+      </ModalRoot>
       <PageHeader
         className="calendar__pageHeader"
         title={

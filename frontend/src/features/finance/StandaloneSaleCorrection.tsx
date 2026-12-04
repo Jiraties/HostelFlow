@@ -1,9 +1,9 @@
+import { ModalSurface } from "../../components/modal/AppModal";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { API_URL } from "../../config/api";
 import type { booking } from "../../types/bookingTypes";
 import CorrectTransaction from "../bookings/CorrectTransaction";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 
 type Sale = {
@@ -48,8 +48,7 @@ export default function StandaloneSaleCorrection({
   );
   if (!sale || !transaction)
     return (
-      <div className="addBooking__wrapper">
-        <ModalCloseButton onClick={onClose} />
+      <ModalSurface spacing="relaxed" onClose={onClose}>
         {error ? (
           <p role="alert">{error}</p>
         ) : sale ? (
@@ -62,7 +61,7 @@ export default function StandaloneSaleCorrection({
             layout="centered"
           />
         )}
-      </div>
+      </ModalSurface>
     );
   return (
     <CorrectTransaction

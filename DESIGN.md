@@ -66,17 +66,24 @@ Use [ViewBooking.tsx](frontend/src/features/bookings/ViewBooking.tsx) and [ViewB
 
 The white modal is centered over the backdrop, with `1rem` corners, `2rem` padding, width `min(50rem, calc(100vw - 2rem))`, and maximum height `calc(100vh - 2rem)`. Its content scrolls when necessary.
 
-**Modal width conventions (strict):** Do not invent arbitrary modal widths. Stick to HostelFlow's established sizes:
-- **Standard modal (`min(50rem, calc(100vw - 2rem))`)**: Default for all form, export, management, search, and detail modals (`AddBooking`, `ViewBooking`, `CheckIn`, `ExtendBooking`, `Cancellation`, `ManageUser`, `ManagementExportPanel`, `GlobalSearchPalette`, etc.).
-- **Compact confirmation (`min(34rem, calc(100vw - 2rem))`)**: Only for short confirmation dialogs (`useAppConfirmation`, `UnsavedChangesModal`).
-- **Wide audit modal (`min(60rem, calc(100vw - 2rem))`)**: Only for multi-column financial audit tables (`FinancialBreakdown`).
+Build modal dialogs with [the shared modal library](frontend/src/components/modal/AppModal.tsx). Use `AppModal` when the caller owns the dialog and its content. Use `ModalRoot` with a feature-owned `ModalSurface` when pages share the feature or its content changes with the selected record. Compose the title, content, and actions with `ModalHeader` or `ModalHeading`, `ModalBody`, and `ModalFooter`. Reuse `ModalFormGrid`, `ModalDateRangeField`, `ModalSummaryCard`, `ModalList`, and `ModalNotice` where they fit.
+
+| Size | Maximum desktop width | Use |
+| --- | --- | --- |
+| `compact` | `26rem` | Confirmation, discard, and short filter dialogs (vertical card proportion) |
+| `standard` | `50rem` | Forms, export dialogs, records, and revenue breakdowns |
+| `wide` | `60rem` | Audit tables that need the extra width |
+
+`GlobalSearchPalette` is an intentional exception: as a command palette overlay, it uses its own standalone MUI `Dialog` shell rather than `AppModal`.
+
+Use `1rem` corners and `2rem` desktop padding. At `760px` and below, the shell becomes a full-width bottom sheet with `1rem` top corners and safe-area padding. Let tall content scroll on the sheet. Use the mobile close button, Escape, the backdrop, or the workflow's Cancel action to dismiss the dialog. An unsaved-changes guard should handle every dismissal path.
 
 The hierarchy is:
 
 1. **Identity and state:** guest name, room context, and compact status badges. Status uses a dot plus text; room-release information remains distinguishable from booking status.
 2. **Two equal content columns:** `1fr 1fr`, separated by `1.5rem`.
-3. **Left: booking context.** Note, channel journey and booking reference, stay dates, nights, room information, and identity sections. The desktop inset panel has `1rem` padding, `1rem` corners, a main shadow, and its own vertical scroll.
-4. **Right: transactions and room stays.** Keep transaction labels, payment meaning, amounts, correction history, and contextual actions grouped. Use bounded list scrolling and the existing overflow affordance for long lists.
+3. **Left: booking context.** Note, channel journey and booking reference, stay dates, nights, room information, and identity sections. The desktop inset panel has `1rem` padding, `1rem` corners, and a main shadow.
+4. **Right: transactions and room stays.** Keep transaction labels, payment meaning, amounts, correction history, and contextual actions grouped. Long transaction lists flow with the sheet.
 5. **Bottom: utility actions on the left, the next lifecycle action on the right.**
 
 Use quiet labels such as `ช่องทางการจอง:`, `Check-In`, `Check-Out`, and `ห้อง`, with the value visually stronger. Actual-event times and correction details are supporting information. Preserve the visible distinction between an original entry and its correction.
@@ -101,7 +108,7 @@ Action visibility and disabled states follow the booking state and permissions. 
 At `760px` and below, ViewBooking becomes a near-full-height, full-width bottom sheet with rounded top corners.
 
 - The sticky header keeps identity, status, and the close control available.
-- Main content stacks into one column. The desktop left-panel containment and inner scroll are removed, allowing its content to participate in the sheet scroll.
+- Main content stacks into one column and scrolls with the sheet.
 - Channel details become their own light card; the stay summary becomes a compact two-column group.
 - The bottom action area is sticky, white, and padded for the safe area. Compact utility controls stay left; the main lifecycle action stays right.
 - Keep important actions reachable without hiding the final content rows. Preserve the existing mobile redistribution of utility actions into the More menu.
@@ -118,8 +125,8 @@ Keep a predictable vertical sequence: **visible label → control → helper or 
 | Element | Reusable source / convention |
 | --- | --- |
 | Text, number, textarea | `.boxInput` in [index.css](frontend/src/index.css): full width, `1rem` padding, no border, `0.5rem` radius, main shadow |
-| Field label | `.addBooking__label`: `0.5rem` space below; regular readable text |
-| Helper | `.addBooking__fieldHelper`: muted, `0.82rem`, `0.5rem` top spacing |
+| Field label | `.appModal__fieldLabel`: regular `1rem` text with `0.5rem` space below |
+| Helper | `.appModal__helper`: muted, `0.82rem`, `0.5rem` top spacing |
 | Select | `react-select` with [customStyles](frontend/src/helpers/selectStyling.ts); `3.3rem` minimum control height, shared font, radius, and shadow |
 | Checkbox | The shared `.checkbox` and `.box` pattern in [BookingCheckbox.css](frontend/src/features/bookings/BookingCheckbox.css), using a native checkbox and a visible, centered checkmark |
 | Date | [PreferredDateInput](frontend/src/components/PreferredDateInput.tsx) for preference-aware dates; booking forms use [BookingDateRangePicker](frontend/src/features/bookings/BookingDateRangePicker.tsx) for stay ranges |
@@ -127,7 +134,7 @@ Keep a predictable vertical sequence: **visible label → control → helper or 
 | Error | `.formField__error`, `.boxInput--error`, and `.formField--error` |
 | Primary / secondary action | [ActionButton](frontend/src/components/ActionButton.tsx) |
 
-Forms commonly use two equal columns with `2rem` gaps on desktop. AddBooking collapses to one column at `720px`, with `1.25rem` gaps. Keep related controls together, such as Check-In/Check-Out and nights, or amount and payment method. Retain the owning form's responsive rules.
+Use `ModalFormGrid` for two equal columns. Use its relaxed spacing for the AddBooking baseline of `2rem` desktop gaps. The grid stacks at `760px` with `1.25rem` gaps. Keep related controls together, including Check-In, Check-Out, and nights or amount and payment method.
 
 Reuse the calendar page's custom month grid for month selection and the existing booking-calendar appearance for single dates. Do not introduce MUI picker surfaces or browser-native date/month dialogs. Use the existing `react-select` pattern for dropdowns; retain styled text/number inputs and the shared checkboxes. Calendar controls exchange `YYYY-MM` or `YYYY-MM-DD` strings without UTC conversion and preserve their owning screen's date limits and display preference.
 
@@ -147,14 +154,14 @@ Select menus may use `menuPortalTarget={document.body}` and the shared portal la
 
 - Put the primary completion action at the bottom right on desktop. AddBooking uses `.addBooking__submit` with `margin-left: auto` and content-sized width.
 - Keep secondary back/cancel controls before the primary action when the owning form provides them. Closing and submitting are separate controls.
-- On mobile, AddBooking's submit becomes full width; many focused forms use the shared sticky bottom action row in [App.css](frontend/src/App.css). Follow the owning form rather than applying a sticky footer indiscriminately.
+- On mobile, AddBooking’s submit becomes full width. Form footers scroll with the sheet. ViewBooking keeps its mobile lifecycle actions in a sticky footer.
 - Disable the operation while submitting; preserve draft values on failure. Use the existing `toast.promise` loading/success/error pattern where the workflow uses it.
 - Use [UnsavedChangesModal](frontend/src/components/UnsavedChangesModal.tsx) and the existing dirty-state close helpers when closing could discard edits.
 - Preserve preview → explanation → explicit confirmation for corrective workflows. CorrectCheckIn shows the deposit outcome, blockers, and resulting state before submission.
 
 ### Writing for decisions
 
-- Use the Check-In modal heading, `h1.checkIn__title`, for modal titles. Do not add a descriptive subtitle beneath modal titles. Keep necessary instructions, warnings, and financial consequences in the relevant part of the modal body.
+- Use `ModalHeader` for modal titles and `ModalHeading` for record headers with a custom layout. Do not add a descriptive subtitle beneath modal titles. Keep necessary instructions, warnings, and financial consequences in the relevant part of the modal body.
 - Before adding an eyebrow, description, subtitle, or helper, check whether it helps the user make a decision, take an action, or understand a non-obvious result. Omit copy that repeats the heading, explains an obvious workflow, or only decorates the layout.
 - Use at least `1rem` for main interface text, field labels, readiness messages, and counts. Smaller text is reserved for secondary metadata that is useful and does not need to lead the task.
 - Use short, direct Thai to say what the person needs to choose and what will happen after confirmation. Keep familiar terms such as Booking and Check-In.
@@ -174,7 +181,7 @@ Select menus may use `menuPortalTarget={document.body}` and the shared portal la
 | Disabled | Neutral gray surface/text/icon, no shadow, native `disabled`, no hover transform |
 | Destructive confirmation | Existing red treatment in [ConfirmationModal](frontend/src/components/ConfirmationModal.tsx); explicit action text and consequence |
 
-Keep a single visually dominant completion action per task. Do not make every utility cyan-filled. Put destructive operations inside their established confirmation flow and retain explanatory disabled states. The confirmation action row uses reversed flex direction; inspect the resulting visual order when extending it.
+Keep a single visually dominant completion action per task. Do not make every utility cyan-filled. Put destructive operations inside their established confirmation flow and retain explanatory disabled states. Place the confirmation actions in their intended reading order.
 
 ## 6. Validation, error animation, and motion
 

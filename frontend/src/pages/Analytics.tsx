@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { PreferredDateInput } from "../components/PreferredDateInput";
-import Modal from "../components/MotionModal";
+import { ModalRoot } from "../components/modal/AppModal";
 import MotionSelect from "../components/MotionSelect";
 import MonthInput from "../components/MonthInput";
 import PageHeader from "../components/PageHeader";
@@ -392,9 +392,8 @@ const Analytics = () => {
   return (
     <main className="home analytics">
       {revenueDetail && (
-        <Modal
+        <ModalRoot
           open
-          className="home__modalCenter"
           onClose={closeRevenueBreakdown}
           aria-label={`รายละเอียดรายได้ ${selectedLabel}`}
         >
@@ -408,7 +407,7 @@ const Analytics = () => {
             contextNote={analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)}
             onClose={closeRevenueBreakdown}
           />
-        </Modal>
+        </ModalRoot>
       )}
 
       <PageHeader

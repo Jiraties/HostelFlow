@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import axios from "axios";
@@ -7,7 +8,6 @@ import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { formatDisplayDate } from "../../helpers/displayDate";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { useAuth } from "../../context/AuthContext";
 import { API_URL } from "../../config/api";
 import {
@@ -386,16 +386,15 @@ const ExtendBooking = ({
   };
 
   return (
-    <div className="extendBooking__wrapper">
-      {onClose && <ModalCloseButton onClick={onClose} />}
+    <ModalSurface layout="block" onClose={onClose}>
       <header className="extendBooking__header">
-        <h1>เพิ่มจำนวนคืนให้ {booking.name}</h1>
+        <ModalHeading>เพิ่มจำนวนคืนให้ {booking.name}</ModalHeading>
       </header>
 
       <div className="extendBooking__contentGrid">
         {backwardAddNightsEnabled && (
           <div className="extendBooking__field extendBooking__field--full">
-          <p className="addBooking__label">ตำแหน่งคืนที่เพิ่ม</p>
+          <p className="appModal__fieldLabel">ตำแหน่งคืนที่เพิ่ม</p>
           <div
             className="extendBooking__placement"
             role="group"
@@ -424,7 +423,7 @@ const ExtendBooking = ({
         )}
         <div className="extendBooking__roomFields">
           <div className="extendBooking__field">
-            <p className="addBooking__label">ห้องสำหรับคืนที่เพิ่ม</p>
+            <p className="appModal__fieldLabel">ห้องสำหรับคืนที่เพิ่ม</p>
             <Select<OptionType, true>
               isMulti
               isDisabled={submitting || checkingAvailability}
@@ -451,7 +450,7 @@ const ExtendBooking = ({
             {validationAttempted && selectedRooms.length === 0 && !unavailableSelection && <p id={`${fieldId}-room-error`} className="formField__error">กรุณาเลือกห้องพัก</p>}
           </div>
           <div className="extendBooking__field">
-            <p className="addBooking__label">
+            <p className="appModal__fieldLabel">
               {placement === "before"
                 ? "เพิ่มก่อนวันเข้าอีกกี่คืน?"
                 : "เพิ่มอีกกี่คืน?"}
@@ -494,7 +493,7 @@ const ExtendBooking = ({
         </div>
 
         <div className="extendBooking__field">
-          <p className="addBooking__label">ช่องทางสำหรับคืนที่เพิ่ม</p>
+          <p className="appModal__fieldLabel">ช่องทางสำหรับคืนที่เพิ่ม</p>
           <Select<OptionType>
             isDisabled={submitting}
             styles={customStyles<OptionType>()}
@@ -549,7 +548,7 @@ const ExtendBooking = ({
         </label>
 
         <div className="extendBooking__field">
-          <p className="addBooking__label">ช่องทางชำระเงิน</p>
+          <p className="appModal__fieldLabel">ช่องทางชำระเงิน</p>
           <Select<OptionType>
             isDisabled={submitting}
             styles={customStyles<OptionType>()}
@@ -593,7 +592,7 @@ const ExtendBooking = ({
       )}
 
       <div className="extendBooking__summarySection">
-        <p className="addBooking__label">สรุปก่อนยืนยัน</p>
+        <p className="appModal__fieldLabel">สรุปก่อนยืนยัน</p>
         <section
           className="addTransaction__cardPreview"
           aria-label="สรุปการเพิ่มคืน"
@@ -690,7 +689,7 @@ const ExtendBooking = ({
         </section>
       </div>
 
-      <div className="extendBooking__actions">
+      <ModalFooter className="extendBooking__actions">
         <ActionButton
           text={
             submitting
@@ -712,8 +711,8 @@ const ExtendBooking = ({
             )
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

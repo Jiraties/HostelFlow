@@ -59,7 +59,7 @@ export default function UnassignedCorrectionAudits({
           ) : (
             <>
               <label>
-                <span className="addBooking__label">
+                <span className="appModal__fieldLabel">
                   ผลตรวจสอบและคำอธิบายยอดต่าง
                 </span>
                 <textarea

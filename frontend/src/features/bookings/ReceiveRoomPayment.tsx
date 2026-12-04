@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useId, useState } from "react";
 import axios from "axios";
 import Select from "../../components/MotionSelect";
@@ -5,7 +6,6 @@ import { type SingleValue } from "react-select";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
@@ -112,14 +112,13 @@ const ReceiveRoomPayment = ({
   };
 
   return (
-    <div className="addBooking__wrapper receiveRoomPayment__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface spacing="relaxed" onClose={onClose} className="receiveRoomPayment__wrapper">
       <header className="receiveRoomPayment__header">
-        <h1 className="addBooking__title">
+        <ModalHeading>
           {currentBooking.status === "checkedIn"
             ? "รับชำระค่าห้องระหว่างเข้าพัก"
             : "รับชำระค่าห้องก่อน Check-In"}
-        </h1>
+        </ModalHeading>
         <p>Booking ยังอยู่สถานะเดิม และรายการจะลงวันที่รับเงินจริงวันนี้</p>
       </header>
 
@@ -140,7 +139,7 @@ const ReceiveRoomPayment = ({
 
         <div className="receiveRoomPayment__grid">
           <div>
-            <label className="addBooking__label" htmlFor={`${fieldId}-amount`}>จำนวนเงิน (฿)</label>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-amount`}>จำนวนเงิน (฿)</label>
             <input
               id={`${fieldId}-amount`}
               className={`boxInput${validationAttempted && (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > remainingAmount) ? " boxInput--error" : ""}`}
@@ -161,7 +160,7 @@ const ReceiveRoomPayment = ({
             )}
           </div>
           <div>
-            <label className="addBooking__label" htmlFor={`${fieldId}-payment`}>ช่องทางรับชำระ</label>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-payment`}>ช่องทางรับชำระ</label>
             <Select<OptionType>
               inputId={`${fieldId}-payment`}
               className={validationAttempted && !paymentMethod ? "formField--error" : undefined}
@@ -195,7 +194,7 @@ const ReceiveRoomPayment = ({
         )}
 
         <label className="receiveRoomPayment__note">
-          <span className="addBooking__label">
+          <span className="appModal__fieldLabel">
             หมายเหตุ
             <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
           </span>
@@ -209,7 +208,7 @@ const ReceiveRoomPayment = ({
         </label>
       </div>
 
-      <div className="addTransaction__actions">
+      <ModalFooter className="addTransaction__actions">
         <ActionButton
           text="ยืนยันรับชำระ"
           icon="bx-check"
@@ -227,8 +226,8 @@ const ReceiveRoomPayment = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

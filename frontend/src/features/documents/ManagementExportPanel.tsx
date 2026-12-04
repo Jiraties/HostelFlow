@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import Modal from "../../components/MotionModal";
 import ActionButton from "../../components/ActionButton";
 import { BouncyLoader } from "../../components/loading/LoadingPrimitives";
 import MonthInput from "../../components/MonthInput";
-import { PreferredDateInput } from "../../components/PreferredDateInput";
+import {
+  AppModal,
+  ModalBody,
+  ModalDateRangeField,
+  ModalFooter,
+  ModalHeader,
+} from "../../components/modal/AppModal";
 import ExportFilterGroup from "./ExportFilterGroup";
 import { paymentMethodOptions, platformOptions } from "../../helpers/options";
 import {
@@ -219,138 +224,124 @@ const ManagementExportPanel = () => {
           }}
         />
       </section>
-      <Modal
+      <AppModal
         open={open}
         onClose={close}
-        className="home__modalCenter documentExportModal"
+        size="standard"
+        spacing="relaxed"
+        className="documentExport"
         aria-labelledby="documents-export-title"
       >
-        <div className="documentExport">
-          <header className="documentExport__header">
-            <h1 id="documents-export-title" className="checkIn__title">
-              ส่งออกข้อมูลการจอง
-            </h1>
-          </header>
-          <div className="documentExport__body" aria-busy={exporting}>
-            <div className="documentExport__period">
-              <div className="documentExport__monthField">
-                <label htmlFor="export-month">เลือกทั้งเดือน</label>
-                <MonthInput
-                  id="export-month"
-                  value={month}
-                  placeholder="กำหนดช่วงวันที่เอง"
-                  onChange={(value) => {
-                    setMonth(value);
-                    if (MONTH_KEY_PATTERN.test(value)) {
-                      const bounds = monthDateBounds(value);
-                      setStartDate(bounds.start);
-                      setEndDate(bounds.end);
-                    }
-                    clearError("bookings");
-                  }}
-                  disabled={exporting}
-                  className="boxInput"
-                />
-              </div>
-              <div className="documentExport__dateRange">
-                <div className="documentExport__dateLabels">
-                  <label htmlFor="export-start-date">จากวันที่</label>
-                  <label htmlFor="export-end-date">ถึงวันที่</label>
-                </div>
-                <div className="documentExport__dateInputs">
-                  <PreferredDateInput
-                    id="export-start-date"
-                    value={startDate}
-                    max={endDate || undefined}
-                    allowClear={false}
-                    disabled={exporting}
-                    className="boxInput documentExport__dateInput"
-                    onChange={(value) => {
-                      setStartDate(value);
-                      setMonth(fullSingleMonthKey(value, endDate) || "");
-                      clearError("bookings");
-                    }}
-                  />
-                  <PreferredDateInput
-                    id="export-end-date"
-                    value={endDate}
-                    min={startDate || undefined}
-                    allowClear={false}
-                    disabled={exporting}
-                    className="boxInput documentExport__dateInput"
-                    onChange={(value) => {
-                      setEndDate(value);
-                      setMonth(fullSingleMonthKey(startDate, value) || "");
-                      clearError("bookings");
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-            <div
-              className={`documentExport__filterCard${customizing ? " documentExport__filterCard--open" : ""}`}
-            >
-              <button
-                type="button"
-                className="documentExport__filterToggle"
-                aria-expanded={customizing}
-                aria-controls="export-filters"
-                disabled={exporting}
-                onClick={() => {
-                  setCustomizing(!customizing);
-                  setActiveGroup(null);
+        <ModalHeader
+          title="ส่งออกข้อมูลการจอง"
+          titleId="documents-export-title"
+        />
+        <ModalBody busy={exporting}>
+          <div className="documentExport__period">
+            <div className="appModal__field">
+              <label className="appModal__fieldLabel" htmlFor="export-month">
+                เลือกทั้งเดือน
+              </label>
+              <MonthInput
+                id="export-month"
+                value={month}
+                placeholder="กำหนดช่วงวันที่เอง"
+                onChange={(value) => {
+                  setMonth(value);
+                  if (MONTH_KEY_PATTERN.test(value)) {
+                    const bounds = monthDateBounds(value);
+                    setStartDate(bounds.start);
+                    setEndDate(bounds.end);
+                  }
+                  clearError("bookings");
                 }}
-              >
-                <span className="documentExport__filterToggleLead">
-                  <span className="documentExport__filterIcon" aria-hidden="true">
-                    <i className="bx bx-slider-alt" />
-                  </span>
-                  <span>
-                    <span className="documentExport__filterLabel">ตัวกรอง</span>
-                    <span
-                      className="documentExport__filterSummary"
-                      aria-live="polite"
-                    >
-                      {summary}
-                    </span>
+                disabled={exporting}
+                className="boxInput"
+              />
+            </div>
+            <ModalDateRangeField
+              startId="export-start-date"
+              endId="export-end-date"
+              startDate={startDate}
+              endDate={endDate}
+              disabled={exporting}
+              onStartChange={(value) => {
+                setStartDate(value);
+                setMonth(fullSingleMonthKey(value, endDate) || "");
+                clearError("bookings");
+              }}
+              onEndChange={(value) => {
+                setEndDate(value);
+                setMonth(fullSingleMonthKey(startDate, value) || "");
+                clearError("bookings");
+              }}
+            />
+          </div>
+          <div
+            className={`documentExport__filterCard${customizing ? " documentExport__filterCard--open" : ""}`}
+          >
+            <button
+              type="button"
+              className="documentExport__filterToggle"
+              aria-expanded={customizing}
+              aria-controls="export-filters"
+              disabled={exporting}
+              onClick={() => {
+                setCustomizing(!customizing);
+                setActiveGroup(null);
+              }}
+            >
+              <span className="documentExport__filterToggleLead">
+                <span className="documentExport__filterIcon" aria-hidden="true">
+                  <i className="bx bx-slider-alt" />
+                </span>
+                <span>
+                  <span className="documentExport__filterLabel">ตัวกรอง</span>
+                  <span
+                    className="documentExport__filterSummary"
+                    aria-live="polite"
+                  >
+                    {summary}
                   </span>
                 </span>
-                <i
-                  className={`bx bx-chevron-${customizing ? "up" : "down"} documentExport__filterAction`}
-                  aria-hidden="true"
-                />
-              </button>
-              {customizing && (
-                <section
-                  id="export-filters"
-                  className="documentFilters"
-                  aria-label="ปรับตัวกรอง"
-                >
-                  {groups.map((group) => (
-                    <ExportFilterGroup
-                      key={group.key}
-                      id={group.id}
-                      label={group.label}
-                      icon={group.icon}
-                      allLabel={group.allLabel}
-                      options={group.options}
-                      value={filters[group.key]}
-                      onChange={(value) => update(group.key, value)}
-                      disabled={exporting}
-                      expanded={activeGroup === group.key}
-                      onToggle={() =>
-                        setActiveGroup(
-                          activeGroup === group.key ? null : group.key,
-                        )
-                      }
-                    />
-                  ))}
-                </section>
-              )}
-            </div>
+              </span>
+              <i
+                className={`bx bx-chevron-${customizing ? "up" : "down"} documentExport__filterAction`}
+                aria-hidden="true"
+              />
+            </button>
+            {customizing && (
+              <section
+                id="export-filters"
+                className="documentFilters"
+                aria-label="ปรับตัวกรอง"
+              >
+                {groups.map((group) => (
+                  <ExportFilterGroup
+                    key={group.key}
+                    id={group.id}
+                    label={group.label}
+                    icon={group.icon}
+                    allLabel={group.allLabel}
+                    options={group.options}
+                    value={filters[group.key]}
+                    onChange={(value) => update(group.key, value)}
+                    disabled={exporting}
+                    expanded={activeGroup === group.key}
+                    onToggle={() =>
+                      setActiveGroup(
+                        activeGroup === group.key ? null : group.key,
+                      )
+                    }
+                  />
+                ))}
+              </section>
+            )}
           </div>
-          <footer className="documentExport__footer">
-            <div className="documentExport__feedback" aria-live="polite">
+        </ModalBody>
+        <ModalFooter
+          feedback={
+            <>
               {exporting && (
                 <BouncyLoader
                   size="sm"
@@ -373,25 +364,24 @@ const ManagementExportPanel = () => {
                   {errors.bookings}
                 </p>
               )}
-            </div>
-            <div className="documentExport__buttons">
-              <ActionButton
-                text="ยกเลิก"
-                icon="bx-x"
-                onClick={close}
-                disabled={exporting}
-              />
-              <ActionButton
-                text="ส่งออก Excel"
-                icon="bx-arrow-to-bottom"
-                highlight
-                onClick={exportBooking}
-                disabled={exporting || empty || invalidRange}
-              />
-            </div>
-          </footer>
-        </div>
-      </Modal>
+            </>
+          }
+        >
+          <ActionButton
+            text="ยกเลิก"
+            icon="bx-x"
+            onClick={close}
+            disabled={exporting}
+          />
+          <ActionButton
+            text="ส่งออก Excel"
+            icon="bx-arrow-to-bottom"
+            highlight
+            onClick={exportBooking}
+            disabled={exporting || empty || invalidRange}
+          />
+        </ModalFooter>
+      </AppModal>
     </>
   );
 };

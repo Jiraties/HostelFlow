@@ -5,7 +5,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import Modal from "../components/MotionModal";
+import { ModalRoot } from "../components/modal/AppModal";
 import { useNavigate } from "react-router";
 import toast from "react-hot-toast";
 import type { booking } from "../types/bookingTypes";
@@ -35,7 +35,7 @@ export const CommandPaletteProvider = ({
   const [standaloneSaleOpen, setStandaloneSaleOpen] = useState(false);
 
   const openPalette = useCallback((nextMode: PaletteMode = "search") => {
-    if (document.querySelector(".MuiModal-root")) return;
+    if (document.querySelector('.MuiModal-root:not([data-motion-open="false"])')) return;
     setMode(nextMode);
     setOpen(true);
   }, []);
@@ -114,26 +114,24 @@ export const CommandPaletteProvider = ({
             onToggleCommandMode={toggleCommandMode}
           />
         )}
-        <Modal
+        <ModalRoot
           open={addBookingOpen}
-          className="home__modalCenter"
           onClose={() => setAddBookingOpen(false)}
         >
           <AddBooking
             appendToBookings={handleBookingCreated}
             onClose={() => setAddBookingOpen(false)}
           />
-        </Modal>
-        <Modal
+        </ModalRoot>
+        <ModalRoot
           open={standaloneSaleOpen}
-          className="home__modalCenter"
           onClose={() => setStandaloneSaleOpen(false)}
         >
           <StandaloneSaleModal
             onClose={() => setStandaloneSaleOpen(false)}
             onSaved={() => toast.success("บันทึกรายการแล้ว")}
           />
-        </Modal>
+        </ModalRoot>
       </Suspense>
     </CommandPaletteContext.Provider>
   );

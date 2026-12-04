@@ -1,9 +1,9 @@
+import { ModalSurface, ModalHeading, ModalFooter, ModalNotice, ModalSummaryCard } from "../../components/modal/AppModal";
 import axios from "axios";
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import { API_URL } from "../../config/api";
 import { formatDisplayDate } from "../../helpers/displayDate";
@@ -117,15 +117,17 @@ export function DepositReturnReminderModal({
     loading || submitting || !reminder || !finalCloseAcknowledged;
 
   return (
-    <section
+    <ModalSurface
+      as="section"
+      spacing="relaxed"
+      onClose={onClose}
       className="depositReminder"
       aria-labelledby="deposit-reminder-title"
     >
-      <ModalCloseButton onClick={onClose} />
 
-      <h1 id="deposit-reminder-title" className="addBooking__title">
+      <ModalHeading id="deposit-reminder-title">
         ภาพรวมวันพรุ่งนี้
-      </h1>
+      </ModalHeading>
 
       <section
         className="depositReminder__closingCash"
@@ -152,29 +154,20 @@ export function DepositReturnReminderModal({
         </div>
       ) : reminder ? (
         <>
-          <div className="depositReminder__summary">
-            <div>
-              <span>
-                มัดจำที่ต้องเตรียมคืน ·{" "}
-                {formatDisplayDate(
-                  businessDateValue(reminder.targetBusinessDate),
-                  dateFormat,
-                )}
-              </span>
-              <strong>THB {formatMoney(reminder.requiredAmount)}</strong>
-              <small>
-                {reminder.bookingCount > 0
-                  ? `สำหรับแขก ${reminder.bookingCount} booking`
-                  : "ไม่มีเงินมัดจำที่ต้องเตรียมคืน"}
-              </small>
-            </div>
-            <i
-              className={`bx ${
-                reminder.bookingCount > 0 ? "bx-wallet" : "bx-check-circle"
-              }`}
-              aria-hidden="true"
-            />
-          </div>
+          <ModalSummaryCard
+            eyebrow={`มัดจำที่ต้องเตรียมคืน · ${formatDisplayDate(
+              businessDateValue(reminder.targetBusinessDate),
+              dateFormat,
+            )}`}
+            value={`THB ${formatMoney(reminder.requiredAmount)}`}
+            subtext={
+              reminder.bookingCount > 0
+                ? `สำหรับแขก ${reminder.bookingCount} booking`
+                : "ไม่มีเงินมัดจำที่ต้องเตรียมคืน"
+            }
+            icon={reminder.bookingCount > 0 ? "bx-wallet" : "bx-check-circle"}
+            tone={reminder.bookingCount > 0 ? "brand" : "success"}
+          />
 
           {reminder.bookings.length > 0 ? (
             <DepositReminderGuestList
@@ -199,10 +192,9 @@ export function DepositReturnReminderModal({
       ) : null}
 
       {error && (
-        <div className="depositReminder__error" role="alert">
-          <i className="bx bx-error-circle" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
+        <ModalNotice tone="danger" role="alert">
+          {error}
+        </ModalNotice>
       )}
 
       <label className="checkbox resolveBooking__depositNotice depositReminder__finalAcknowledgement">
@@ -224,7 +216,7 @@ export function DepositReturnReminderModal({
         <span className="box" aria-hidden="true" />
       </label>
 
-      <div className="depositReminder__actions">
+      <ModalFooter className="depositReminder__actions">
         {error && !reminder ? (
           <ActionButton
             text="ลองโหลดใหม่"
@@ -259,7 +251,7 @@ export function DepositReturnReminderModal({
             });
           }}
         />
-      </div>
-    </section>
+      </ModalFooter>
+    </ModalSurface>
   );
 }

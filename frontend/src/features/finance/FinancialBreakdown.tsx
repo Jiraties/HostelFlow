@@ -1,5 +1,5 @@
+import { ModalSurface, ModalHeading, ModalRoot } from "../../components/modal/AppModal";
 import StandaloneSaleCorrection from "./StandaloneSaleCorrection";
-import Modal from "../../components/MotionModal";
 import "./FinancialBreakdown.css";
 
 import axios from "axios";
@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { API_URL } from "../../config/api";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import Tooltip from "../../components/Tooltip";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useAuth } from "../../context/AuthContext";
@@ -324,7 +323,7 @@ const BreakdownSection = ({
 
   return (
     <section className="financialBreakdown__section">
-      <Modal open={!!saleToCorrect} className="home__modalCenter" onClose={() => setSaleToCorrect(null)}><>{saleToCorrect && <StandaloneSaleCorrection {...saleToCorrect} onClose={() => setSaleToCorrect(null)} />}</></Modal>
+      <ModalRoot open={!!saleToCorrect} aria-label="แก้ไขรายการใช้จ่ายแขกนอก" onClose={() => setSaleToCorrect(null)}><>{saleToCorrect && <StandaloneSaleCorrection {...saleToCorrect} onClose={() => setSaleToCorrect(null)} />}</></ModalRoot>
       <div className="financialBreakdown__sectionHeader">
         <h2>{title}</h2>
         <span>
@@ -719,17 +718,14 @@ const FinancialBreakdown = ({
   }, [mode, month, startDate, resolvedExclusiveEndDate, selectedBusinessDate]);
 
   return (
-    <div className="viewBooking__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface layout="block" onClose={onClose}>
       <div className="financialBreakdown__header">
         <div>
           <div className="financialBreakdown__titleRow">
-            <h1 className="viewBooking__name">
+            <ModalHeading className="viewBooking__name">
               {mode === "today" ? "Today’s Revenue" : "Total Revenue"}
-            </h1>
-            {mode === "today" ? (
-              <AnalyticsInfo description="ค่าห้องที่เริ่มเข้าพักวันนี้ รายการขยายคืนที่เริ่มวันนี้ และบริการเสริมที่ขายวันนี้ หลังหักรายการลดรายได้" />
-            ) : (
+            </ModalHeading>
+            {mode === "monthly" && (
               <AnalyticsInfo
                 guideId="total_revenue"
                 monthOutlook={monthOutlook}
@@ -737,7 +733,12 @@ const FinancialBreakdown = ({
               />
             )}
           </div>
-          {contextNote && <p>{contextNote}</p>}
+          {mode === "today" ? (
+            <p>
+              ค่าห้องจากการจองเดิมที่เริ่มเข้าพักวันนี้ รายการเพิ่มคืนที่เริ่มวันนี้
+              และบริการเสริมที่บันทึกวันนี้ หลังหักรายการลดรายได้
+            </p>
+          ) : contextNote && <p>{contextNote}</p>}
         </div>
         {mode === "today" ? (
           <label className="financialBreakdown__datePicker">
@@ -968,7 +969,7 @@ const FinancialBreakdown = ({
           )}
         </div>
       )}
-    </div>
+    </ModalSurface>
   );
 };
 

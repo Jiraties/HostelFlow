@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import Select from "../../components/MotionSelect";
 import { type MultiValue } from "react-select";
 import "./ManageRoomStays.css";
@@ -6,7 +7,6 @@ import { customStyles } from "../../helpers/selectStyling";
 import { roomIdOptions } from "../../helpers/options";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import Tooltip from "../../components/Tooltip";
 import toast from "react-hot-toast";
@@ -357,14 +357,13 @@ const ManageRoomStays = ({
   };
 
   return (
-    <div className="addBooking__wrapper">
-      {onClose && <ModalCloseButton onClick={onClose} />}
+    <ModalSurface spacing="relaxed" onClose={onClose}>
       <div>
-        <h1 className="addBooking__title">
+        <ModalHeading>
           {bookingStatus === "checkedOut"
             ? "แก้ไขประวัติห้องพัก"
             : "จัดการช่วงการเข้าพัก"}
-        </h1>
+        </ModalHeading>
         {closedHistoryIsReadOnly && (
           <p className="manageRoomStays__checkedInHint">
             การแก้ประวัติห้องหลัง Check-Out ทำได้เฉพาะ Admin
@@ -394,7 +393,7 @@ const ManageRoomStays = ({
             key={`${roomStay.from}-${roomStay.to}-${index}`}
           >
             <div>
-              <p className="addBooking__label">
+              <p className="appModal__fieldLabel">
                 ห้องพักช่วงพักที่ {index + 1}
                 {isHistoricalStay(roomStay) && (
                   <Tooltip
@@ -455,7 +454,7 @@ const ManageRoomStays = ({
 
             <div>
               <div className="addBooking__labels">
-                <p className="addBooking__label">
+                <p className="appModal__fieldLabel">
                   จากวันที่{" "}
                   {isFirstStay(index) && (
                     <span className="manageRoomStays__lockedHint">
@@ -464,7 +463,7 @@ const ManageRoomStays = ({
                     </span>
                   )}
                 </p>
-                <p className="addBooking__label">
+                <p className="appModal__fieldLabel">
                   ถึงวันที่{" "}
                   {isLastStay(index) && (
                     <span className="manageRoomStays__lockedHint">
@@ -560,7 +559,7 @@ const ManageRoomStays = ({
       </div>
       {requiresHistoricalCorrectionReason && (
         <label className="manageRoomStays__historyReason">
-          <span className="addBooking__label">เหตุผลที่แก้ประวัติห้องพัก</span>
+          <span className="appModal__fieldLabel">เหตุผลที่แก้ประวัติห้องพัก</span>
           <textarea
             className="boxInput"
             aria-invalid={reasonTouched && !historicalCorrectionReason.trim()}
@@ -578,7 +577,7 @@ const ManageRoomStays = ({
           <small>ระบบจะบันทึกเหตุผลพร้อมข้อมูลก่อนและหลังแก้ไข</small>
         </label>
       )}
-      <div className="viewBooking__actions">
+      <ModalFooter className="viewBooking__actions">
         <div className="viewBooking__actionsLeft">
           <ActionButton
             text="เพิ่มช่วงพัก"
@@ -627,8 +626,8 @@ const ManageRoomStays = ({
             });
           }}
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

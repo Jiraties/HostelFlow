@@ -1,10 +1,10 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useId, useMemo, useState } from "react";
 import Select from "../../components/MotionSelect";
 import { type SingleValue } from "react-select";
 import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import Tooltip from "../../components/Tooltip";
 import { API_URL } from "../../config/api";
@@ -643,15 +643,10 @@ const ResolveBooking = ({
   );
 
   return (
-    <div
-      className={`addBooking__wrapper resolveBooking__wrapper${
-        isNoShow ? " resolveBooking__wrapper--compact" : ""
-      }`}
-    >
-      {onClose ? <ModalCloseButton onClick={onClose} /> : null}
+    <ModalSurface onClose={onClose}>
 
       <div className="resolveBooking__header">
-        <h1 className="addBooking__title">{title}</h1>
+        <ModalHeading>{title}</ModalHeading>
         {isNoShow || isPostClose ? (
           <p className="resolveBooking__intro">
             {isNoShow
@@ -672,7 +667,7 @@ const ResolveBooking = ({
         <section className="resolveBooking__section">
           <div className="resolveBooking__twoColumn">
             <div>
-              <p className="addBooking__label">สถานะหลังปิดเคส</p>
+              <p className="appModal__fieldLabel">สถานะหลังปิดเคส</p>
               <Select<OptionType>
                 styles={customStyles<OptionType>()}
                 className={`resolveBooking__statusSelect ${
@@ -711,7 +706,7 @@ const ResolveBooking = ({
               ) : null}
             </div>
             <div>
-              <p className="addBooking__label">
+              <p className="appModal__fieldLabel">
                 ต้องการเปิดห้องให้จองต่อหรือไม่?
               </p>
               {roomReleaseControl}
@@ -735,7 +730,7 @@ const ResolveBooking = ({
 
       {isNoShow || isPostClose ? (
         <section className="resolveBooking__section">
-          <p className="addBooking__label">ต้องการเปิดห้องให้จองต่อหรือไม่?</p>
+          <p className="appModal__fieldLabel">ต้องการเปิดห้องให้จองต่อหรือไม่?</p>
           {roomReleaseControl}
         </section>
       ) : null}
@@ -797,7 +792,7 @@ const ResolveBooking = ({
                   {detailedTransactionsVisible ? (
                     <div>
                       <div className="resolveBooking__labelWithInfo">
-                        <p className="addBooking__label">ประเภทรายการ</p>
+                        <p className="appModal__fieldLabel">ประเภทรายการ</p>
                         <Tooltip
                           content={transactionTypeHelp}
                           ariaLabel="คำอธิบายประเภทรายการ"
@@ -828,7 +823,7 @@ const ResolveBooking = ({
                   ) : null}
 
                   <div>
-                    <p className="addBooking__label">จำนวนเงิน</p>
+                    <p className="appModal__fieldLabel">จำนวนเงิน</p>
                     <input
                       className={`boxInput ${
                         rowErrors.has(row.id) &&
@@ -874,7 +869,7 @@ const ResolveBooking = ({
                   </div>
 
                   <div>
-                    <p className="addBooking__label">ช่องทาง</p>
+                    <p className="appModal__fieldLabel">ช่องทาง</p>
                     <Select<OptionType>
                       styles={customStyles<OptionType>()}
                       classNamePrefix="resolveSelect"
@@ -919,7 +914,7 @@ const ResolveBooking = ({
                   {detailedTransactionsVisible ? (
                     <>
                       <div>
-                        <p className="addBooking__label">ทิศทางเงิน</p>
+                        <p className="appModal__fieldLabel">ทิศทางเงิน</p>
                         <Select<OptionType>
                           styles={customStyles<OptionType>()}
                           classNamePrefix="resolveSelect"
@@ -943,7 +938,7 @@ const ResolveBooking = ({
                         />
                       </div>
                       <div>
-                        <p className="addBooking__label">อ้างอิงรายการเดิม</p>
+                        <p className="appModal__fieldLabel">อ้างอิงรายการเดิม</p>
                         <Select<OptionType>
                           styles={customStyles<OptionType>()}
                           classNamePrefix="resolveSelect"
@@ -969,7 +964,7 @@ const ResolveBooking = ({
                         />
                       </div>
                       <div className="resolveBooking__rowNote">
-                        <p className="addBooking__label">
+                        <p className="appModal__fieldLabel">
                           หมายเหตุรายการ
                           <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
                         </p>
@@ -1035,7 +1030,7 @@ const ResolveBooking = ({
         <div className={isPostClose ? "resolveBooking__twoColumn" : undefined}>
           {isPostClose ? (
             <div>
-              <p className="addBooking__label">เหตุผลที่แก้ไข</p>
+              <p className="appModal__fieldLabel">เหตุผลที่แก้ไข</p>
               <Select<OptionType>
                 styles={customStyles<OptionType>()}
                 classNamePrefix="resolveSelect"
@@ -1053,7 +1048,7 @@ const ResolveBooking = ({
             </div>
           ) : null}
           <div>
-            <p className="addBooking__label">
+            <p className="appModal__fieldLabel">
               {isNoShow ? "หมายเหตุ No-Show" : "หมายเหตุ"}
             </p>
             <textarea
@@ -1089,7 +1084,7 @@ const ResolveBooking = ({
       </section>
 
       <div>
-        <p className="addBooking__label">หลังบันทึก</p>
+        <p className="appModal__fieldLabel">หลังบันทึก</p>
         <section className="resolveBooking__summary" aria-live="polite">
         <ul>
           <li>
@@ -1125,7 +1120,7 @@ const ResolveBooking = ({
         </section>
       </div>
 
-      <div className="resolveBooking__actions">
+      <ModalFooter className="resolveBooking__actions">
         <ActionButton text="ยกเลิก" icon="bx-x" onClick={() => onClose?.()} />
         <ActionButton
           text={submitText}
@@ -1151,8 +1146,8 @@ const ResolveBooking = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

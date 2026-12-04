@@ -385,9 +385,6 @@ label.formChoice:has(input:focus-visible) {
     background-image: none !important;
   }
 }
-.checkIn__title {
-  font-weight: 500;
-}
 
 .bx.bx-arrow-to-bottom::before {
   content: "";

@@ -1,5 +1,5 @@
 import axios from "axios";
-import Modal from "../components/MotionModal";
+import { ModalRoot } from "../components/modal/AppModal";
 import { useLocation, useNavigate } from "react-router";
 import toast from "react-hot-toast";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -759,9 +759,8 @@ const Main = () => {
 
   return (
     <main className="home main">
-      <Modal
+      <ModalRoot
         open={depositReminderIsOpen}
-        className="home__modalCenter"
         onClose={() => setDepositReminderIsOpen(false)}
       >
         {cashPosition ? (
@@ -777,10 +776,9 @@ const Main = () => {
         ) : (
           <div />
         )}
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={reopenFinalShiftIsOpen}
-        className="home__modalCenter"
         onClose={() => setReopenFinalShiftIsOpen(false)}
       >
         {finalCloseRecovery ? (
@@ -792,10 +790,9 @@ const Main = () => {
         ) : (
           <div />
         )}
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={addBookingIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             addBookingIsDirty,
@@ -810,10 +807,9 @@ const Main = () => {
           onClose={() => setAddBookingIsOpen(false)}
           onDirtyChange={setAddBookingIsDirty}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={standaloneSaleIsOpen}
-        className="home__modalCenter"
         onClose={() => setStandaloneSaleIsOpen(false)}
       >
         <StandaloneSaleModal
@@ -822,10 +818,9 @@ const Main = () => {
             void refreshDashboard();
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -835,10 +830,9 @@ const Main = () => {
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={financialBreakdownOpen}
-        className="home__modalCenter"
         onClose={() => {
           setFinancialBreakdownOpen(false);
           setFinancialBreakdownType(null);
@@ -853,7 +847,7 @@ const Main = () => {
             setFinancialBreakdownType(null);
           }}
         />
-      </Modal>
+      </ModalRoot>
       <PageHeader
         title={fullFormattedDate}
         lastUpdated={lastUpdated}

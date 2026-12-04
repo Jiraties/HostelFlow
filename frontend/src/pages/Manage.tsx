@@ -16,7 +16,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API_URL } from "../config/api";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
-import Modal from "../components/MotionModal";
+import { ModalRoot } from "../components/modal/AppModal";
 import type { actionType, activity } from "../types/activitiesTypes";
 import CreateNewUser from "../components/CreateNewUser";
 import ManageUser from "../components/ManageUser";
@@ -1250,9 +1250,8 @@ const Manage = () => {
 
   return (
     <main className="manage">
-      <Modal
+      <ModalRoot
         open={!!managedUser}
-        className="home__modalCenter"
         onClose={() => setManagedUser(null)}
       >
         <>
@@ -1270,10 +1269,9 @@ const Manage = () => {
             />
           )}
         </>
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={createNewUserIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             createNewUserIsDirty,
@@ -1291,10 +1289,9 @@ const Manage = () => {
           submitting={creatingUser}
           onDirtyChange={setCreateNewUserIsDirty}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -1304,7 +1301,7 @@ const Manage = () => {
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
+      </ModalRoot>
 
       <PageHeader
         title="จัดการระบบ"

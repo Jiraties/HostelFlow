@@ -40,11 +40,24 @@ type SeparatorRow = {
   isToday?: boolean;
 };
 
-type SpreadsheetRow = booking | SeparatorRow;
+type LoadPreviousRow = {
+  __loadPrevious: true;
+};
+
+type SpreadsheetRow = booking | SeparatorRow | LoadPreviousRow;
 const spreadsheetModules = [AllCommunityModule];
 
 const isSeparatorRow = (row: SpreadsheetRow | undefined): row is SeparatorRow =>
   !!row && "__separator" in row;
+
+const isLoadPreviousRow = (
+  row: SpreadsheetRow | undefined,
+): row is LoadPreviousRow => !!row && "__loadPrevious" in row;
+
+const isSpecialRow = (
+  row: SpreadsheetRow | undefined,
+): row is SeparatorRow | LoadPreviousRow =>
+  isSeparatorRow(row) || isLoadPreviousRow(row);
 
 const separatorDateKey = (date: Date) => {
   const year = date.getFullYear();
@@ -52,27 +65,6 @@ const separatorDateKey = (date: Date) => {
   const day = String(date.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
-};
-
-const inputDateToLocalDate = (value?: string) => {
-  if (!value) return null;
-
-  const [year, month, day] = value.split("-").map(Number);
-  if (!year || !month || !day) return null;
-
-  return new Date(year, month - 1, day);
-};
-
-const dateKeyIsInRange = (dateKey: string, from?: string, to?: string) => {
-  const date = inputDateToLocalDate(dateKey);
-  const fromDate = inputDateToLocalDate(from);
-  const toDate = inputDateToLocalDate(to);
-
-  if (!date) return false;
-  if (fromDate && date < fromDate) return false;
-  if (toDate && date > toDate) return false;
-
-  return true;
 };
 
 const myTheme = themeQuartz.withParams({
@@ -154,7 +146,7 @@ const statusCell = (params: ICellRendererParams<SpreadsheetRow, string>) => {
 };
 
 const nameCell = (params: ICellRendererParams<SpreadsheetRow, string>) => {
-  if (isSeparatorRow(params.data)) return null;
+  if (isSpecialRow(params.data)) return null;
 
   return (
     <div className="spreadsheet__nameCell">
@@ -209,26 +201,25 @@ const Spreadsheet = ({
   setViewBookingBooking,
   loading,
   loadingMore,
+  loadingPrevious,
   hasMore,
+  hasPrevious,
   onLoadMore,
+  onLoadPrevious,
+  showMasterTodaySeparator,
   status,
-  masterRange,
-  focusMasterToday,
-  masterResultsVersion,
 }: {
   bookings: booking[];
   setViewBookingBooking: (booking: booking) => void;
   loading: boolean;
   loadingMore?: boolean;
+  loadingPrevious?: boolean;
   hasMore?: boolean;
+  hasPrevious?: boolean;
   onLoadMore?: () => void;
+  onLoadPrevious?: () => void;
+  showMasterTodaySeparator?: boolean;
   status: SpreadsheetStatus;
-  masterRange?: {
-    from: string;
-    to: string;
-  };
-  focusMasterToday?: boolean;
-  masterResultsVersion?: number;
 }) => {
   const { user, login, resolveStaffName } = useAuth();
   const isMaster = status === "master";
@@ -251,21 +242,12 @@ const Spreadsheet = ({
   const gridApiRef = useRef<GridApi<SpreadsheetRow> | null>(null);
   const gridContainerRef = useRef<HTMLDivElement>(null);
   const gridRepaintFrameRef = useRef<number | null>(null);
-  const focusedMasterResultsVersionRef = useRef<number | null>(null);
+  const previousAnchorFrameRef = useRef<number | null>(null);
+  const pendingPreviousAnchorRowIdRef = useRef<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [animationsEnabledForStatus, setAnimationsEnabledForStatus] =
     useState<SpreadsheetStatus | null>(null);
   const todayKey = separatorDateKey(new Date());
-  const latestLoadedCheckInKey = useMemo(
-    () =>
-      bookings.reduce((latestDateKey, currentBooking) => {
-        const currentDateKey = separatorDateKey(currentBooking.checkIn);
-        return currentDateKey > latestDateKey ? currentDateKey : latestDateKey;
-      }, ""),
-    [bookings],
-  );
-  const masterDataHasReachedToday =
-    !hasMore || latestLoadedCheckInKey >= todayKey;
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 760px)");
@@ -317,7 +299,7 @@ const Spreadsheet = ({
         if (
           !todaySeparatorExists &&
           dateKey > todayKey &&
-          dateKeyIsInRange(todayKey, masterRange?.from, masterRange?.to)
+          showMasterTodaySeparator
         ) {
           rows.push({
             __separator: true,
@@ -344,10 +326,7 @@ const Spreadsheet = ({
       rows.push(booking);
     });
 
-    if (
-      !todaySeparatorExists &&
-      dateKeyIsInRange(todayKey, masterRange?.from, masterRange?.to)
-    ) {
+    if (!todaySeparatorExists && showMasterTodaySeparator) {
       rows.push({
         __separator: true,
         dateKey: todayKey,
@@ -357,69 +336,80 @@ const Spreadsheet = ({
       rows.sort((a, b) => {
         const aDateKey = isSeparatorRow(a)
           ? a.dateKey
-          : separatorDateKey(a.checkIn);
+          : isLoadPreviousRow(a)
+            ? ""
+            : separatorDateKey(a.checkIn);
         const bDateKey = isSeparatorRow(b)
           ? b.dateKey
-          : separatorDateKey(b.checkIn);
+          : isLoadPreviousRow(b)
+            ? ""
+            : separatorDateKey(b.checkIn);
 
         return aDateKey.localeCompare(bDateKey);
       });
     }
 
+    if (hasPrevious && onLoadPrevious) {
+      rows.unshift({ __loadPrevious: true });
+    }
+
     return rows;
   }, [
     bookings,
+    hasPrevious,
     isMaster,
-    masterRange?.from,
-    masterRange?.to,
+    onLoadPrevious,
     separatorDateFormatter,
+    showMasterTodaySeparator,
     todayKey,
   ]);
 
-  const scrollToTodaySeparator = useCallback(() => {
+  const restorePreviousAnchorScroll = useCallback(() => {
+    const anchorRowId = pendingPreviousAnchorRowIdRef.current;
     const api = gridApiRef.current;
-    if (
-      !api ||
-      !isMaster ||
-      !focusMasterToday ||
-      loading ||
-      loadingMore ||
-      !masterDataHasReachedToday ||
-      focusedMasterResultsVersionRef.current === masterResultsVersion
-    ) {
-      return;
+    if (!anchorRowId || loadingPrevious || !api || api.isDestroyed()) return;
+
+    const anchorRowIndex = api.getRowNode(anchorRowId)?.rowIndex;
+    pendingPreviousAnchorRowIdRef.current = null;
+    if (anchorRowIndex == null) return;
+
+    if (previousAnchorFrameRef.current !== null) {
+      window.cancelAnimationFrame(previousAnchorFrameRef.current);
     }
+    previousAnchorFrameRef.current = window.requestAnimationFrame(() => {
+      previousAnchorFrameRef.current = null;
+      if (api.isDestroyed()) return;
+      const refreshedIndex = api.getRowNode(anchorRowId)?.rowIndex;
+      if (refreshedIndex != null) {
+        api.ensureIndexVisible(refreshedIndex, "bottom");
+      }
+    });
+  }, [loadingPrevious]);
 
-    const gridHasCurrentRows = [rowData[0], rowData[rowData.length - 1]].every(
-      (row) => {
-        if (!row) return false;
-        const rowId = isSeparatorRow(row)
-          ? `separator-${row.dateKey}`
-          : `booking-${status}-${row.bookingId}`;
-        return api.getRowNode(rowId)?.data === row;
-      },
-    );
-    if (!gridHasCurrentRows) return;
-    const todayRowIndex = api.getRowNode(`separator-${todayKey}`)?.rowIndex;
-    if (todayRowIndex == null) return;
+  const handleLoadPreviousClick = useCallback(() => {
+    if (!onLoadPrevious || loadingPrevious) return;
 
-    api.ensureIndexVisible(todayRowIndex, "top");
-    focusedMasterResultsVersionRef.current = masterResultsVersion ?? null;
-  }, [
-    focusMasterToday,
-    isMaster,
-    loading,
-    loadingMore,
-    masterDataHasReachedToday,
-    masterResultsVersion,
-    rowData,
-    status,
-    todayKey,
-  ]);
+    const firstContentRow = rowData.find((row) => !isLoadPreviousRow(row));
+    if (firstContentRow) {
+      pendingPreviousAnchorRowIdRef.current = isSeparatorRow(firstContentRow)
+        ? `separator-${firstContentRow.dateKey}`
+        : `booking-${status}-${firstContentRow.bookingId}`;
+    }
+    onLoadPrevious();
+  }, [loadingPrevious, onLoadPrevious, rowData, status]);
 
   useEffect(() => {
-    scrollToTodaySeparator();
-  }, [scrollToTodaySeparator]);
+    return () => {
+      if (previousAnchorFrameRef.current !== null) {
+        window.cancelAnimationFrame(previousAnchorFrameRef.current);
+        previousAnchorFrameRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    restorePreviousAnchorScroll();
+  }, [restorePreviousAnchorScroll, rowData]);
 
   const repaintVisibleGrid = useCallback(() => {
     const api = gridApiRef.current;
@@ -439,9 +429,8 @@ const Spreadsheet = ({
       api.refreshClientSideRowModel("everything");
       api.refreshCells({ force: true });
       api.redrawRows();
-      scrollToTodaySeparator();
     });
-  }, [scrollToTodaySeparator]);
+  }, []);
 
   useEffect(() => {
     const container = gridContainerRef.current;
@@ -480,30 +469,6 @@ const Spreadsheet = ({
     repaintVisibleGrid();
   }, [loading, repaintVisibleGrid, rowData, status]);
 
-  useEffect(() => {
-    if (
-      !isMaster ||
-      !focusMasterToday ||
-      loading ||
-      loadingMore ||
-      masterDataHasReachedToday ||
-      !hasMore ||
-      !onLoadMore
-    ) {
-      return;
-    }
-
-    onLoadMore();
-  }, [
-    focusMasterToday,
-    hasMore,
-    isMaster,
-    loading,
-    loadingMore,
-    masterDataHasReachedToday,
-    onLoadMore,
-  ]);
-
   const colDefs = useMemo<ColDef<SpreadsheetRow>[]>(() => {
     const columns: ColDef<SpreadsheetRow>[] = [
       {
@@ -539,7 +504,7 @@ const Spreadsheet = ({
       {
         colId: "rooms",
         valueGetter: (params: ValueGetterParams<SpreadsheetRow>) => {
-          if (isSeparatorRow(params.data)) return "";
+          if (isSpecialRow(params.data)) return "";
           return (
             params.data?.roomStays?.map(formatRoomStayRooms).join(", ") || ""
           );
@@ -565,7 +530,7 @@ const Spreadsheet = ({
         width: 140,
         minWidth: 135,
         valueGetter: (params: ValueGetterParams<SpreadsheetRow>) => {
-          if (isSeparatorRow(params.data)) return undefined;
+          if (isSpecialRow(params.data)) return undefined;
           return params.data?.transactions?.find(
             (transaction) => transaction.type === "roomCharge",
           )?.amount;
@@ -577,7 +542,7 @@ const Spreadsheet = ({
       {
         colId: "paymentMethod",
         valueGetter: (params: ValueGetterParams<SpreadsheetRow>) => {
-          if (isSeparatorRow(params.data)) return "";
+          if (isSpecialRow(params.data)) return "";
           return params.data ? roomChargeDisplayPaymentMethod(params.data) : "";
         },
         headerName: "Payment Method",
@@ -597,7 +562,7 @@ const Spreadsheet = ({
               width: 125,
               minWidth: 120,
               valueGetter: (params: ValueGetterParams<SpreadsheetRow>) => {
-                if (isSeparatorRow(params.data) || !params.data) {
+                if (isSpecialRow(params.data) || !params.data) {
                   return undefined;
                 }
                 return remainingDepositAmount(params.data);
@@ -681,7 +646,7 @@ const Spreadsheet = ({
   }, [dateValueFormater, isMaster, isMobile, resolveStaffName, status]);
 
   const onRowDoubleClicked = (event: RowClickedEvent<SpreadsheetRow>) => {
-    if (!event.data || isSeparatorRow(event.data)) return;
+    if (!event.data || isSpecialRow(event.data)) return;
     setViewBookingBooking(event.data);
   };
 
@@ -751,8 +716,8 @@ const Spreadsheet = ({
       if (isMaster) return;
 
       params.nodes.sort((a, b) => {
-        const aIsPinned = !isSeparatorRow(a.data) && Boolean(a.data?.pinned);
-        const bIsPinned = !isSeparatorRow(b.data) && Boolean(b.data?.pinned);
+        const aIsPinned = !isSpecialRow(a.data) && Boolean(a.data?.pinned);
+        const bIsPinned = !isSpecialRow(b.data) && Boolean(b.data?.pinned);
 
         if (aIsPinned === bIsPinned) return 0;
         return aIsPinned ? -1 : 1;
@@ -831,33 +796,62 @@ const Spreadsheet = ({
           onBodyScrollEnd={handleBodyScrollEnd}
           rowClassRules={{
             spreadsheet__pinnedRow: (params) =>
-              !isSeparatorRow(params.data) && Boolean(params.data?.pinned),
+              !isSpecialRow(params.data) && Boolean(params.data?.pinned),
           }}
           getRowId={(params) =>
-            isSeparatorRow(params.data)
-              ? `separator-${params.data.dateKey}`
-              : `booking-${status}-${params.data.bookingId}`
+            isLoadPreviousRow(params.data)
+              ? "load-previous-master"
+              : isSeparatorRow(params.data)
+                ? `separator-${params.data.dateKey}`
+                : `booking-${status}-${params.data.bookingId}`
           }
           onRowClicked={onRowDoubleClicked}
           isFullWidthRow={(params: IsFullWidthRowParams<SpreadsheetRow>) =>
-            isMaster && isSeparatorRow(params.rowNode.data)
+            isMaster && isSpecialRow(params.rowNode.data)
           }
           fullWidthCellRenderer={(
             params: ICellRendererParams<SpreadsheetRow>,
-          ) => (
-            <div className="daySeparator">
-              <span>
-                {isSeparatorRow(params.data) ? params.data.dateLabel : ""}
-              </span>
-            </div>
-          )}
+          ) => {
+            if (isLoadPreviousRow(params.data)) {
+              return (
+                <button
+                  type="button"
+                  className="spreadsheet__loadPreviousRow"
+                  onClick={handleLoadPreviousClick}
+                  disabled={loadingPrevious}
+                >
+                  {loadingPrevious ? (
+                    <>
+                      <SquircleLoader
+                        size="sm"
+                        label="กำลังโหลดรายการก่อนหน้า..."
+                      />
+                      <span>กำลังโหลดรายการก่อนหน้า...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bx bx-chevron-up" aria-hidden="true" />
+                      <span>โหลดรายการก่อนหน้า</span>
+                    </>
+                  )}
+                </button>
+              );
+            }
+
+            return (
+              <div className="daySeparator">
+                <span>
+                  {isSeparatorRow(params.data) ? params.data.dateLabel : ""}
+                </span>
+              </div>
+            );
+          }}
           getRowHeight={(params: RowHeightParams<SpreadsheetRow>) =>
-            isSeparatorRow(params.data) ? separatorRowHeight : rowHeight
+            isSpecialRow(params.data) ? separatorRowHeight : rowHeight
           }
           loading={loading && bookings.length === 0}
           loadingOverlayComponent={CustomLoadingOverlay}
-          onFirstDataRendered={scrollToTodaySeparator}
-          onRowDataUpdated={scrollToTodaySeparator}
+          onRowDataUpdated={restorePreviousAnchorScroll}
           getRowClass={(params) =>
             isSeparatorRow(params.data) && params.data.isToday
               ? "ag-row-todaySeparator"

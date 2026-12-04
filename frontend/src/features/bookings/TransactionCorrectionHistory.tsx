@@ -1,4 +1,4 @@
-import ModalCloseButton from "../../components/ModalCloseButton";
+import { ModalSurface, ModalHeading } from "../../components/modal/AppModal";
 import { useAuth } from "../../context/AuthContext";
 import { formatDisplayDateTime } from "../../helpers/displayDate";
 import type { booking, TransactionCorrection } from "../../types/bookingTypes";
@@ -48,10 +48,9 @@ const TransactionCorrectionHistory = ({
     );
 
   return (
-    <div className="addBooking__wrapper correctionHistory__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose} className="correctionHistory__wrapper">
       <header className="correctTransaction__header">
-        <h1 className="addBooking__title">ประวัติการแก้ไข</h1>
+        <ModalHeading>ประวัติการแก้ไข</ModalHeading>
         <p>รายการเดิมและการแก้ไขทุกครั้งยังคงอยู่เพื่อตรวจสอบย้อนหลัง</p>
       </header>
 
@@ -180,7 +179,7 @@ const TransactionCorrectionHistory = ({
           </div>
         )}
       </div>
-    </div>
+    </ModalSurface>
   );
 };
 

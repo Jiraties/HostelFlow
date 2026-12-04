@@ -1,9 +1,9 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import type { StatusCorrectionType } from "../../helpers/statusCorrectionHelpers";
 import type { booking } from "../../types/bookingTypes";
@@ -214,10 +214,9 @@ const CorrectBookingStatus = ({
     Boolean(previewError) || visibleBlockers.length > 0;
 
   return (
-    <div className="correctCheckIn correctBookingStatus">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose} className="correctCheckIn correctBookingStatus">
       <header>
-        <h1 className="addBooking__title">{copy.title}</h1>
+        <ModalHeading>{copy.title}</ModalHeading>
       </header>
 
       {depositAmount > 0 && (
@@ -280,7 +279,7 @@ const CorrectBookingStatus = ({
       </div>
 
       <div>
-        <p className="addBooking__label">หลังบันทึก</p>
+        <p className="appModal__fieldLabel">หลังบันทึก</p>
         <section
           className="resolveBooking__summary correctBookingStatus__summary"
           aria-live="polite"
@@ -344,7 +343,7 @@ const CorrectBookingStatus = ({
         </section>
       </div>
 
-      <div className="correctBookingStatus__actions">
+      <ModalFooter className="correctBookingStatus__actions">
         <ActionButton
           text={copy.primary}
           icon="bx-undo"
@@ -360,8 +359,8 @@ const CorrectBookingStatus = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

@@ -94,11 +94,6 @@
   outline: none;
 }
 
-.home__modalCenter.motionModal > .motionModal__surface,
-.home__modalCenter.motionModal > .MuiBackdrop-root {
-  animation: none;
-}
-
 .calendar__monthDropdown {
   position: absolute;
   top: calc(100% + 0.55rem);
@@ -123,10 +118,6 @@
 }
 
 @media (max-width: 760px) {
-  .home__modalCenter.motionModal {
-    align-items: flex-end;
-    padding: 0.5rem 0 0;
-  }
   .motionModal__surface { width: 100%; }
 }
 

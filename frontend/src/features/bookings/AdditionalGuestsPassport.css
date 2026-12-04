@@ -31,16 +31,6 @@
   color: var(--primary-color);
 }
 
-.additionalGuestsPassport__modal {
-  position: relative;
-  width: min(50rem, calc(100vw - 2rem));
-  max-height: calc(100vh - 2rem);
-  overflow-y: auto;
-  padding: 2rem;
-  border-radius: 1rem;
-  background: var(--background);
-}
-
 .additionalGuestsPassport__form {
   display: flex;
   flex-direction: column;
@@ -69,15 +59,9 @@
   gap: 1rem;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 760px) {
   .additionalGuestsPassport__form {
     gap: 1.25rem;
-  }
-
-  .additionalGuestsPassport__modal {
-    width: calc(100vw - 1.5rem);
-    max-height: calc(100vh - 1.5rem);
-    padding: 1.25rem;
   }
 
   .additionalGuestsPassport__nameFields {

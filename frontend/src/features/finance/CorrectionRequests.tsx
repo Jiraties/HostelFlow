@@ -11,7 +11,7 @@ import { formatDisplayDateTime } from "../../helpers/displayDate";
 import { transactionMap } from "../../helpers/transactionDisplay";
 import type { booking } from "../../types/bookingTypes";
 import CorrectTransaction from "../bookings/CorrectTransaction";
-import Modal from "../../components/MotionModal";
+import { ModalRoot } from "../../components/modal/AppModal";
 import {
   useCorrectionRequests,
   type RequestItem,
@@ -28,9 +28,8 @@ export const CorrectionRequestDialog = ({
   onClose: () => void;
   onDecide: (action: string, reason?: string) => Promise<void>;
 }) => (
-  <Modal
+  <ModalRoot
     open={!!selected}
-    className="home__modalCenter"
     aria-label="ตรวจสอบคำขอแก้ไข"
     onClose={onClose}
   >
@@ -68,7 +67,7 @@ export const CorrectionRequestDialog = ({
         />
       )}
     </>
-  </Modal>
+  </ModalRoot>
 );
 
 const CorrectionRequests = () => {

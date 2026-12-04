@@ -1,4 +1,4 @@
-import ModalCloseButton from "../../components/ModalCloseButton";
+import { ModalHeader, ModalSurface } from "../../components/modal/AppModal";
 import RecentActivities from "./RecentActivities";
 
 const ViewActivities = ({
@@ -11,11 +11,10 @@ const ViewActivities = ({
   onClose: () => void;
 }) => {
   return (
-    <div className="addBooking__wrapper">
-      <ModalCloseButton onClick={onClose} />
-      <h1 className="addBooking__title">ประวัติของ {name}</h1>
+    <ModalSurface onClose={onClose}>
+      <ModalHeader title={`ประวัติของ ${name}`} />
       <RecentActivities userId={userId} />
-    </div>
+    </ModalSurface>
   );
 };
 

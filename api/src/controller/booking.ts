@@ -1768,6 +1768,8 @@ export const getMasterBookings = async (req: Request, res: Response) => {
   const {
     from,
     to,
+    anchor,
+    direction,
     search,
     name,
     bookingId,
@@ -1782,16 +1784,11 @@ export const getMasterBookings = async (req: Request, res: Response) => {
   const hasSearch = searchTerm.length >= MIN_GLOBAL_MASTER_SEARCH_LENGTH;
   const hasAnyDate = Boolean(from || to);
   const hasDateRange = Boolean(from && to);
+  const masterDirection = direction === "backward" ? "backward" : "forward";
 
   if (searchTerm && !hasSearch) {
     return res.status(400).json({
       message: `กรุณาพิมพ์อย่างน้อย ${MIN_GLOBAL_MASTER_SEARCH_LENGTH} ตัวอักษรเพื่อค้นหาทุกช่วงเวลา`,
-    });
-  }
-
-  if (!hasSearch && !hasDateRange) {
-    return res.status(400).json({
-      message: "Please specify from and to dates",
     });
   }
 
@@ -1805,9 +1802,20 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     ? new Date(`${from as string}T00:00:00`)
     : null;
   const toDate = hasDateRange ? new Date(`${to as string}T00:00:00`) : null;
+  const anchorDate =
+    !hasSearch && !hasDateRange
+      ? typeof anchor === "string" && anchor.trim()
+        ? new Date(`${anchor.trim()}T00:00:00`)
+        : (() => {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            return today;
+          })()
+      : null;
   if (
     (fromDate && Number.isNaN(fromDate.getTime())) ||
-    (toDate && Number.isNaN(toDate.getTime()))
+    (toDate && Number.isNaN(toDate.getTime())) ||
+    (anchorDate && Number.isNaN(anchorDate.getTime()))
   ) {
     return res.status(400).json({ message: "Invalid date range" });
   }
@@ -1838,6 +1846,11 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     if (fromDate && endOfToDate) {
       query.checkIn = { $lt: endOfToDate };
       query.checkOut = { $gt: fromDate };
+    } else if (anchorDate) {
+      query.checkIn =
+        masterDirection === "backward"
+          ? { $lt: anchorDate }
+          : { $gte: anchorDate };
     }
 
     if (hasSearch) {
@@ -1914,25 +1927,39 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     }
     if (andFilters.length > 0) query.$and = andFilters;
 
-    const bookingPage = await Booking.find(query)
-      .sort(
-        hasSearch && !hasDateRange
-          ? { checkIn: -1, checkOut: -1, name: 1, _id: -1 }
-          : { checkIn: 1, checkOut: 1, name: 1, _id: 1 },
-      )
-      .skip((currentPage - 1) * pageSize)
-      .limit(pageSize + 1)
-      .maxTimeMS(2000);
+    const sortOrder: Record<string, 1 | -1> =
+      hasSearch && !hasDateRange
+        ? { checkIn: -1, checkOut: -1, name: 1, _id: -1 }
+        : anchorDate && masterDirection === "backward"
+          ? { checkIn: -1, checkOut: -1, name: -1, _id: -1 }
+          : { checkIn: 1, checkOut: 1, name: 1, _id: 1 };
+
+    const [bookingPage, hasPreviousDoc] = await Promise.all([
+      Booking.find(query)
+        .sort(sortOrder)
+        .skip((currentPage - 1) * pageSize)
+        .limit(pageSize + 1)
+        .maxTimeMS(2000),
+      anchorDate && masterDirection === "forward" && currentPage === 1
+        ? Booking.exists({
+            ...query,
+            checkIn: { $lt: anchorDate },
+          }).maxTimeMS(2000)
+        : Promise.resolve(null),
+    ]);
     const hasMore = bookingPage.length > pageSize;
     const bookings = hasMore ? bookingPage.slice(0, pageSize) : bookingPage;
 
     res.status(200).json({
       bookings,
-      scope: hasDateRange ? "range" : "all_dates",
+      scope: hasDateRange ? "range" : anchorDate ? "anchored" : "all_dates",
       pagination: {
         page: currentPage,
         pageSize,
         hasMore,
+        ...(anchorDate && masterDirection === "forward" && currentPage === 1
+          ? { hasPrevious: Boolean(hasPreviousDoc) }
+          : {}),
       },
     });
   } catch (err) {

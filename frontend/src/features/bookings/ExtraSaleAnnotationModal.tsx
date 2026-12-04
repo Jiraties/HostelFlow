@@ -1,9 +1,9 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import Select from "../../components/MotionSelect";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import { formatDisplayDate, formatDisplayDateTime } from "../../helpers/displayDate";
@@ -113,16 +113,15 @@ const ExtraSaleAnnotationModal = ({
   };
 
   return (
-    <div className="checkIn__wrapper extraSaleModal">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose} className="extraSaleModal">
       <div className="checkIn__header">
-        <h1 className="checkIn__title">{title}</h1>
+        <ModalHeading>{title}</ModalHeading>
       </div>
 
       <div className="checkIn__grid">
         <div className="checkIn__left">
           <div>
-            <p className="checkIn__label">ประเภทหมายเหตุ</p>
+            <p className="appModal__fieldLabel">ประเภทหมายเหตุ</p>
             {isCreate ? (
               <Select<OptionType>
                 styles={customStyles<OptionType>()}
@@ -149,7 +148,7 @@ const ExtraSaleAnnotationModal = ({
 
           {isCreate && kind === "OTHER" && (
             <div>
-              <p className="checkIn__label">หัวข้อหมายเหตุ</p>
+              <p className="appModal__fieldLabel">หัวข้อหมายเหตุ</p>
               <input
                 className="boxInput"
                 aria-label="หัวข้อหมายเหตุ"
@@ -168,7 +167,7 @@ const ExtraSaleAnnotationModal = ({
           )}
 
           <div>
-            <p className="checkIn__label">
+            <p className="appModal__fieldLabel">
               หมายเหตุ
               <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
             </p>
@@ -185,7 +184,7 @@ const ExtraSaleAnnotationModal = ({
 
         <div className="checkIn__right">
           <div>
-            <p className="checkIn__label">ช่วงที่เลือก</p>
+            <p className="appModal__fieldLabel">ช่วงที่เลือก</p>
             <div className="extraSaleModal__selectionCard">
               <div className="extraSaleModal__summaryRow">
                 <span>ห้อง / เตียง</span>
@@ -212,7 +211,7 @@ const ExtraSaleAnnotationModal = ({
         </div>
       </div>
 
-      <div className="checkIn__actions extraSaleModal__actions">
+      <ModalFooter className="checkIn__actions extraSaleModal__actions">
         {!isCreate && (
           <ActionButton
             text="ลบเครื่องหมาย"
@@ -229,8 +228,8 @@ const ExtraSaleAnnotationModal = ({
           disabled={cannotSubmit}
           onClick={() => submit(isCreate ? "create" : "note")}
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

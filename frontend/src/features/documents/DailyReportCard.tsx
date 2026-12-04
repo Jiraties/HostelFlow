@@ -1,13 +1,18 @@
 import ActionButton from "../../components/ActionButton";
-import { Link } from "react-router";
 import {
   passportReadinessKind,
   type PassportReadiness,
 } from "./documentReports";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useState } from "react";
-import Modal from "../../components/MotionModal";
-import ModalCloseButton from "../../components/ModalCloseButton";
+import {
+  AppModal,
+  ModalFooter,
+  ModalHeader,
+  ModalList,
+  ModalListItem,
+  ModalSummaryCard,
+} from "../../components/modal/AppModal";
 import {
   BouncyLoader,
   SquircleLoader,
@@ -141,64 +146,50 @@ const DailyReportCard = ({
             </button>
           )}
         </div>
-        <Modal
+        <AppModal
           open={missingOpen}
           onClose={() => setMissingOpen(false)}
-          className="home__modalCenter"
+          size="standard"
+          spacing="normal"
           aria-labelledby={`${id}-missing-title`}
         >
-          <div className="addBooking__wrapper documents__missingModal">
-            <ModalCloseButton onClick={() => setMissingOpen(false)} />
-            <h1 id={`${id}-missing-title`} className="addBooking__title">
-              รายการที่ยังไม่พร้อม
-            </h1>
-            <div className="documents__missingSummary">
-              <div>
-                <span>
-                  {title} · {subtitle}
-                </span>
-                <strong>ยังไม่พร้อม {data?.missing || 0} รายการ</strong>
-                <small>
-                  ครบแล้ว {data?.complete || 0} จาก {data?.total || 0} รายการ
-                </small>
-              </div>
-              <i className="bx bx-alert-triangle" aria-hidden="true" />
-            </div>
-            <ul className="documents__missingList">
-              {data?.missingBookings.map((booking, index) => (
-                <li key={`${booking.bookingId}-${booking.guestId || index}`}>
-                  <Link
-                    className="documents__missingItem"
-                    to={`/master?bookingId=${encodeURIComponent(booking.bookingId)}`}
-                    aria-label={`แก้ไขข้อมูล ${booking.name}${booking.guestLabel ? ` · ${booking.guestLabel}` : ""}`}
-                  >
-                    <span className="documents__missingItemDetails">
-                      <strong>{booking.name}</strong>
-                      <small>
-                        {[booking.bookingId, booking.guestLabel]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                    </span>
-                    <span className="documents__missingItemSide">
-                      <span className="documents__missingReason">
-                        {booking.reason || "ข้อมูล Passport ไม่ครบ"}
-                      </span>
-                      <i className="bx bx-chevron-right" aria-hidden="true" />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <div className="documents__missingActions">
-              <ActionButton
-                text="ปิด"
-                icon="bx-x"
-                onClick={() => setMissingOpen(false)}
+          <ModalHeader
+            title="รายการที่ยังไม่พร้อม"
+            titleId={`${id}-missing-title`}
+          />
+          <ModalSummaryCard
+            eyebrow={`${title} · ${subtitle}`}
+            value={`ยังไม่พร้อม ${data?.missing || 0} รายการ`}
+            subtext={`ครบแล้ว ${data?.complete || 0} จาก ${data?.total || 0} รายการ`}
+            icon="bx-alert-triangle"
+            tone="warning"
+          />
+          <ModalList>
+            {data?.missingBookings.map((booking, index) => (
+              <ModalListItem
+                key={`${booking.bookingId}-${booking.guestId || index}`}
+                to={`/master?bookingId=${encodeURIComponent(booking.bookingId)}`}
+                aria-label={`แก้ไขข้อมูล ${booking.name}${booking.guestLabel ? ` · ${booking.guestLabel}` : ""}`}
+                primary={booking.name}
+                secondary={[booking.bookingId, booking.guestLabel]
+                  .filter(Boolean)
+                  .join(" · ")}
+                trailing={
+                  <span className="documents__missingReason">
+                    {booking.reason || "ข้อมูล Passport ไม่ครบ"}
+                  </span>
+                }
               />
-            </div>
-          </div>
-        </Modal>
+            ))}
+          </ModalList>
+          <ModalFooter>
+            <ActionButton
+              text="ปิด"
+              icon="bx-x"
+              onClick={() => setMissingOpen(false)}
+            />
+          </ModalFooter>
+        </AppModal>
       </div>
       <div className="documents__actions">
         {exportError && (

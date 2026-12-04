@@ -20,7 +20,7 @@ export const useModalInputAutofocus = () => {
         focusedModals.has(modal) ||
         scheduledModals.has(modal) ||
         modal.getAttribute("data-motion-open") === "false" ||
-        modal.hasAttribute("data-disable-input-autofocus")
+        modal.querySelector("[data-disable-input-autofocus=true]")
       ) {
         return;
       }

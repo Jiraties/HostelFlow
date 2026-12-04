@@ -1,14 +1,13 @@
+import { ModalSurface, ModalHeading, ModalRoot, ModalFooter } from "../../components/modal/AppModal";
 import axios from "axios";
 import {
   nationalityOptions,
   nationalitySelectOptions,
 } from "../../helpers/nationalityOptions";
-import Modal from "../../components/MotionModal";
 import { useEffect, useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import Select from "../../components/MotionSelect";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { useAppConfirmation } from "../../components/useAppConfirmation";
 import UnsavedChangesModal from "../../components/UnsavedChangesModal";
 import { API_URL } from "../../config/api";
@@ -404,15 +403,17 @@ const AdditionalGuestsPassport = ({
         เพิ่ม Passport
       </button>
 
-      <Modal open={formOpen} onClose={closeForm} className="home__modalCenter">
-        <div className="additionalGuestsPassport__modal">
-          <ModalCloseButton onClick={closeForm} />
-          <h1 className="addBooking__title">
+      <ModalRoot open={formOpen} onClose={closeForm}>
+        <ModalSurface
+          layout="block"
+          onClose={closeForm}
+          className="additionalGuestsPassport__modal"
+        >
+          <ModalHeading>
             {editingGuestId
               ? "แก้ไข Passport ผู้เข้าพัก"
               : "เพิ่ม Passport ผู้เข้าพัก"}
-          </h1>
-
+          </ModalHeading>
           <div className="additionalGuestsPassport__form">
             <div>
               <label>สัญชาติ</label>
@@ -544,7 +545,7 @@ const AdditionalGuestsPassport = ({
             )}
           </div>
 
-          <div className="additionalGuestsPassport__modalActions">
+          <ModalFooter className="additionalGuestsPassport__modalActions">
             <ActionButton
               text="บันทึก Passport"
               icon="bx-save"
@@ -553,12 +554,12 @@ const AdditionalGuestsPassport = ({
               loadingLabel="กำลังบันทึก..."
               onClick={() => void submitPassport()}
             />
-          </div>
-        </div>
-      </Modal>
-      <Modal open={discardOpen} onClose={() => setDiscardOpen(false)} className="home__modalCenter" aria-label="ยืนยันออกโดยไม่บันทึก">
+          </ModalFooter>
+        </ModalSurface>
+      </ModalRoot>
+      <ModalRoot open={discardOpen} onClose={() => setDiscardOpen(false)} aria-label="ยืนยันออกโดยไม่บันทึก">
         <UnsavedChangesModal onClose={() => setDiscardOpen(false)} onDiscard={() => { setDiscardOpen(false); setFormOpen(false); }} />
-      </Modal>
+      </ModalRoot>
       {confirmation.dialog}
     </div>
   );

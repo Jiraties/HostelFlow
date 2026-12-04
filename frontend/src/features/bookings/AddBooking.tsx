@@ -1,6 +1,6 @@
+import { ModalSurface, ModalHeading, ModalFormGrid, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { BookingDateRangePicker } from "./BookingDateRangePicker";
 import "./AddBooking.css";
@@ -798,11 +798,10 @@ const AddBooking = ({
   };
 
   return (
-    <form className="addBooking__wrapper">
-      {onClose && <ModalCloseButton onClick={onClose} />}
-      <h1 className="addBooking__title">
+    <ModalSurface as="form" spacing="relaxed" onClose={onClose}>
+      <ModalHeading className="addBooking__title">
         {mode === "add" ? "เพิ่มการจองใหม่" : "แก้ไขการจอง"}
-      </h1>
+      </ModalHeading>
       {(reminderIsOpen || hasCashMovement) && (
         <div className="bookingNoticeStack">
           {reminderIsOpen && (
@@ -827,9 +826,9 @@ const AddBooking = ({
         </div>
       )}
 
-      <div className="addBooking__grid">
+      <ModalFormGrid relaxed>
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-name`}>ชื่อ-สกุล</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-name`}>ชื่อ-สกุล</label>
           <input
             id={`${fieldId}-name`}
             type="text"
@@ -849,8 +848,8 @@ const AddBooking = ({
           <div className="addBooking__dateInputsWithNights">
             <div className="addBooking__dateGroup">
               <div className="addBooking__labels">
-                <p className="addBooking__label">Check-In</p>
-                <p className="addBooking__label">Check-Out</p>
+                <p className="appModal__fieldLabel">Check-In</p>
+                <p className="appModal__fieldLabel">Check-Out</p>
               </div>
               <BookingDateRangePicker
                 checkIn={formData.checkIn}
@@ -865,7 +864,7 @@ const AddBooking = ({
               />
             </div>
             <div className="addBooking__nightsField">
-              <label className="addBooking__label" htmlFor={`${fieldId}-nights`}>คืน</label>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-nights`}>คืน</label>
               <input
                 id={`${fieldId}-nights`}
                 type="number"
@@ -887,7 +886,7 @@ const AddBooking = ({
         </div>
         {!isEditMode && (
           <div>
-            <label className="addBooking__label" htmlFor={`${fieldId}-rooms`}>ห้อง</label>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-rooms`}>ห้อง</label>
             {/* <input
               className="boxInput"
               type="text"
@@ -942,7 +941,7 @@ const AddBooking = ({
               className={
                 formErrors.roomIds
                   ? "formField__error"
-                  : "addBooking__fieldHelper"
+                  : "appModal__helper"
               }
             >
               {formErrors.roomIds ||
@@ -957,7 +956,7 @@ const AddBooking = ({
           </div>
         )}
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-platform`}>ช่องทางการจอง</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-platform`}>ช่องทางการจอง</label>
           <Select<OptionType>
             inputId={`${fieldId}-platform`}
             isDisabled={commercialFieldsLocked}
@@ -982,7 +981,7 @@ const AddBooking = ({
             <p id={`${fieldId}-platform-error`} className="formField__error">{formErrors.platformId}</p>
           )}
           {commercialFieldsLocked && (
-            <p className="addBooking__fieldHelper">
+            <p className="appModal__helper">
               Booking นี้เพิ่มคืนแล้ว กรุณาเปลี่ยนช่วงพักผ่าน เพิ่มคืน
             </p>
           )}
@@ -991,7 +990,7 @@ const AddBooking = ({
         {!isEditMode && (
           <>
             <div>
-              <label className="addBooking__label" htmlFor={`${fieldId}-price`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-price`}>
                 ราคารวมค่าห้องตลอดการเข้าพัก (฿)
               </label>
               <input
@@ -1009,7 +1008,7 @@ const AddBooking = ({
               )}
             </div>
             <div>
-              <label className="addBooking__label" htmlFor={`${fieldId}-payment-method`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-payment-method`}>
                 {advancePaymentEnabled ? "ช่องทางรับเงินล่วงหน้า" : "จ่ายผ่าน"}
               </label>
               <Select<OptionType>
@@ -1200,7 +1199,7 @@ const AddBooking = ({
               )}
             </div>
             <div>
-              <label className="addBooking__label" htmlFor={`${fieldId}-booking-id`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-booking-id`}>
                 Booking ID / Confirmation Number
               </label>
               <input
@@ -1231,7 +1230,7 @@ const AddBooking = ({
           </>
         )}
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-note`}>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-note`}>
             Note
             <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
           </label>
@@ -1244,7 +1243,7 @@ const AddBooking = ({
             onChange={(e) => formDataChangeHandler("note", e.target.value)}
           />
         </div>
-      </div>
+      </ModalFormGrid>
       {!isEditMode && import.meta.env.DEV && (
         <ActionButton
           text="DEBUG | Dummy Data"
@@ -1253,37 +1252,39 @@ const AddBooking = ({
           className="addBooking__submit"
         />
       )}
-      <ActionButton
-        text={isEditMode ? "บันทึกการแก้ไข" : "เพิ่มการจอง"}
-        icon={isEditMode ? "bx-edit" : "bx-plus"}
-        highlight
-        loading={submitting}
-        loadingLabel={isEditMode ? "กำลังบันทึกการแก้ไข..." : "กำลังเพิ่มการจอง..."}
-        onClick={() =>
-          toast.promise(submitHandler(), {
-            loading: isEditMode
-              ? `กำลังแก้ไขการจองของ ${formData.name}`
-              : `กำลังบันทึกการจองของ ${formData.name}`,
-            success: isEditMode
-              ? `การจองของ ${formData.name} ถูกแก้ไขเรียบร้อยแล้ว`
-              : `การจองของ ${formData.name} ถูกเพิ่มเรียบร้อยแล้ว`,
-            error: (err) => {
-              if (err.response?.status === 409) {
-                return err.response.data.message;
-              }
-              return (
-                err.response?.data?.message ||
-                err.message ||
-                (isEditMode
-                  ? "เกิดข้อผิดพลาดในการแก้ไขการจอง"
-                  : "เกิดข้อผิดพลาดในการเพิ่มการจอง")
-              );
-            },
-          })
-        }
-        className="addBooking__submit"
-      />
-    </form>
+      <ModalFooter className="addBooking__actions">
+        <ActionButton
+          text={isEditMode ? "บันทึกการแก้ไข" : "เพิ่มการจอง"}
+          icon={isEditMode ? "bx-edit" : "bx-plus"}
+          highlight
+          loading={submitting}
+          loadingLabel={isEditMode ? "กำลังบันทึกการแก้ไข..." : "กำลังเพิ่มการจอง..."}
+          onClick={() =>
+            toast.promise(submitHandler(), {
+              loading: isEditMode
+                ? `กำลังแก้ไขการจองของ ${formData.name}`
+                : `กำลังบันทึกการจองของ ${formData.name}`,
+              success: isEditMode
+                ? `การจองของ ${formData.name} ถูกแก้ไขเรียบร้อยแล้ว`
+                : `การจองของ ${formData.name} ถูกเพิ่มเรียบร้อยแล้ว`,
+              error: (err) => {
+                if (err.response?.status === 409) {
+                  return err.response.data.message;
+                }
+                return (
+                  err.response?.data?.message ||
+                  err.message ||
+                  (isEditMode
+                    ? "เกิดข้อผิดพลาดในการแก้ไขการจอง"
+                    : "เกิดข้อผิดพลาดในการเพิ่มการจอง")
+                );
+              },
+            })
+          }
+          className="addBooking__submit"
+        />
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

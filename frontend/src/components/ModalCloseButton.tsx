@@ -5,10 +5,10 @@ const ModalCloseButton = ({ onClick }: { onClick: () => void }) => {
     <button
       type="button"
       className="modalCloseButton"
-      aria-label="Close modal"
+      aria-label="ปิด"
       onClick={onClick}
     >
-      <i className="bx bx-x" />
+      <i className="bx bx-x" aria-hidden="true" />
     </button>
   );
 };
