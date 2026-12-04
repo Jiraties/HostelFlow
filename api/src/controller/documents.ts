@@ -839,6 +839,12 @@ const getCanonicalBookingsReport = async (req: Request, res: Response) => {
 };
 
 export const getBookingsReport = async (req: Request, res: Response) => {
+  if (!req.user?.admin) {
+    return res.status(403).json({
+      message: "เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถส่งออกรายงานการจองได้",
+    });
+  }
+
   try {
     return await getCanonicalBookingsReport(req, res);
   } catch (err) {

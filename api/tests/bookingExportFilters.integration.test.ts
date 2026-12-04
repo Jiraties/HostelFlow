@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { PassThrough } from "node:stream";
 import ExcelJs from "exceljs";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import Booking from "../src/models/booking";
@@ -67,6 +68,29 @@ const report = async (query: Record<string, unknown>, legacy = false) => {
 };
 const uniqueIds = (rows: any[]) => [...new Set(rows.map((row) => row.id))].sort();
 const sum = (rows: any[]) => rows.reduce((total, row) => total + Number(row.amount), 0);
+
+test("booking export requires an administrator before reading report parameters", async (t) => {
+  const cases = [
+    { name: "no authenticated user", user: undefined },
+    { name: "authenticated staff", user: { username: "synthetic-staff", admin: false } },
+  ];
+
+  for (const { name, user } of cases) {
+    await t.test(name, async () => {
+      const readQuery = t.mock.fn(() => ({}));
+      const json = t.mock.fn();
+      const status = t.mock.fn(() => ({ json }));
+      const req = { user, get query() { return readQuery(); } };
+
+      await getBookingsReport(req as unknown as Request, { status } as unknown as Response);
+
+      assert.equal(readQuery.mock.callCount(), 0);
+      assert.equal(status.mock.callCount(), 1);
+      assert.deepEqual(status.mock.calls[0].arguments, [403]);
+      assert.equal(json.mock.callCount(), 1);
+    });
+  }
+});
 
 test("two channels and multiple statuses combine with payment/category dimensions using AND", async () => {
   await Booking.create([
