@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  calendarQueryKey,
   fetchCachedQuery,
+  invalidateCalendarQueries,
   invalidateOperationalCaches,
   invalidateQueryCache,
   peekCachedQuery,
@@ -105,4 +107,31 @@ test("prefetchCachedQuery silently swallows errors and populates cache on succes
   assert.deepEqual(peekCachedQuery<string[]>("calendar:2026:10", 60_000)?.data, [
     "room-1",
   ]);
+});
+
+test("calendar mutations refresh affected months and discard pending snapshots", async () => {
+  invalidateQueryCache();
+  const october = calendarQueryKey(2026, 9);
+  const november = calendarQueryKey(2026, 10);
+  const december = calendarQueryKey(2026, 11);
+  const february = calendarQueryKey(2026, 1);
+  for (const key of [october, november, december, february]) {
+    await fetchCachedQuery(key, async () => "cached");
+  }
+
+  let finishOldRequest!: (value: string) => void;
+  const oldRequest = fetchCachedQuery(october, () => new Promise<string>((resolve) => {
+    finishOldRequest = resolve;
+  }), { force: true });
+
+  invalidateCalendarQueries({ from: "2026-10-30", to: "2026-12-01" });
+  assert.equal(peekCachedQuery(october, 60_000), null);
+  assert.equal(peekCachedQuery(november, 60_000), null);
+  assert.equal(peekCachedQuery(december, 60_000)?.data, "cached");
+  assert.equal(peekCachedQuery(february, 60_000)?.data, "cached");
+  assert.equal(await fetchCachedQuery(october, async () => "updated"), "updated");
+
+  finishOldRequest("before mutation");
+  await oldRequest;
+  assert.equal(peekCachedQuery(october, 60_000)?.data, "updated");
 });

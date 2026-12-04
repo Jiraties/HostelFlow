@@ -1,3 +1,5 @@
+import { bangkokStayDate } from "./checkoutNights.ts";
+
 type CacheEntry<T> = {
   data: T;
   fetchedAt: number;
@@ -57,15 +59,18 @@ export const fetchCachedQuery = async <T>(
     }
   }
 
-  const request = (async () => {
-    const data = await fetcher();
-    setCachedQuery(key, data);
-    return data;
-  })().finally(() => {
-    if (inFlightStore.get(key) === request) {
-      inFlightStore.delete(key);
-    }
-  });
+  const request: Promise<T> = (async () => fetcher())()
+    .then((data) => {
+      if (inFlightStore.get(key) === request) {
+        setCachedQuery(key, data);
+      }
+      return data;
+    })
+    .finally(() => {
+      if (inFlightStore.get(key) === request) {
+        inFlightStore.delete(key);
+      }
+    });
 
   inFlightStore.set(key, request);
   return request;
@@ -88,17 +93,36 @@ export const prefetchCachedQuery = <T>(
   });
 };
 
-export const invalidateQueryCache = (prefix?: string): void => {
+export const invalidateQueryCache = (prefix?: string, exact = false): void => {
   if (!prefix) {
     cacheStore.clear();
     inFlightStore.clear();
     return;
   }
 
-  for (const key of cacheStore.keys()) {
-    if (key.startsWith(prefix)) {
-      cacheStore.delete(key);
+  for (const store of [cacheStore, inFlightStore]) {
+    for (const key of store.keys()) {
+      if (exact ? key === prefix : key.startsWith(prefix)) {
+        store.delete(key);
+      }
     }
+  }
+};
+
+export const calendarQueryKey = (year: number, month: number) => `calendar:${year}:${month}`;
+
+type CalendarRange = { from: string | Date; to: string | Date };
+
+export const invalidateCalendarQueries = (range?: CalendarRange | null): void => {
+  if (!range || !Number.isFinite(new Date(range.from).getTime()) || !Number.isFinite(new Date(range.to).getTime())) {
+    invalidateQueryCache("calendar:");
+    return;
+  }
+
+  const startMonth = new Date(`${bangkokStayDate(range.from).slice(0, 7)}-01`);
+  const end = Date.parse(bangkokStayDate(range.to));
+  for (const month = startMonth; month.getTime() < end; month.setUTCMonth(month.getUTCMonth() + 1)) {
+    invalidateQueryCache(calendarQueryKey(month.getUTCFullYear(), month.getUTCMonth()), true);
   }
 };
 

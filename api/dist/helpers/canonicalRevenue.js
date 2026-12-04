@@ -399,12 +399,6 @@ const buildCanonicalRevenueEntries = (records, start, end) => {
                             amountSatang: satang,
                         });
                     }
-                    if (transaction.paymentMethod !== "Unpaid") {
-                        const pMap = paymentsBySegment.get(targetSeg.transactionId);
-                        if (pMap) {
-                            pMap[transaction.paymentMethod] += (0, exports.toSatang)((0, financeHelpers_1.transactionSignedAmount)(transaction));
-                        }
-                    }
                     handledTransactions.add(transaction);
                     if (txId(transaction))
                         handledTransactionIds.add(txId(transaction));
@@ -416,12 +410,6 @@ const buildCanonicalRevenueEntries = (records, start, end) => {
                         transaction,
                         amountSatang: satang,
                     });
-                    if (transaction.paymentMethod !== "Unpaid" &&
-                        (0, financeHelpers_1.transactionDirection)(transaction) === "out") {
-                        const pMap = paymentsBySegment.get(targetSeg.transactionId);
-                        if (pMap)
-                            pMap[transaction.paymentMethod] -= satang;
-                    }
                     handledTransactions.add(transaction);
                     if (txId(transaction))
                         handledTransactionIds.add(txId(transaction));
@@ -461,6 +449,20 @@ const buildCanonicalRevenueEntries = (records, start, end) => {
                 if (roomCharge.paymentMethod !== "Unpaid") {
                     rawPayments[roomCharge.paymentMethod] += baseRoomSatang;
                 }
+                // Export allocates the gross charge and lists each signed adjustment separately.
+                const grossRoomAmountsByMethodSatang = roomAdjs.length || reductions.length
+                    ? (0, exports.normalizePaidAmountsSatang)(rawPayments, baseRoomSatang).paymentAmountsSatang
+                    : undefined;
+                for (const { transaction } of roomAdjs) {
+                    if (transaction.paymentMethod !== "Unpaid") {
+                        rawPayments[transaction.paymentMethod] += (0, exports.toSatang)((0, financeHelpers_1.transactionSignedAmount)(transaction));
+                    }
+                }
+                for (const { transaction, amountSatang } of reductions) {
+                    if (transaction.paymentMethod !== "Unpaid" && (0, financeHelpers_1.transactionDirection)(transaction) === "out") {
+                        rawPayments[transaction.paymentMethod] -= amountSatang;
+                    }
+                }
                 const { paymentAmountsSatang, collectedSatang, unpaidSatang } = (0, exports.normalizePaidAmountsSatang)(rawPayments, netSegmentSatang);
                 const rooms = roomsForSegment(currentBooking, segment);
                 const roomCategory = classifyRooms(rooms);
@@ -492,6 +494,7 @@ const buildCanonicalRevenueEntries = (records, start, end) => {
                     unpaidSatang,
                     unpaid: (0, exports.fromSatang)(unpaidSatang),
                     paymentMethod: roomCharge.paymentMethod,
+                    grossRoomAmountsByMethodSatang,
                     paymentAmountsSatang,
                     paymentAmounts: satangPaymentsToBaht(paymentAmountsSatang),
                     createdBy: segment.createdBy || roomCharge.createdBy || currentBooking.staffUsername,

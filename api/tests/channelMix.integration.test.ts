@@ -82,6 +82,36 @@ test("dashboard projections preserve corrected financial totals and standalone s
   assert.equal(body.occupancyRate, 4 / (52 * 30));
 });
 
+test("dashboard daily revenue and collections reconcile to their canonical month totals", async () => {
+  const record = await createSyntheticBooking("SYNTHETIC-RETAINED-FEE", [
+    { from: "2026-10-03", to: "2026-10-04", platformId: "BOOK" },
+  ], "cancelled");
+  await Booking.collection.updateOne({ _id: record._id }, { $set: { cancellation: {
+    cancellationType: "non_refundable", keptAmount: 45.25,
+    cancelledAt: new Date("2026-09-30T23:59:59+07:00"),
+  } } });
+  await StandaloneSale.create({
+    saleId: "SYNTHETIC-DAILY-SALE", createdBy: "synthetic-admin",
+    transactions: [
+      { type: "towel", paymentMethod: "Card", amount: 80.01, createdAt: date("2026-09-02") },
+      { type: "cardSurcharge", paymentMethod: "Card", amount: 2.4, createdAt: date("2026-09-02") },
+      { type: "adjustment", paymentMethod: "Cash", direction: "out", reasonOfAdjustment: "rounding", amount: 0.01, createdAt: date("2026-09-02") },
+    ],
+  });
+
+  const { statusCode, body } = await dashboard();
+  assert.equal(statusCode, 200);
+  assert.equal(body.monthlyGrossRevenue, 127.65);
+  assert.equal(body.monthlyCollectedRevenue, 127.65);
+  const series = body.esrSeries as { date: string; grossRevenue: number; collectedRevenue: number }[];
+  assert.deepEqual(series.filter((day) => day.grossRevenue !== 0), [
+    { date: "2026-09-02", grossRevenue: 82.4, collectedRevenue: 82.4 },
+    { date: "2026-09-30", grossRevenue: 45.25, collectedRevenue: 45.25 },
+  ]);
+  assert.equal(series.reduce((sum, day) => sum + Math.round(day.grossRevenue * 100), 0), 12765);
+  assert.equal(series.reduce((sum, day) => sum + Math.round(day.collectedRevenue * 100), 0), 12765);
+});
+
 test("the monthly transaction lookup has a usable date index", async () => {
   await Booking.createIndexes();
   const plan = await Booking.collection.find({ "transactions.createdAt": { $gte: date("2026-09-01"), $lt: date("2026-10-01") } }, { hint: "booking_transaction_dates" })

@@ -400,18 +400,16 @@ const rowKindLabels = {
 const parseExportDateBounds = (query) => {
     const startDate = query.startDate;
     const endDate = query.endDate;
-    if (typeof startDate === "string" || typeof endDate === "string") {
+    if (startDate !== undefined || endDate !== undefined) {
         if (typeof startDate !== "string" ||
             typeof endDate !== "string" ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+            !(0, businessDateHelpers_1.isValidBusinessDateKey)(startDate) ||
+            !(0, businessDateHelpers_1.isValidBusinessDateKey)(endDate) ||
+            startDate >= endDate) {
             return null;
         }
-        const start = (0, businessDateHelpers_1.businessDateStart)(new Date(`${startDate}T00:00:00+07:00`));
-        const end = (0, businessDateHelpers_1.businessDateStart)(new Date(`${endDate}T00:00:00+07:00`));
-        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
-            return null;
-        }
+        const start = new Date(`${startDate}T00:00:00+07:00`);
+        const end = new Date(`${endDate}T00:00:00+07:00`);
         const inclusiveEndKey = (0, businessDateHelpers_1.businessDateKey)(new Date(end.getTime() - businessDateHelpers_1.BUSINESS_DAY_MS));
         const isSingleMonth = startDate.endsWith("-01") &&
             endDate.endsWith("-01") &&
@@ -443,6 +441,7 @@ const parseExportDateBounds = (query) => {
 const createFilteredBookingWorkbook = (rows, filters, periodLabel, staffName, reportMode = "revenue") => {
     const workbook = new exceljs_1.default.Workbook();
     const sheet = workbook.addWorksheet("Bookings");
+    const revenueAmount = (row) => row.booking.voided ? 0 : row.amount;
     sheet.columns = [
         ...bookingReportColumns,
         { header: "ประเภทข้อมูล", key: "category", width: 38 },
@@ -450,6 +449,7 @@ const createFilteredBookingWorkbook = (rows, filters, periodLabel, staffName, re
         { header: "รหัสการจองหลัก", key: "parentBookingId", width: 22 },
         { header: "รหัสรายการต้นทาง", key: "sourceId", width: 28 },
         { header: "วันที่รับรู้รายได้", key: "revenueDate", width: 16 },
+        { header: "ยอดเดิมของรายการ Void (ตรวจสอบ)", key: "voidAuditAmount", width: 34 },
     ];
     const header = sheet.getRow(1);
     header.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -478,7 +478,7 @@ const createFilteredBookingWorkbook = (rows, filters, periodLabel, staffName, re
             platformId: platform?.label || entry.platformId,
             status: statusValue,
             rooms: entry.transactionType ? transactionMap[entry.transactionType] || entry.transactionType : entry.rooms.join(", "),
-            amount: entry.amount,
+            amount: revenueAmount(entry),
             depositCollected: entry.depositCollected,
             paymentMethods: entry.paymentMethod,
             staffName: staffName(entry.createdBy),
@@ -488,6 +488,7 @@ const createFilteredBookingWorkbook = (rows, filters, periodLabel, staffName, re
             parentBookingId: entry.booking.bookingId,
             sourceId: entry.sourceId,
             revenueDate: entry.revenueDateKey.replace(/-/g, "/"),
+            voidAuditAmount: entry.booking.voided ? entry.amount : undefined,
         });
         applyRowSpacing(row);
         applyImportantCellStyle(row);
@@ -497,12 +498,13 @@ const createFilteredBookingWorkbook = (rows, filters, periodLabel, staffName, re
     }
     sheet.getColumn("amount").numFmt = '#,##0.00 "บาท"';
     sheet.getColumn("depositCollected").numFmt = '#,##0.00 "บาท"';
+    sheet.getColumn("voidAuditAmount").numFmt = '#,##0.00 "บาท"';
     sheet.views = [{ state: "frozen", ySplit: 1 }];
-    sheet.autoFilter = { from: "A1", to: "R1" };
+    sheet.autoFilter = { from: "A1", to: "S1" };
     const info = workbook.addWorksheet("Export Info");
     info.columns = [{ header: "รายการ", key: "label", width: 38 }, { header: "รายละเอียด", key: "value", width: 100 }];
     const satangTotal = (values) => (0, canonicalRevenue_1.fromSatang)(values.reduce((sum, value) => sum + (0, canonicalRevenue_1.toSatang)(value), 0));
-    const groupSum = (group) => satangTotal(rows.filter((row) => row.canonicalGroup === group).map((row) => row.amount));
+    const groupSum = (group) => satangTotal(rows.filter((row) => row.canonicalGroup === group).map(revenueAmount));
     const details = [
         [
             reportMode === "checkIn"
@@ -522,17 +524,17 @@ const createFilteredBookingWorkbook = (rows, filters, periodLabel, staffName, re
         ["ประเภทข้อมูล", filters.categories.map((value) => categoryLabels[value] || value).join(", ") || "ไม่ได้เลือก"],
         ["จำนวนการจอง / รายการขายไม่ซ้ำ", new Set(rows.map((row) => row.booking.bookingId)).size],
         ["จำนวนแถวข้อมูล", rows.length],
-        ["ยอดรายได้รวมแถวที่เลือก (Total Revenue)", satangTotal(rows.map((row) => row.amount))],
+        ["ยอดรายได้รวมแถวที่เลือก (Total Revenue)", satangTotal(rows.map(revenueAmount))],
         ["เงินมัดจำที่รับ (ไม่ใช่รายได้)", satangTotal(rows.map((row) => Number(row.depositCollected || 0)))],
     ];
     if (reportMode === "revenue") {
         details.push(["  — ค่าที่พัก (Accommodation & Extensions)", groupSum("accommodation")], ["  — บริการเสริมและขายหน้าร้าน (Services & Standalone)", groupSum("services")], ["  — ค่าธรรมเนียม No-Show / ยกเลิก / บัตร 3% (Other Revenue)", groupSum("other")], ["  — ส่วนลด คืนเงิน และปัดเศษเงินสด (Adjustments & Rounding)", groupSum("adjustments")]);
     }
-    details.push(["การกรอง", "OR ภายในแต่ละช่อง; AND ระหว่างช่อง; ไม่เลือกค่าในช่องใด = ไม่มีข้อมูล"], ["เกณฑ์วันที่รับรู้รายได้ (วันที่รับรู้รายได้)", "ค่าห้องเดิมใช้วัน Check-In; ขยายคืนใช้วันเริ่มช่วงขยาย; บริการเสริม/ขายหน้าร้าน/ค่าธรรมเนียมบัตร/ปัดเศษใช้วันที่ทำรายการ; ค่าธรรมเนียม No-Show และยกเลิกใช้วันที่รับรู้รายการ"], ["นโยบาย No-Show และยกเลิก", "นับเฉพาะยอดค่าธรรมเนียมที่โฮสเทลมีสิทธิ์เก็บจริง การยกเลิกแบบคืนเงินเต็มจำนวนหรือไม่มีค่าปรับมีรายได้ 0 บาท"], ["เงินมัดจำ", "เงินมัดจำที่คืนได้ไม่นับรวมในรายได้รวม แสดงแยกในคอลัมน์เงินมัดจำที่รับเท่านั้น"], ["ที่พัก Mixed", "คงยอดเต็มจำนวน 1 แถว ไม่แบ่งหรือประมาณยอดเงิน; เมื่อเลือก private หรือ dorm จะรวมแถว Mixed ไว้ในกลุ่ม Mixed ต่างหาก"], ["Pivot", "ใช้ประเภทข้อมูล ชนิดแถว และวันที่รับรู้รายได้จัดกลุ่มยอดเงิน; ใช้ distinct count ของรหัสการจองหลักนับ Booking; คอลัมน์คืนมีค่าเฉพาะแถวที่พัก"], ["สถานะ Void", "แยกจาก Cancelled และ No-Show; ปิดเป็นค่าเริ่มต้นและไม่นับเป็นรายได้ดำเนินงาน"]);
+    details.push(["การกรอง", "OR ภายในแต่ละช่อง; AND ระหว่างช่อง; ไม่เลือกค่าในช่องใด = ไม่มีข้อมูล"], ["เกณฑ์วันที่รับรู้รายได้ (วันที่รับรู้รายได้)", "ค่าห้องเดิมใช้วัน Check-In; ขยายคืนใช้วันเริ่มช่วงขยาย; บริการเสริม/ขายหน้าร้าน/ค่าธรรมเนียมบัตร/ปัดเศษใช้วันที่ทำรายการ; ค่าธรรมเนียม No-Show และยกเลิกใช้วันที่รับรู้รายการ"], ["นโยบาย No-Show และยกเลิก", "นับเฉพาะยอดค่าธรรมเนียมที่โฮสเทลมีสิทธิ์เก็บจริง การยกเลิกแบบคืนเงินเต็มจำนวนหรือไม่มีค่าปรับมีรายได้ 0 บาท"], ["เงินมัดจำ", "เงินมัดจำที่คืนได้ไม่นับรวมในรายได้รวม แสดงแยกในคอลัมน์เงินมัดจำที่รับเท่านั้น"], ["ที่พัก Mixed", "คงยอดเต็มจำนวน 1 แถว ไม่แบ่งหรือประมาณยอดเงิน; เมื่อเลือก private หรือ dorm จะรวมแถว Mixed ไว้ในกลุ่ม Mixed ต่างหาก"], ["Pivot", "ใช้ประเภทข้อมูล ชนิดแถว และวันที่รับรู้รายได้จัดกลุ่มยอดเงิน; ใช้ distinct count ของรหัสการจองหลักนับ Booking; คอลัมน์คืนมีค่าเฉพาะแถวที่พัก"], ["สถานะ Void", "แสดงยอดเดิมในคอลัมน์ตรวจสอบและแสดงรายได้เป็น 0 บาท"]);
     for (const category of Object.keys(categoryLabels)) {
         details.push([
             `ยอด ${categoryLabels[category]}`,
-            satangTotal(rows.filter((row) => row.category === category).map((row) => row.amount)),
+            satangTotal(rows.filter((row) => row.category === category).map(revenueAmount)),
         ]);
     }
     for (const [label, value] of details)

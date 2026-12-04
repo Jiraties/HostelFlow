@@ -128,6 +128,7 @@ export type CanonicalRevenueEntry = {
   unpaidSatang: number;
   unpaid: number;
   paymentMethod: PaymentMethod;
+  grossRoomAmountsByMethodSatang?: Record<PaymentMethod, number>;
   paymentAmountsSatang: Record<PaymentMethod, number>;
   paymentAmounts: Record<PaymentMethod, number>;
   createdBy?: string;
@@ -575,14 +576,6 @@ export const buildCanonicalRevenueEntries = (
               amountSatang: satang,
             });
           }
-          if (transaction.paymentMethod !== "Unpaid") {
-            const pMap = paymentsBySegment.get(targetSeg.transactionId);
-            if (pMap) {
-              pMap[transaction.paymentMethod] += toSatang(
-                transactionSignedAmount(transaction),
-              );
-            }
-          }
           handledTransactions.add(transaction);
           if (txId(transaction)) handledTransactionIds.add(txId(transaction));
           continue;
@@ -594,13 +587,6 @@ export const buildCanonicalRevenueEntries = (
             transaction,
             amountSatang: satang,
           });
-          if (
-            transaction.paymentMethod !== "Unpaid" &&
-            transactionDirection(transaction) === "out"
-          ) {
-            const pMap = paymentsBySegment.get(targetSeg.transactionId);
-            if (pMap) pMap[transaction.paymentMethod] -= satang;
-          }
           handledTransactions.add(transaction);
           if (txId(transaction)) handledTransactionIds.add(txId(transaction));
           continue;
@@ -651,6 +637,20 @@ export const buildCanonicalRevenueEntries = (
         if (roomCharge.paymentMethod !== "Unpaid") {
           rawPayments[roomCharge.paymentMethod] += baseRoomSatang;
         }
+        // Export allocates the gross charge and lists each signed adjustment separately.
+        const grossRoomAmountsByMethodSatang = roomAdjs.length || reductions.length
+          ? normalizePaidAmountsSatang(rawPayments, baseRoomSatang).paymentAmountsSatang
+          : undefined;
+        for (const { transaction } of roomAdjs) {
+          if (transaction.paymentMethod !== "Unpaid") {
+            rawPayments[transaction.paymentMethod] += toSatang(transactionSignedAmount(transaction));
+          }
+        }
+        for (const { transaction, amountSatang } of reductions) {
+          if (transaction.paymentMethod !== "Unpaid" && transactionDirection(transaction) === "out") {
+            rawPayments[transaction.paymentMethod] -= amountSatang;
+          }
+        }
 
         const { paymentAmountsSatang, collectedSatang, unpaidSatang } =
           normalizePaidAmountsSatang(rawPayments, netSegmentSatang);
@@ -687,6 +687,7 @@ export const buildCanonicalRevenueEntries = (
           unpaidSatang,
           unpaid: fromSatang(unpaidSatang),
           paymentMethod: roomCharge.paymentMethod,
+          grossRoomAmountsByMethodSatang,
           paymentAmountsSatang,
           paymentAmounts: satangPaymentsToBaht(paymentAmountsSatang),
           createdBy: segment.createdBy || roomCharge.createdBy || currentBooking.staffUsername,

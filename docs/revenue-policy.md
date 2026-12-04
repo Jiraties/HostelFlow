@@ -1,8 +1,8 @@
 # HostelFlow Canonical Revenue Policy
 
-This document defines the single authoritative revenue recognition and financial reconciliation policy used across **Analytics**, **Financial Breakdown**, **Home Dashboard**, and **Booking Export** in HostelFlow (Baan Mai Kradan).
+This document defines the canonical revenue recognition policy for **Analytics**, the **monthly Financial Breakdown**, the **admin dashboard monthly totals and daily revenue series**, and the **Booking Export** in HostelFlow (Baan Mai Kradan).
 
-All financial surfaces read from the shared backend engine in `api/src/helpers/canonicalRevenue.ts` (and its compatibility adapter `api/src/helpers/expectedStayRevenueHelpers.ts`). All monetary aggregation is performed in **integer satang** (`1 THB = 100 satang`) to guarantee exact `0.00 THB` cross-surface reconciliation without IEEE-754 floating-point drift.
+These reports share the backend engine in `api/src/helpers/canonicalRevenue.ts`. Canonical aggregation uses **integer satang** (`1 THB = 100 satang`). The Home dashboard’s **Today’s Revenue** and its daily drilldown use the front-desk business-day rules in `api/src/helpers/financeHelpers.ts`, including the check-in rounding cohort. Transaction-date cash and ledger reports track payments and movements on their recorded dates.
 
 ---
 
@@ -93,6 +93,8 @@ The existing **Booking Export** (`GET /documents/getBookingsReport`) uses the ca
 - Adds column **`วันที่รับรู้รายได้` (Revenue Date)** so owners can clearly see why an extension, service, cancellation fee, card surcharge, or rounding adjustment belongs to the exported month even when the booking's original check-in date was in another month.
 - Includes standalone walk-in sales (`StandaloneSale`) alongside booking revenue rows.
 - Keeps refundable deposits in a separate non-revenue column (`เงินมัดจำที่รับ`).
+- Applies payment filters to the gross room charge allocation and shows each linked adjustment as a separate signed row. A settlement receipt allocates the room charge across methods without creating additional revenue.
+- Shows the original amount of explicitly selected void rows in an audit column. Those rows contribute zero to the revenue column and totals.
 - Supports `startDate`/`endDate` range exports (reused directly by the **Export Excel** action inside `FinancialBreakdown`) as well as `month=YYYY-MM`.
 - Supports optional `reportMode=checkIn` when an operational check-in roster is explicitly needed.
 

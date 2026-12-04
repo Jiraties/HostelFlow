@@ -857,7 +857,7 @@ const getCashShiftAuditForDate = async (businessDate) => {
         gaps,
     };
 };
-const addBreakdownTransaction = (categories, transaction, booking, amount, direction, paymentMethodLabel, stayChargeKind, stayStartDate) => {
+const addBreakdownTransaction = (categories, transaction, booking, amount, direction, paymentMethodLabel, stayChargeKind, stayStartDate, canonicalGroup) => {
     const meta = expectedStayRevenueTransactionMeta[transaction.type] || {
         label: transaction.type,
         color: "#94a3b8",
@@ -866,6 +866,7 @@ const addBreakdownTransaction = (categories, transaction, booking, amount, direc
     const existingCategory = categories.get(transaction.type) ||
         {
             type: transaction.type,
+            canonicalGroup,
             label: meta.label,
             color: meta.color,
             icon: meta.icon,
@@ -1170,10 +1171,10 @@ const getExpectedStayRevenueBreakdown = async (req, res) => {
             const stayStartDate = formatBusinessDateKey(new Date(entry.segment.from));
             addBreakdownTransaction(categories, entry.roomCharge, entry.booking, Math.abs(entry.roomCharge.amount ?? entry.segment.amount ?? 0), "in", undefined, entry.segment.kind, stayStartDate);
             entry.chargeAdjustments.forEach(({ transaction, amount }) => {
-                addBreakdownTransaction(categories, transaction, entry.booking, amount, "in", undefined, undefined, stayStartDate);
+                addBreakdownTransaction(categories, transaction, entry.booking, amount, "in", undefined, undefined, stayStartDate, "adjustments");
             });
             entry.reductions.forEach(({ transaction, amount }) => {
-                addBreakdownTransaction(reductions, transaction, entry.booking, amount, "out", undefined, undefined, stayStartDate);
+                addBreakdownTransaction(reductions, transaction, entry.booking, amount, "out", undefined, undefined, stayStartDate, "adjustments");
             });
             Object.entries(entry.paymentAmounts).forEach(([paymentMethod, amount]) => {
                 if (amount <= 0)
@@ -1223,7 +1224,7 @@ const getExpectedStayRevenueBreakdown = async (req, res) => {
             };
             const txTypeKey = entry.transactionType;
             const targetMap = entry.amount < 0 ? reductions : categories;
-            addBreakdownTransaction(targetMap, { ...syntheticTx, type: txTypeKey }, entry.booking, Math.abs(entry.amount), entry.amount < 0 ? "out" : "in", undefined, undefined, entry.revenueDateKey);
+            addBreakdownTransaction(targetMap, { ...syntheticTx, type: txTypeKey }, entry.booking, Math.abs(entry.amount), entry.amount < 0 ? "out" : "in", undefined, undefined, entry.revenueDateKey, entry.group);
             Object.entries(entry.paymentAmounts).forEach(([paymentMethod, amount]) => {
                 if (amount === 0)
                     return;

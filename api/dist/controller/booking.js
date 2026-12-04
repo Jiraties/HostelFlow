@@ -1147,25 +1147,16 @@ const getAdminDashboardStats = async (req, res) => {
         const esrByDate = new Map();
         for (let date = startOfMonth; date < startOfNextMonth; date = new Date(date.getTime() + 86400000)) {
             esrByDate.set(formatLocalDateKey(date), {
-                grossRevenue: 0,
-                collectedRevenue: 0,
+                revenueSatang: 0,
+                collectedSatang: 0,
             });
         }
-        esrSummary.entries.forEach((entry) => {
-            const dateKey = formatLocalDateKey(entry.start);
-            const current = esrByDate.get(dateKey);
+        esrSummary.canonical.entries.forEach((entry) => {
+            const current = esrByDate.get(entry.revenueDateKey);
             if (!current)
                 return;
-            current.grossRevenue += entry.expectedRevenue;
-            current.collectedRevenue += entry.collectedRevenue;
-        });
-        esrSummary.serviceEntries.forEach((entry) => {
-            const dateKey = formatLocalDateKey(entry.start);
-            const current = esrByDate.get(dateKey);
-            if (!current)
-                return;
-            current.grossRevenue += entry.expectedRevenue;
-            current.collectedRevenue += entry.collectedRevenue;
+            current.revenueSatang += entry.amountSatang;
+            current.collectedSatang += entry.collectedSatang;
         });
         for (let date = getRevenueBucketStart(chartStart, revenueBucketSize); date < chartEnd; date = nextRevenueBucketStart(date, revenueBucketSize)) {
             const nextBucketStart = nextRevenueBucketStart(date, revenueBucketSize);
@@ -1206,8 +1197,8 @@ const getAdminDashboardStats = async (req, res) => {
         }));
         const esrSeries = Array.from(esrByDate.entries()).map(([date, revenue]) => ({
             date,
-            grossRevenue: Number(revenue.grossRevenue.toFixed(2)),
-            collectedRevenue: Number(revenue.collectedRevenue.toFixed(2)),
+            grossRevenue: (0, canonicalRevenue_1.fromSatang)(revenue.revenueSatang),
+            collectedRevenue: (0, canonicalRevenue_1.fromSatang)(revenue.collectedSatang),
         }));
         res.status(200).json({
             selectedMonth,

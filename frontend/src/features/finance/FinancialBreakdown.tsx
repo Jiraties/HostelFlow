@@ -59,6 +59,7 @@ type ExpectedStayRevenueBreakdownTransaction = {
 
 type ExpectedStayRevenueBreakdownCategory = {
   type: TransactionType;
+  canonicalGroup?: string;
   label: string;
   color: string;
   icon: string;
@@ -93,6 +94,7 @@ type ExpectedStayRevenueBreakdownResponse = {
     grossRoomCharges?: number;
     grossServiceRevenue?: number;
     expectedStayRevenue: number;
+    adjustmentsRevenue?: number;
     collectedRevenue?: number;
     unpaidRevenue?: number;
     reductions: number;
@@ -575,25 +577,31 @@ const FinancialBreakdown = ({
     initialType,
   );
   const [selectedGroupKey, setSelectedGroupKey] = useState(initialGroupKey);
+  const showingAdjustments =
+    breakdownMode === "type" && selectedGroupKey === "adjustment";
   const typeGroups = useMemo<BreakdownDisplayGroup[]>(
     () =>
-      (breakdown?.categories || []).flatMap((category) =>
-        category.type === "roomCharge"
-          ? roomChargeDisplayGroups(category)
-          : [
-              {
-                key: category.type,
-                sourceType: category.type,
-                label: category.label,
-                color: category.color,
-                total: category.total,
-                percentage: category.percentage,
-                transactionCount: category.transactionCount,
-                transactions: category.transactions,
-              },
-            ],
-      ),
-    [breakdown],
+      (breakdown?.categories || [])
+        .filter((category) =>
+          !showingAdjustments || category.canonicalGroup === "adjustments",
+        )
+        .flatMap((category) =>
+          category.type === "roomCharge"
+            ? roomChargeDisplayGroups(category)
+            : [
+                {
+                  key: category.type,
+                  sourceType: category.type,
+                  label: category.label,
+                  color: category.color,
+                  total: category.total,
+                  percentage: category.percentage,
+                  transactionCount: category.transactionCount,
+                  transactions: category.transactions,
+                },
+              ],
+        ),
+    [breakdown, showingAdjustments],
   );
   const paymentMethodGroups = useMemo<BreakdownDisplayGroup[]>(
     () =>
@@ -612,30 +620,36 @@ const FinancialBreakdown = ({
   );
   const activeGroups =
     breakdownMode === "type"
-      ? selectedGroupKey
+      ? selectedGroupKey && !showingAdjustments
         ? typeGroups.filter((group) => group.key === selectedGroupKey)
         : selectedType
         ? typeGroups.filter((group) => group.sourceType === selectedType)
         : typeGroups
       : paymentMethodGroups;
-  const activeTitle =
-    breakdownMode === "type" ? "แหล่งที่มาของรายได้" : "ช่องทางชำระเงิน";
-  const activeEmptyText =
-    breakdownMode === "type"
+  const activeTitle = showingAdjustments
+    ? "รายการปรับเพิ่ม"
+    : breakdownMode === "type" ? "แหล่งที่มาของรายได้" : "ช่องทางชำระเงิน";
+  const activeEmptyText = showingAdjustments
+    ? "ยังไม่มีรายการปรับเพิ่มในช่วงนี้"
+    : breakdownMode === "type"
       ? "ยังไม่มีรายการรายได้ในช่วงนี้"
       : "ยังไม่มีรายการแยกตามช่องทางชำระเงิน";
   const reductionGroups = useMemo<BreakdownDisplayGroup[]>(
     () =>
-      (breakdown?.reductions || []).map((category) => ({
-        key: category.type,
-        label: category.label,
-        color: category.color,
-        total: category.total,
-        percentage: category.percentage,
-        transactionCount: category.transactionCount,
-        transactions: category.transactions,
-      })),
-    [breakdown],
+      (breakdown?.reductions || [])
+        .filter((category) =>
+          !showingAdjustments || category.canonicalGroup === "adjustments",
+        )
+        .map((category) => ({
+          key: category.type,
+          label: category.label,
+          color: category.color,
+          total: category.total,
+          percentage: category.percentage,
+          transactionCount: category.transactionCount,
+          transactions: category.transactions,
+        })),
+    [breakdown, showingAdjustments],
   );
 
   useEffect(() => {
@@ -797,13 +811,17 @@ const FinancialBreakdown = ({
           <section className="financialBreakdown__summary">
             <div className="financialBreakdown__summaryPrimary">
               <p>
-                {mode === "today" ? "Today’s Revenue" : "Total Revenue (รายได้รวม)"}
+                {showingAdjustments
+                  ? "ปรับยอด / คืนเงิน / ปัดเศษ"
+                  : mode === "today" ? "Today’s Revenue" : "Total Revenue (รายได้รวม)"}
               </p>
               <strong>
-                {formatMoney(breakdown.totals.expectedStayRevenue)} ฿
+                {formatMoney(showingAdjustments
+                  ? breakdown.totals.adjustmentsRevenue ?? 0
+                  : breakdown.totals.expectedStayRevenue)} ฿
               </strong>
             </div>
-            <div className="financialBreakdown__summaryMeta">
+            {!showingAdjustments && <div className="financialBreakdown__summaryMeta">
               <span>
                 <small>
                   {mode === "today" ? "ก่อนหักรายการลด" : "Gross Revenue"}
@@ -841,7 +859,7 @@ const FinancialBreakdown = ({
                   </span>
                 </>
               )}
-            </div>
+            </div>}
           </section>
 
           <div className="financialBreakdown__analysisHeader">

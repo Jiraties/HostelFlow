@@ -19,7 +19,9 @@ import type { booking, PlatformId } from "../types/bookingTypes";
 import { platformMap } from "../helpers/maps.ts";
 import { getApiErrorMessage } from "../helpers/apiErrorMessage";
 import {
+  calendarQueryKey,
   fetchCachedQuery,
+  invalidateCalendarQueries,
   invalidateOperationalCaches,
   peekCachedQuery,
   prefetchCachedQuery,
@@ -48,19 +50,12 @@ import {
 } from "react";
 import { ModalRoot } from "../components/modal/AppModal";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import {
-  calculateNights,
-  roomChargeDisplayPaymentMethod,
-} from "../helpers/bookingHelpers";
+import { calculateNights } from "../helpers/bookingHelpers";
 import { useLocation, useSearchParams } from "react-router";
-import { formatBookingDates } from "../helpers/bookingHelpers";
 import { API_URL } from "../config/api.ts";
 import { requestUnsavedModalClose } from "../helpers/modalGuards";
 import { formatLocalDate } from "../helpers/bookingHelpers";
-import {
-  formatShortRoomName,
-  getRoomStayRoomIds,
-} from "../helpers/roomStayHelpers";
+import { formatShortRoomName } from "../helpers/roomStayHelpers";
 import usePageTitle from "../hooks/useTitle";
 import { useAuth } from "../context/AuthContext";
 import { platformOptions } from "../helpers/options";
@@ -1098,41 +1093,6 @@ const Calendar = () => {
     setNewExtraSaleAnnotation(selectionDates(selection));
   };
 
-  const appendToBookings = (booking: booking) => {
-    const formattedBooking = formatBookingDates(booking);
-
-    setRooms((prevRooms) =>
-      prevRooms.map((room) => {
-        const firstStay = formattedBooking.roomStays[0];
-        if (
-          !firstStay ||
-          !getRoomStayRoomIds(firstStay).includes(room.roomId)
-        ) {
-          return room;
-        }
-
-        return {
-          ...room,
-          bookings: [
-            ...room.bookings,
-            {
-              name: formattedBooking.name,
-              from: new Date(formattedBooking.roomStays[0].from),
-              to: new Date(formattedBooking.roomStays[0].to),
-              bookingId: formattedBooking.bookingId,
-              platformId: formattedBooking.platformId,
-              status: formattedBooking.status,
-              isUnpaid:
-                roomChargeDisplayPaymentMethod(formattedBooking) === "Unpaid",
-            },
-          ],
-        };
-      }),
-    );
-
-    setAddBookingIsOpen(false);
-  };
-
   const nextMonth = () => {
     setIsMonthPickerOpen(false);
     if (month < 11) return setMonth(month + 1);
@@ -1285,14 +1245,14 @@ const Calendar = () => {
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [loadedMonthKey, setLoadedMonthKey] = useState("");
   const calendarRequestIdRef = useRef(0);
-  const activeMonthKey = `${year}-${month}`;
+  const activeMonthKey = calendarQueryKey(year, month);
   const activeMonthLabel = useMemo(
     () => monthLabelFormatter.format(new Date(year, month, 1)),
     [month, year],
   );
 
   const prefetchCalendarMonth = useCallback((targetYear: number, targetMonth: number) => {
-    const cacheKey = `calendar:${targetYear}:${targetMonth}`;
+    const cacheKey = calendarQueryKey(targetYear, targetMonth);
     prefetchCachedQuery(
       cacheKey,
       async () => {
@@ -1309,11 +1269,10 @@ const Calendar = () => {
   const getRooms = useCallback(
     async (options: { force?: boolean } = {}) => {
       const { force = false } = options;
-      const cacheKey = `calendar:${year}:${month}`;
+      const cacheKey = activeMonthKey;
+      const requestId = ++calendarRequestIdRef.current;
 
-      if (force) {
-        invalidateOperationalCaches();
-      } else {
+      if (!force) {
         const cached = peekCachedQuery<typeof rooms>(cacheKey, 30_000);
         if (cached) {
           setRooms(cached.data);
@@ -1325,8 +1284,6 @@ const Calendar = () => {
           }
         }
       }
-
-      const requestId = ++calendarRequestIdRef.current;
 
       setCalendarLoading(true);
       try {
@@ -1357,16 +1314,24 @@ const Calendar = () => {
         }
       }
     },
-    [month, setLastUpdated, setRooms, year],
+    [activeMonthKey, month, setLastUpdated, setRooms, year],
   );
 
-  const refreshRooms = useCallback(() => getRooms({ force: true }), [getRooms]);
+  const refreshRooms = useCallback(() => {
+    invalidateOperationalCaches();
+    return getRooms({ force: true });
+  }, [getRooms]);
 
   const showCalendarLoadError = useCallback((err: unknown) => {
     toast.error(
       getApiErrorMessage(err, "ไม่สามารถโหลดตารางห้องได้ กรุณาลองใหม่อีกครั้ง"),
     );
   }, []);
+
+  const refreshAfterCalendarMutation = (range?: { from: Date | string; to: Date | string } | null) => {
+    invalidateCalendarQueries(range);
+    getRooms({ force: true }).catch(showCalendarLoadError);
+  };
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -1466,7 +1431,7 @@ const Calendar = () => {
   const closeAllModals = () => {
     setViewBookingBooking(null);
     setConfirmationModalIsOpen({ isOpen: false, booking: null });
-    getRooms().catch(showCalendarLoadError);
+    refreshAfterCalendarMutation();
   };
 
   const removeBookingHandler = (booking: booking) => {
@@ -1494,7 +1459,7 @@ const Calendar = () => {
           booking={null}
           bookingId={viewBookingBooking?.bookingId}
           onClose={() => setViewBookingBooking(null)}
-          onUpdated={() => getRooms().catch(showCalendarLoadError)}
+          onUpdated={() => refreshAfterCalendarMutation()}
           removeBookingHandler={removeBookingHandler}
         />
       </ModalRoot>
@@ -1517,7 +1482,10 @@ const Calendar = () => {
         onClose={closeAddBookingModal}
       >
         <AddBooking
-          appendToBookings={appendToBookings}
+          appendToBookings={(created) => {
+            setAddBookingIsOpen(false);
+            refreshAfterCalendarMutation({ from: created.checkIn, to: created.checkOut });
+          }}
           clickInfo={addBookingClickInfo}
           onClose={closeAddBookingModal}
           onDirtyChange={setAddBookingIsDirty}
@@ -1530,7 +1498,7 @@ const Calendar = () => {
         <RoomBlockModal
           selection={newRoomBlock}
           onClose={() => setNewRoomBlock(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(newRoomBlock)}
         />
       </ModalRoot>
       <ModalRoot
@@ -1540,7 +1508,7 @@ const Calendar = () => {
         <RoomBlockModal
           block={viewRoomBlock}
           onClose={() => setViewRoomBlock(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(viewRoomBlock)}
         />
       </ModalRoot>
       <ModalRoot
@@ -1555,7 +1523,7 @@ const Calendar = () => {
           }
           selection={newExtraSaleAnnotation}
           onClose={() => setNewExtraSaleAnnotation(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(newExtraSaleAnnotation)}
         />
       </ModalRoot>
       <ModalRoot
@@ -1566,7 +1534,7 @@ const Calendar = () => {
           key={viewExtraSaleAnnotation?.annotationId || "closed"}
           annotation={viewExtraSaleAnnotation}
           onClose={() => setViewExtraSaleAnnotation(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(viewExtraSaleAnnotation)}
         />
       </ModalRoot>
       <ModalRoot
@@ -1684,7 +1652,7 @@ const Calendar = () => {
             width="md"
             delayMs={130}
             label={
-              loadedMonthKey !== `calendar:${activeMonthKey}`
+              loadedMonthKey !== activeMonthKey
                 ? `กำลังโหลด ${activeMonthLabel}...`
                 : "กำลังอัปเดตปฏิทิน..."
             }
@@ -1783,7 +1751,7 @@ const Calendar = () => {
           </div>
         ) : (
           <div
-            className={`timeline ${calendarLoading && loadedMonthKey !== `calendar:${activeMonthKey}` ? "timeline--stale" : ""}`.trim()}
+            className={`timeline ${calendarLoading && loadedMonthKey !== activeMonthKey ? "timeline--stale" : ""}`.trim()}
             style={{
               gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
               gridTemplateRows: timelineGridRows.join(" "),

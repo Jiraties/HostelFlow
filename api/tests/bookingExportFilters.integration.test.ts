@@ -128,6 +128,12 @@ test("default includes Cancelled and No-Show revenue while excluding Void; Void 
   const voids = await report({ bookingStatuses: "voided" });
   assert.deepEqual(uniqueIds(voids.rows), ["SYNTH-VOID"]);
   assert(voids.rows.every((row) => row.status === "Void"));
+  assert.equal(sum(voids.rows), 0);
+  assert.equal(voids.workbook!.getWorksheet("Bookings")!.getCell("S2").value, 1000);
+  assert.equal(voids.workbook!.getWorksheet("Export Info")!.getCell("B10").value, 0);
+  const voidRoster = await report({ bookingStatuses: "voided", reportMode: "checkIn" });
+  assert.equal(sum(voidRoster.rows), 0);
+  assert.equal(voidRoster.workbook!.getWorksheet("Bookings")!.getCell("S2").value, 1000);
   const cancelled = await report({ bookingStatuses: "cancelled" });
   assert.deepEqual(uniqueIds(cancelled.rows), ["SYNTH-CANCELLED"]);
 });
@@ -185,7 +191,8 @@ test("penalty-free and fully-refunded cancellations produce zero canonical reven
   }
   assert.equal(sum(cancelled.rows.filter((row) => row.id === "SYNTH-RETAINED-CANCEL")), 500);
   const voids = await report({ bookingStatuses: "voided" });
-  assert.deepEqual(voids.rows.map((row) => row.amount), [500]);
+  assert.deepEqual(voids.rows.map((row) => row.amount), [0]);
+  assert.equal(voids.workbook!.getWorksheet("Bookings")!.getCell("S2").value, 500);
 });
 
 test("private, dorm, and services select meaningful rows without copying unrelated revenue", async () => {
@@ -243,6 +250,30 @@ test("a matching service payment never admits an unrelated accommodation payment
   assert.equal(rows.length, 1);
   assert.equal(rows[0].category, "บริการเสริมและขายหน้าร้าน");
   assert.equal(rows[0].amount, 100);
+});
+
+test("split cash and card exports keep gross allocations and deduct a linked refund once", async () => {
+  const chargeId = new mongoose.Types.ObjectId();
+  const cashReceiptId = new mongoose.Types.ObjectId();
+  await Booking.create(fixture("SPLIT-REFUND", {
+    transactions: [
+      { _id: chargeId, type: "roomCharge", paymentMethod: "Unpaid", amount: 100.01, createdAt: from },
+      { _id: cashReceiptId, type: "settlementCharge", paymentMethod: "Cash", amount: 60.34, relatedTransactionId: String(chargeId), relatedTransactionType: "roomCharge", createdAt: from },
+      { type: "settlementCharge", paymentMethod: "Card", amount: 39.67, relatedTransactionId: String(chargeId), relatedTransactionType: "roomCharge", createdAt: from },
+      { type: "roomRefund", paymentMethod: "Cash", amount: 20.14, relatedTransactionId: String(cashReceiptId), relatedTransactionType: "settlementCharge", createdAt: from },
+    ],
+  }));
+
+  const cash = await report({ paymentMethods: "Cash" });
+  const card = await report({ paymentMethods: "Card" });
+  const combined = await report({ paymentMethods: "Cash,Card" });
+  const unfiltered = await report({});
+  const amounts = (rows: typeof cash.rows) => rows.map((row) => row.amount).sort((a, b) => a - b);
+  assert.deepEqual(amounts(cash.rows), [-20.14, 60.34]);
+  assert.deepEqual(amounts(card.rows), [39.67]);
+  assert.deepEqual(amounts(combined.rows), [-20.14, 100.01]);
+  assert.deepEqual(amounts(unfiltered.rows), [-20.14, 100.01]);
+  assert.equal(unfiltered.workbook!.getWorksheet("Export Info")!.getCell("B10").value, 79.87);
 });
 
 test("channel filters apply to extension and transaction rows, not just their parent booking", async () => {
@@ -323,7 +354,7 @@ test("single-selection requests and date-range exports use canonical revenue wor
   const legacy = await report({ bookingChannel: "BOOK", bookingStatus: "booked", paymentMethod: "Card" }, true);
   assert.deepEqual(uniqueIds(legacy.rows), ["SYNTH-LEGACY"]);
   assert.equal(sum(legacy.rows), 100);
-  assert.equal(legacy.workbook!.getWorksheet("Bookings")!.columnCount, 18);
+  assert.equal(legacy.workbook!.getWorksheet("Bookings")!.columnCount, 19);
   assert.equal(legacy.workbook!.getWorksheet("Bookings")!.getRow(1).getCell(18).value, "วันที่รับรู้รายได้");
 
   // Date-range export (startDate inclusive, endDate exclusive) matches month export
@@ -337,6 +368,22 @@ test("invalid filter and month parameters are rejected before producing Excel", 
     const result = await report(query);
     assert.equal(result.stream.statusCode, 400);
   }
+});
+
+test("export ranges reject impossible dates and accept a valid leap day", async () => {
+  for (const query of [
+    { startDate: "2026-02-30", endDate: "2026-03-04" },
+    { startDate: "2026-02-01", endDate: "2026-02-29" },
+    { startDate: "2026-13-01", endDate: "2026-12-01" },
+    { startDate: ["2026-08-01", "2026-08-02"] },
+  ]) {
+    const result = await report(query);
+    assert.equal(result.stream.statusCode, 400);
+    assert.equal(result.workbook, undefined);
+  }
+  const leapDay = await report({ startDate: "2024-02-29", endDate: "2024-03-01" });
+  assert.equal(leapDay.stream.statusCode, 200);
+  assert(leapDay.workbook);
 });
 
 test("effective transaction corrections drive both selected payment method and Excel amounts", async () => {

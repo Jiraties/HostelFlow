@@ -97,6 +97,34 @@ test("database analytics, chart and revenue drilldown reconcile including standa
   for (const excluded of [record.name, record.bookingId, record.staffUsername, "synthetic-charge", "transactions", "passport"]) assert.equal(json.includes(excluded), false);
 });
 
+test("the canonical adjustment group reconciles to its positive and negative details", async () => {
+  const record = syntheticAnalyticsBooking();
+  record.transactions.push(
+    { _id: "synthetic-refund", type: "roomRefund", paymentMethod: "Unpaid", amount: 100, createdAt: date("2026-10-01") },
+    { _id: "synthetic-rounding", type: "adjustment", reasonOfAdjustment: "rounding", paymentMethod: "Cash", amount: 0.29, createdAt: date("2026-09-30") },
+    { _id: "synthetic-surcharge", type: "cardSurcharge", paymentMethod: "Card", amount: 1.25, createdAt: date("2026-09-30") },
+  );
+  await Booking.collection.insertOne(record as any);
+
+  const [analyticsResponse, detailResponse] = await Promise.all([
+    get("/bookings/analytics?month=2026-09"),
+    get("/finance/expected-stay-revenue-breakdown?startDate=2026-09-01&endDate=2026-10-01"),
+  ]);
+  assert.equal(analyticsResponse.status, 200);
+  assert.equal(detailResponse.status, 200);
+  const analytics = await analyticsResponse.json() as any;
+  const detail = await detailResponse.json() as any;
+  const adjustmentCategories = (categories: { canonicalGroup?: string; type: string; total: number }[]) =>
+    categories.filter((category) => category.canonicalGroup === "adjustments").map(({ type, total }) => ({ type, total }));
+  const positive = adjustmentCategories(detail.categories);
+  const negative = adjustmentCategories(detail.reductions);
+
+  assert.deepEqual(positive, [{ type: "adjustment", total: 0.29 }]);
+  assert.deepEqual(negative, [{ type: "roomRefund", total: 100 }]);
+  assert.equal(detail.totals.adjustmentsRevenue, -99.71);
+  assert.equal(analytics.revenueGroups.find((group: { groupKey: string }) => group.groupKey === "adjustment")?.amount, -99.71);
+});
+
 test("queries exclude historical house use and include full 90-day forward reservations", async () => {
   await RoomBlock.collection.insertMany([
     { roomIds: ["Balcony"], from: date("2026-09-01"), to: date("2026-09-10"), reason: "Synthetic house use", reasonType: "house_use", releasedAt: new Date("2026-09-03T18:00:00Z") },

@@ -160,7 +160,7 @@ const resolvePaymentForEntry = (
   allPaymentMethodsSelected: boolean,
 ): { matched: boolean; amount: number; paymentMethod: string } => {
   const activeMethodEntries = (
-    Object.entries(entry.paymentAmountsSatang) as Array<[PaymentMethod, number]>
+    Object.entries(entry.grossRoomAmountsByMethodSatang ?? entry.paymentAmountsSatang) as Array<[PaymentMethod, number]>
   ).filter(([, satang]) => satang !== 0);
 
   if (allPaymentMethodsSelected) {
@@ -174,8 +174,7 @@ const resolvePaymentForEntry = (
     };
   }
 
-  // Segment-linked adjustments/reductions carry zero in paymentAmountsSatang (their effect is
-  // already reflected in the parent segment's normalized paymentAmounts), so match on their own method.
+  // Segment-linked adjustments have their own signed revenue rows and recorded methods.
   if (entry.group === "adjustments" && entry.segment) {
     return filters.paymentMethods.includes(entry.paymentMethod)
       ? { matched: true, amount: entry.amount, paymentMethod: entry.paymentMethod }
@@ -312,7 +311,7 @@ export const buildBookingExportRows = (
     });
   }
 
-  // If voided records were explicitly requested (audit inspection only), append them with 0 revenue impact note
+  // Keep voided amounts available for the workbook's separate audit column.
   if (filters.bookingStatuses.includes("voided")) {
     for (const record of records) {
       if (!record.voided) continue;

@@ -67,6 +67,7 @@ import {
 import {
   canonicalRevenueBookingQuery,
   canonicalRevenueStandaloneSaleQuery,
+  type CanonicalRevenueGroup,
 } from "../helpers/canonicalRevenue";
 
 const sendDuplicateMutationResponse = (res: Response) =>
@@ -249,6 +250,7 @@ const standaloneTransactionMeta = (source: Pick<booking, "bookingId">) => {
 
 type ExpectedStayRevenueBreakdownCategory = {
   type: TransactionType;
+  canonicalGroup?: CanonicalRevenueGroup;
   label: string;
   color: string;
   icon: string;
@@ -1237,6 +1239,7 @@ const addBreakdownTransaction = (
   paymentMethodLabel?: string,
   stayChargeKind?: "original" | "extension",
   stayStartDate?: string,
+  canonicalGroup?: CanonicalRevenueGroup,
 ) => {
   const meta = expectedStayRevenueTransactionMeta[transaction.type] || {
     label: transaction.type,
@@ -1247,6 +1250,7 @@ const addBreakdownTransaction = (
     categories.get(transaction.type) ||
     ({
       type: transaction.type,
+      canonicalGroup,
       label: meta.label,
       color: meta.color,
       icon: meta.icon,
@@ -1740,6 +1744,7 @@ export const getExpectedStayRevenueBreakdown = async (
           undefined,
           undefined,
           stayStartDate,
+          "adjustments",
         );
       });
 
@@ -1753,6 +1758,7 @@ export const getExpectedStayRevenueBreakdown = async (
           undefined,
           undefined,
           stayStartDate,
+          "adjustments",
         );
       });
 
@@ -1846,6 +1852,7 @@ export const getExpectedStayRevenueBreakdown = async (
           undefined,
           undefined,
           entry.revenueDateKey,
+          entry.group,
         );
 
         (
