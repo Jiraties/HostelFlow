@@ -1,7 +1,7 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useState } from "react";
 
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import type { FinalCloseRecovery } from "../../types/cashShiftTypes";
 
 import "../bookings/AddBooking.css";
@@ -61,15 +61,16 @@ export function ReopenFinalCashShiftModal({
   };
 
   return (
-    <section
-      className="addBooking__wrapper resolveBooking__wrapper reopenCashShift"
+    <ModalSurface
+      as="section"
+      onClose={onClose}
+      className="reopenCashShift"
       aria-labelledby="reopen-shift-title"
     >
-      <ModalCloseButton onClick={onClose} />
       <div className="resolveBooking__header">
-        <h1 id="reopen-shift-title" className="addBooking__title">
+        <ModalHeading id="reopen-shift-title">
           เปิดกะอีกครั้ง
-        </h1>
+        </ModalHeading>
         <p className="resolveBooking__intro">
           ใช้เมื่อมีรายการเงินสดเข้าหลังปิดยอดสุดท้าย กะเดิมจะกลับมาเปิดและต้องปิดยอดใหม่ตามปกติ
         </p>
@@ -117,7 +118,7 @@ export function ReopenFinalCashShiftModal({
       </section>
 
       <label className="resolveBooking__section reopenCashShift__reason">
-        <span className="addBooking__label">เหตุผลที่เปิดกะอีกครั้ง</span>
+        <span className="appModal__fieldLabel">เหตุผลที่เปิดกะอีกครั้ง</span>
         <textarea
           className="boxInput resolveBooking__note"
           aria-invalid={reasonTouched && !reason.trim()}
@@ -134,16 +135,18 @@ export function ReopenFinalCashShiftModal({
 
       {error && <p className="reopenCashShift__error" role="alert">{error}</p>}
 
-      <div className="resolveBooking__actions reopenCashShift__actions">
+      <ModalFooter className="resolveBooking__actions reopenCashShift__actions">
         <ActionButton text="ยกเลิก" icon="bx-x" disabled={submitting} onClick={onClose} />
         <ActionButton
           text="เปิดกะอีกครั้ง"
           icon="bx-undo"
           highlight
-          disabled={submitting || !reason.trim()}
+          loading={submitting}
+          loadingLabel="กำลังเปิดกะ..."
+          disabled={!reason.trim()}
           onClick={() => void submit()}
         />
-      </div>
-    </section>
+      </ModalFooter>
+    </ModalSurface>
   );
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { PassThrough } from "node:stream";
 import ExcelJs from "exceljs";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import Booking from "../src/models/booking";
@@ -12,24 +13,27 @@ import { exportFilterValues } from "../src/helpers/exportFilters";
 // Fabricated records only. No app environment or external database is used.
 const from = new Date("2026-08-02T00:00:00+07:00");
 const to = new Date("2026-08-04T00:00:00+07:00");
-const fixture = (id: string, overrides: Record<string, unknown> = {}): any => ({
-  bookingId: `SYNTH-${id}`,
-  name: `Synthetic ${id}`,
-  status: "booked",
-  platformId: "BOOK",
-  staffUsername: "synthetic-staff",
-  checkIn: from,
-  checkOut: to,
-  nights: 2,
-  roomStays: [{ from, to, roomIds: ["Balcony"] }],
-  transactions: [
-    { _id: new mongoose.Types.ObjectId(), type: "roomCharge", paymentMethod: "Cash", amount: 1000 },
-    { _id: new mongoose.Types.ObjectId(), type: "deposit", paymentMethod: "Cash", amount: 300 },
-    { _id: new mongoose.Types.ObjectId(), type: "towel", paymentMethod: "Card", amount: 100 },
-    { _id: new mongoose.Types.ObjectId(), type: "roomRefund", paymentMethod: "Cash", direction: "out", amount: 200 },
-  ],
-  ...overrides,
-});
+const fixture = (id: string, overrides: Record<string, unknown> = {}): any => {
+  const txDate = (overrides.checkIn as Date | undefined) ?? from;
+  return {
+    bookingId: `SYNTH-${id}`,
+    name: `Synthetic ${id}`,
+    status: "booked",
+    platformId: "BOOK",
+    staffUsername: "synthetic-staff",
+    checkIn: from,
+    checkOut: to,
+    nights: 2,
+    roomStays: [{ from, to, roomIds: ["Balcony"] }],
+    transactions: [
+      { _id: new mongoose.Types.ObjectId(), type: "roomCharge", paymentMethod: "Cash", amount: 1000, createdAt: txDate },
+      { _id: new mongoose.Types.ObjectId(), type: "deposit", paymentMethod: "Cash", amount: 300, createdAt: txDate },
+      { _id: new mongoose.Types.ObjectId(), type: "towel", paymentMethod: "Card", amount: 100, createdAt: txDate },
+      { _id: new mongoose.Types.ObjectId(), type: "roomRefund", paymentMethod: "Cash", direction: "out", amount: 200, createdAt: txDate },
+    ],
+    ...overrides,
+  };
+};
 
 let memory: MongoMemoryServer;
 before(async () => {
@@ -65,6 +69,29 @@ const report = async (query: Record<string, unknown>, legacy = false) => {
 const uniqueIds = (rows: any[]) => [...new Set(rows.map((row) => row.id))].sort();
 const sum = (rows: any[]) => rows.reduce((total, row) => total + Number(row.amount), 0);
 
+test("booking export requires an administrator before reading report parameters", async (t) => {
+  const cases = [
+    { name: "no authenticated user", user: undefined },
+    { name: "authenticated staff", user: { username: "synthetic-staff", admin: false } },
+  ];
+
+  for (const { name, user } of cases) {
+    await t.test(name, async () => {
+      const readQuery = t.mock.fn(() => ({}));
+      const json = t.mock.fn();
+      const status = t.mock.fn(() => ({ json }));
+      const req = { user, get query() { return readQuery(); } };
+
+      await getBookingsReport(req as unknown as Request, { status } as unknown as Response);
+
+      assert.equal(readQuery.mock.callCount(), 0);
+      assert.equal(status.mock.callCount(), 1);
+      assert.deepEqual(status.mock.calls[0].arguments, [403]);
+      assert.equal(json.mock.callCount(), 1);
+    });
+  }
+});
+
 test("two channels and multiple statuses combine with payment/category dimensions using AND", async () => {
   await Booking.create([
     fixture("BOOK", { status: "checkedIn" }),
@@ -79,56 +106,93 @@ test("two channels and multiple statuses combine with payment/category dimension
   assert.equal(sum(rows), 1600);
 });
 
-test("default excludes Cancelled while keeping No-Show and distinct Void; Cancelled can be explicitly included", async () => {
+test("default includes Cancelled and No-Show revenue while excluding Void; Void can be explicitly included for audit", async () => {
   await Booking.create([
-    fixture("NORMAL"), fixture("CANCELLED", { status: "cancelled" }),
-    fixture("NO-SHOW", { status: "noShow" }), fixture("VOID", { status: "cancelled", voided: true }),
+    fixture("NORMAL"),
+    fixture("CANCELLED", {
+      status: "cancelled",
+      cancellation: {
+        cancellationType: "non_refundable",
+        roomReleaseStatus: "released",
+        refundAmount: 0,
+        keptAmount: 500,
+        cancelledAt: from,
+        cancelledByStaffUsername: "synthetic-staff",
+      },
+    }),
+    fixture("NO-SHOW", { status: "noShow" }),
+    fixture("VOID", { status: "cancelled", voided: true }),
   ]);
   const defaults = await report({});
-  assert.deepEqual(uniqueIds(defaults.rows), ["SYNTH-NO-SHOW", "SYNTH-NORMAL", "SYNTH-VOID"]);
-  assert(defaults.rows.filter((row) => row.id === "SYNTH-VOID").every((row) => row.status === "Void"));
+  assert.deepEqual(uniqueIds(defaults.rows), ["SYNTH-CANCELLED", "SYNTH-NO-SHOW", "SYNTH-NORMAL"]);
+  const voids = await report({ bookingStatuses: "voided" });
+  assert.deepEqual(uniqueIds(voids.rows), ["SYNTH-VOID"]);
+  assert(voids.rows.every((row) => row.status === "Void"));
+  assert.equal(sum(voids.rows), 0);
+  assert.equal(voids.workbook!.getWorksheet("Bookings")!.getCell("S2").value, 1000);
+  assert.equal(voids.workbook!.getWorksheet("Export Info")!.getCell("B10").value, 0);
+  const voidRoster = await report({ bookingStatuses: "voided", reportMode: "checkIn" });
+  assert.equal(sum(voidRoster.rows), 0);
+  assert.equal(voidRoster.workbook!.getWorksheet("Bookings")!.getCell("S2").value, 1000);
   const cancelled = await report({ bookingStatuses: "cancelled" });
   assert.deepEqual(uniqueIds(cancelled.rows), ["SYNTH-CANCELLED"]);
 });
 
-test("cancelled unpaid accommodation is reversed once without treating it as a cash refund", async () => {
+test("penalty-free and fully-refunded cancellations produce zero canonical revenue while retained cancellation fees are recognized", async () => {
   const charge = new mongoose.Types.ObjectId();
   const other = new mongoose.Types.ObjectId();
   const written = new mongoose.Types.ObjectId();
   await Booking.create([
-    fixture("UNPAID-CANCEL", { status: "cancelled", platformId: "HOST", transactions: [{ _id: charge, type: "roomCharge", paymentMethod: "Unpaid", amount: 500 }] }),
-    fixture("PARTIAL-CANCEL", { status: "cancelled", transactions: [
-      { _id: other, type: "roomCharge", paymentMethod: "Unpaid", amount: 500 },
-      { type: "settlementCharge", paymentMethod: "Cash", direction: "in", amount: 200, relatedTransactionId: String(other), relatedTransactionType: "roomCharge" },
-      { type: "cancellationRefund", paymentMethod: "Cash", direction: "out", amount: 200 },
-    ] }),
-    fixture("WRITTEN-CANCEL", { status: "cancelled", transactions: [
-      { _id: written, type: "roomCharge", paymentMethod: "Unpaid", amount: 500 },
-      { type: "roomChargeWriteOff", paymentMethod: "Unpaid", direction: "out", amount: 500, relatedTransactionId: String(written), relatedTransactionType: "roomCharge" },
-    ] }),
-    fixture("PAID-CANCEL", { status: "cancelled", transactions: [
-      { type: "roomCharge", paymentMethod: "Cash", amount: 500 },
-      { type: "cancellationRefund", paymentMethod: "Cash", direction: "out", amount: 500 },
-    ] }),
-    fixture("VOID-UNPAID", { status: "cancelled", voided: true, transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 500 }] }),
+    fixture("UNPAID-CANCEL", {
+      status: "cancelled",
+      platformId: "HOST",
+      transactions: [{ _id: charge, type: "roomCharge", paymentMethod: "Unpaid", amount: 500, createdAt: from }],
+      cancellation: { cancellationType: "no_payment_received", roomReleaseStatus: "released", refundAmount: 0, keptAmount: 0, cancelledAt: from, cancelledByStaffUsername: "synthetic-staff" },
+    }),
+    fixture("PARTIAL-CANCEL", {
+      status: "cancelled",
+      transactions: [
+        { _id: other, type: "roomCharge", paymentMethod: "Unpaid", amount: 500, createdAt: from },
+        { type: "settlementCharge", paymentMethod: "Cash", direction: "in", amount: 200, relatedTransactionId: String(other), relatedTransactionType: "roomCharge", createdAt: from },
+        { type: "cancellationRefund", paymentMethod: "Cash", direction: "out", amount: 200, createdAt: from },
+      ],
+      cancellation: { cancellationType: "refundable", roomReleaseStatus: "released", refundAmount: 200, keptAmount: 0, cancelledAt: from, cancelledByStaffUsername: "synthetic-staff" },
+    }),
+    fixture("WRITTEN-CANCEL", {
+      status: "cancelled",
+      transactions: [
+        { _id: written, type: "roomCharge", paymentMethod: "Unpaid", amount: 500, createdAt: from },
+        { type: "roomChargeWriteOff", paymentMethod: "Unpaid", direction: "out", amount: 500, relatedTransactionId: String(written), relatedTransactionType: "roomCharge", createdAt: from },
+      ],
+      cancellation: { cancellationType: "no_payment_received", roomReleaseStatus: "released", refundAmount: 0, keptAmount: 0, cancelledAt: from, cancelledByStaffUsername: "synthetic-staff" },
+    }),
+    fixture("PAID-CANCEL", {
+      status: "cancelled",
+      transactions: [
+        { type: "roomCharge", paymentMethod: "Cash", amount: 500, createdAt: from },
+        { type: "cancellationRefund", paymentMethod: "Cash", direction: "out", amount: 500, createdAt: from },
+      ],
+      cancellation: { cancellationType: "refundable", roomReleaseStatus: "released", refundAmount: 500, keptAmount: 0, cancelledAt: from, cancelledByStaffUsername: "synthetic-staff" },
+    }),
+    fixture("RETAINED-CANCEL", {
+      status: "cancelled",
+      transactions: [{ type: "roomCharge", paymentMethod: "OTA", amount: 500, createdAt: from }],
+      cancellation: { cancellationType: "non_refundable", roomReleaseStatus: "released", refundAmount: 0, keptAmount: 500, cancelledAt: from, cancelledByStaffUsername: "synthetic-staff" },
+    }),
+    fixture("VOID-UNPAID", {
+      status: "cancelled",
+      voided: true,
+      transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 500, createdAt: from }],
+    }),
   ]);
-  const cancelled = await report({ bookingStatuses: "cancelled", categories: "private", paymentMethods: "Unpaid,Cash" });
+  const cancelled = await report({ bookingStatuses: "cancelled" });
   for (const id of ["UNPAID-CANCEL", "PARTIAL-CANCEL", "WRITTEN-CANCEL", "PAID-CANCEL"]) {
     assert.equal(sum(cancelled.rows.filter((row) => row.id === `SYNTH-${id}`)), 0, id);
   }
-  const unpaid = cancelled.rows.filter((row) => row.id === "SYNTH-UNPAID-CANCEL");
-  assert.deepEqual(unpaid.map((row) => row.amount), [500, -500]);
-  assert.equal(unpaid[1].method, "Unpaid");
-  assert.match(String(unpaid[1].note), /ไม่ใช่การคืนเงินจริง/);
-  const partial = cancelled.rows.filter((row) => row.id === "SYNTH-PARTIAL-CANCEL");
-  assert(partial.some((row) => row.amount === -300 && row.method === "Unpaid"));
-  assert.equal(cancelled.rows.filter((row) => row.id === "SYNTH-WRITTEN-CANCEL").length, 2);
-  const hostOnly = await report({ bookingStatuses: "cancelled", bookingChannels: "HOST", paymentMethods: "Unpaid", categories: "private" });
-  assert.deepEqual(hostOnly.rows.map((row) => row.amount), [500, -500]);
-  const legacy = await report({ bookingChannel: "HOST", bookingStatus: "cancelled" }, true);
-  assert.deepEqual(legacy.rows.map((row) => row.amount), [500, -500]);
+  assert.equal(sum(cancelled.rows.filter((row) => row.id === "SYNTH-RETAINED-CANCEL")), 500);
   const voids = await report({ bookingStatuses: "voided" });
-  assert.deepEqual(voids.rows.map((row) => row.amount), [500]);
+  assert.deepEqual(voids.rows.map((row) => row.amount), [0]);
+  assert.equal(voids.workbook!.getWorksheet("Bookings")!.getCell("S2").value, 500);
 });
 
 test("private, dorm, and services select meaningful rows without copying unrelated revenue", async () => {
@@ -143,7 +207,7 @@ test("private, dorm, and services select meaningful rows without copying unrelat
   assert.equal(sum(dormOnly.rows), 800);
   const services = await report({ categories: "services" });
   assert.equal(services.rows.length, 2);
-  assert(services.rows.every((row) => row.category === "บริการเสริม" && Number(row.deposit || 0) === 0));
+  assert(services.rows.every((row) => row.category === "บริการเสริมและขายหน้าร้าน" && Number(row.deposit || 0) === 0));
   assert.equal(sum(services.rows), 200);
   assert(services.rows.every((row) => !row.nights));
 });
@@ -158,10 +222,10 @@ test("mixed room charges remain whole once, distinctly labeled for pivoting, wit
     assert.equal(rows[0].amount, 1000);
     assert.match(String(rows[0].note), /ไม่แบ่งยอด/);
   }
-  const all = await report({ categories: "private,dorm,services" });
+  const all = await report({ categories: "private,dorm,services,other" });
   assert.equal(all.rows.length, 3);
   assert.equal(sum(all.rows), 900);
-  assert.equal(all.workbook!.getWorksheet("Export Info")!.getCell("B7").value, 1);
+  assert.equal(all.workbook!.getWorksheet("Export Info")!.getCell("B8").value, 1);
 });
 
 test("all selections reconcile amounts, deposits stay separate, and every empty selection produces a header-only workbook", async () => {
@@ -184,8 +248,32 @@ test("a matching service payment never admits an unrelated accommodation payment
   await Booking.create(fixture("METHOD"));
   const { rows } = await report({ paymentMethods: "Card" });
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].category, "บริการเสริม");
+  assert.equal(rows[0].category, "บริการเสริมและขายหน้าร้าน");
   assert.equal(rows[0].amount, 100);
+});
+
+test("split cash and card exports keep gross allocations and deduct a linked refund once", async () => {
+  const chargeId = new mongoose.Types.ObjectId();
+  const cashReceiptId = new mongoose.Types.ObjectId();
+  await Booking.create(fixture("SPLIT-REFUND", {
+    transactions: [
+      { _id: chargeId, type: "roomCharge", paymentMethod: "Unpaid", amount: 100.01, createdAt: from },
+      { _id: cashReceiptId, type: "settlementCharge", paymentMethod: "Cash", amount: 60.34, relatedTransactionId: String(chargeId), relatedTransactionType: "roomCharge", createdAt: from },
+      { type: "settlementCharge", paymentMethod: "Card", amount: 39.67, relatedTransactionId: String(chargeId), relatedTransactionType: "roomCharge", createdAt: from },
+      { type: "roomRefund", paymentMethod: "Cash", amount: 20.14, relatedTransactionId: String(cashReceiptId), relatedTransactionType: "settlementCharge", createdAt: from },
+    ],
+  }));
+
+  const cash = await report({ paymentMethods: "Cash" });
+  const card = await report({ paymentMethods: "Card" });
+  const combined = await report({ paymentMethods: "Cash,Card" });
+  const unfiltered = await report({});
+  const amounts = (rows: typeof cash.rows) => rows.map((row) => row.amount).sort((a, b) => a - b);
+  assert.deepEqual(amounts(cash.rows), [-20.14, 60.34]);
+  assert.deepEqual(amounts(card.rows), [39.67]);
+  assert.deepEqual(amounts(combined.rows), [-20.14, 100.01]);
+  assert.deepEqual(amounts(unfiltered.rows), [-20.14, 100.01]);
+  assert.equal(unfiltered.workbook!.getWorksheet("Export Info")!.getCell("B10").value, 79.87);
 });
 
 test("channel filters apply to extension and transaction rows, not just their parent booking", async () => {
@@ -194,10 +282,10 @@ test("channel filters apply to extension and transaction rows, not just their pa
   const middle = new Date("2026-08-03T00:00:00+07:00");
   await Booking.create(fixture("SEGMENTS", {
     transactions: [
-      { _id: originalId, type: "roomCharge", paymentMethod: "Cash", amount: 600 },
-      { _id: extensionId, type: "roomCharge", paymentMethod: "Card", amount: 400, sourceAction: "EXTEND_BOOKING" },
-      { type: "towel", paymentMethod: "Card", amount: 100, platformId: "BOOK" },
-      { type: "laundry", paymentMethod: "Card", amount: 50, platformId: "HOST" },
+      { _id: originalId, type: "roomCharge", paymentMethod: "Cash", amount: 600, createdAt: from },
+      { _id: extensionId, type: "roomCharge", paymentMethod: "Card", amount: 400, sourceAction: "EXTEND_BOOKING", createdAt: from },
+      { type: "towel", paymentMethod: "Card", amount: 100, platformId: "BOOK", createdAt: from },
+      { type: "laundry", paymentMethod: "Card", amount: 50, platformId: "HOST", createdAt: from },
     ],
     commercialSegments: [
       { kind: "original", from, to: middle, platformId: "BOOK", amount: 600, transactionId: String(originalId), createdBy: "synthetic-staff", createdAt: from },
@@ -246,26 +334,33 @@ for (const throughSettlement of [false, true]) {
   });
 }
 
-test("service-linked surcharges stay with services and settlement receipts do not double-count charges", async () => {
+test("card surcharges are separated into Other Revenue and settlement receipts do not double-count charges", async () => {
   const serviceId = new mongoose.Types.ObjectId();
   await Booking.create(fixture("LINKED", { transactions: [
-    { _id: serviceId, type: "towel", paymentMethod: "Unpaid", amount: 100 },
-    { type: "settlementCharge", paymentMethod: "Card", amount: 100, relatedTransactionId: String(serviceId), relatedTransactionType: "towel" },
-    { type: "cardSurcharge", paymentMethod: "Card", amount: 3, relatedTransactionId: String(serviceId), relatedTransactionType: "towel" },
+    { _id: serviceId, type: "towel", paymentMethod: "Unpaid", amount: 100, createdAt: from },
+    { type: "settlementCharge", paymentMethod: "Card", amount: 100, relatedTransactionId: String(serviceId), relatedTransactionType: "towel", createdAt: from },
+    { type: "cardSurcharge", paymentMethod: "Card", amount: 3, relatedTransactionId: String(serviceId), relatedTransactionType: "towel", createdAt: from },
   ] }));
-  const { rows } = await report({ categories: "services" });
-  assert.equal(rows.length, 2);
-  assert.equal(sum(rows), 103);
-  assert(rows.every((row) => row.category === "บริการเสริม"));
+  const servicesOnly = await report({ categories: "services" });
+  assert.equal(servicesOnly.rows.length, 1);
+  assert.equal(sum(servicesOnly.rows), 100);
+  const combined = await report({ categories: "services,other" });
+  assert.equal(combined.rows.length, 2);
+  assert.equal(sum(combined.rows), 103);
 });
 
-test("legacy single-selection requests retain booking-level matching and the original thirteen columns", async () => {
+test("single-selection requests and date-range exports use canonical revenue workbook with Revenue Date column", async () => {
   await Booking.create([fixture("LEGACY"), fixture("OTHER", { platformId: "HOST" })]);
   const legacy = await report({ bookingChannel: "BOOK", bookingStatus: "booked", paymentMethod: "Card" }, true);
   assert.deepEqual(uniqueIds(legacy.rows), ["SYNTH-LEGACY"]);
-  assert.equal(sum(legacy.rows), 900); // legacy booking-level method semantics
-  assert.equal(legacy.workbook!.getWorksheet("Bookings")!.columnCount, 13);
-  assert.equal(legacy.workbook!.worksheets.length, 1);
+  assert.equal(sum(legacy.rows), 100);
+  assert.equal(legacy.workbook!.getWorksheet("Bookings")!.columnCount, 19);
+  assert.equal(legacy.workbook!.getWorksheet("Bookings")!.getRow(1).getCell(18).value, "วันที่รับรู้รายได้");
+
+  // Date-range export (startDate inclusive, endDate exclusive) matches month export
+  const ranged = await report({ month: undefined, startDate: "2026-08-01", endDate: "2026-09-01", bookingChannels: "BOOK" });
+  assert.deepEqual(uniqueIds(ranged.rows), ["SYNTH-LEGACY"]);
+  assert.equal(sum(ranged.rows), 900);
 });
 
 test("invalid filter and month parameters are rejected before producing Excel", async () => {
@@ -275,12 +370,28 @@ test("invalid filter and month parameters are rejected before producing Excel", 
   }
 });
 
+test("export ranges reject impossible dates and accept a valid leap day", async () => {
+  for (const query of [
+    { startDate: "2026-02-30", endDate: "2026-03-04" },
+    { startDate: "2026-02-01", endDate: "2026-02-29" },
+    { startDate: "2026-13-01", endDate: "2026-12-01" },
+    { startDate: ["2026-08-01", "2026-08-02"] },
+  ]) {
+    const result = await report(query);
+    assert.equal(result.stream.statusCode, 400);
+    assert.equal(result.workbook, undefined);
+  }
+  const leapDay = await report({ startDate: "2024-02-29", endDate: "2024-03-01" });
+  assert.equal(leapDay.stream.statusCode, 200);
+  assert(leapDay.workbook);
+});
+
 test("effective transaction corrections drive both selected payment method and Excel amounts", async () => {
   const serviceId = new mongoose.Types.ObjectId();
   const roomId = new mongoose.Types.ObjectId();
-  const before = { type: "towel", paymentMethod: "Card", amount: 100 };
+  const before = { type: "towel", paymentMethod: "Card", amount: 100, createdAt: from };
   const after = { type: "towel", paymentMethod: "Cash", amount: 40 };
-  const room = { type: "roomCharge", paymentMethod: "Cash", amount: 1000 };
+  const room = { type: "roomCharge", paymentMethod: "Cash", amount: 1000, createdAt: from };
   await Booking.create(fixture("CORRECTED", {
     transactions: [{ _id: serviceId, ...before }, { _id: roomId, ...room }],
     transactionCorrections: [{

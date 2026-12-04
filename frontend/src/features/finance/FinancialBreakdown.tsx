@@ -1,5 +1,5 @@
+import { ModalSurface, ModalHeading, ModalRoot } from "../../components/modal/AppModal";
 import StandaloneSaleCorrection from "./StandaloneSaleCorrection";
-import Modal from "../../components/MotionModal";
 import "./FinancialBreakdown.css";
 
 import axios from "axios";
@@ -7,10 +7,15 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { API_URL } from "../../config/api";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import Tooltip from "../../components/Tooltip";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useAuth } from "../../context/AuthContext";
+import { AnalyticsInfo } from "../../pages/AnalyticsKpiCard";
+import {
+  SkeletonBox,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
+import { fetchCachedQuery, peekCachedQuery } from "../../helpers/queryCache";
 import {
   formatDisplayDate,
   formatDisplayDateTime,
@@ -54,6 +59,7 @@ type ExpectedStayRevenueBreakdownTransaction = {
 
 type ExpectedStayRevenueBreakdownCategory = {
   type: TransactionType;
+  canonicalGroup?: string;
   label: string;
   color: string;
   icon: string;
@@ -88,6 +94,7 @@ type ExpectedStayRevenueBreakdownResponse = {
     grossRoomCharges?: number;
     grossServiceRevenue?: number;
     expectedStayRevenue: number;
+    adjustmentsRevenue?: number;
     collectedRevenue?: number;
     unpaidRevenue?: number;
     reductions: number;
@@ -216,14 +223,28 @@ const formatDateTime = (
 const formatDate = (date: string, dateFormat: DateFormatPreference) =>
   formatDisplayDate(`${date}T00:00:00`, dateFormat);
 
+const addOneCalendarDay = (dateKey: string) => {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(
+    2,
+    "0",
+  )}-${String(next.getUTCDate()).padStart(2, "0")}`;
+};
+
+const subtractOneCalendarDay = (dateKey: string) => {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const prev = new Date(Date.UTC(year, month - 1, day - 1));
+  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(
+    2,
+    "0",
+  )}-${String(prev.getUTCDate()).padStart(2, "0")}`;
+};
+
 const formatExclusiveEndDate = (
   date: string,
   dateFormat: DateFormatPreference,
-) => {
-  const exclusiveEnd = new Date(`${date}T00:00:00`);
-  exclusiveEnd.setDate(exclusiveEnd.getDate() - 1);
-  return formatDisplayDate(exclusiveEnd, dateFormat);
-};
+) => formatDate(subtractOneCalendarDay(date), dateFormat);
 
 const localDateKey = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -304,7 +325,7 @@ const BreakdownSection = ({
 
   return (
     <section className="financialBreakdown__section">
-      <Modal open={!!saleToCorrect} className="home__modalCenter" onClose={() => setSaleToCorrect(null)}><>{saleToCorrect && <StandaloneSaleCorrection {...saleToCorrect} onClose={() => setSaleToCorrect(null)} />}</></Modal>
+      <ModalRoot open={!!saleToCorrect} aria-label="แก้ไขรายการใช้จ่ายแขกนอก" onClose={() => setSaleToCorrect(null)}><>{saleToCorrect && <StandaloneSaleCorrection {...saleToCorrect} onClose={() => setSaleToCorrect(null)} />}</></ModalRoot>
       <div className="financialBreakdown__sectionHeader">
         <h2>{title}</h2>
         <span>
@@ -437,8 +458,11 @@ const BreakdownSection = ({
                           </strong>
                           <div className="financialBreakdown__transactionMeta">
                             <span className="financialBreakdown__transactionMetaText">
-                              {transaction.saleId || transaction.bookingId} ·{" "}
-                              {transaction.label} ·{" "}
+                              {transaction.saleId || transaction.bookingId}
+                              {transaction.label &&
+                                transaction.label !== group.label &&
+                                ` · ${transaction.label}`}
+                              {" · "}
                               {transaction.createdAt
                                 ? formatDateTime(
                                     transaction.createdAt,
@@ -448,32 +472,14 @@ const BreakdownSection = ({
                               {transaction.stayStartDate &&
                                 bangkokDateKey(transaction.createdAt) !==
                                   transaction.stayStartDate &&
-                                ` · ช่วงพักเริ่ม ${formatDate(
-                                  transaction.stayStartDate,
+                                ` · เริ่มพัก ${formatDisplayDate(
+                                  `${transaction.stayStartDate}T00:00:00`,
                                   dateFormat,
+                                  { includeYear: false },
                                 )}`}
                             </span>
                             {transaction.staff && (
-                              // <Tooltip
-                              //   className="financialBreakdown__staffTooltip"
-                              //   ariaLabel={`บันทึกโดย ${transaction.staff.name || transaction.staff.username}`}
-                              //   content={
-                              //     <>
-                              //       <span>
-                              //         บันทึกโดย {transaction.staff.name || transaction.staff.username}
-                              //       </span>
-                              //       {transaction.staff.name &&
-                              //         transaction.staff.name !== transaction.staff.username && (
-                              //           <span>@{transaction.staff.username}</span>
-                              //         )}
-                              //     </>
-                              //   }
-                              // >
                               <div className="financialBreakdown__transactionStaffNameBadge">
-                                <p>
-                                  {transaction.staff.name ||
-                                    "ไม่ทราบชื่อพนักงาน"}
-                                </p>
                                 <img
                                   className="financialBreakdown__staffAvatar"
                                   src={profilePictureUrl(
@@ -481,8 +487,11 @@ const BreakdownSection = ({
                                   )}
                                   alt=""
                                 />
+                                <span>
+                                  {transaction.staff.name ||
+                                    "ไม่ทราบชื่อพนักงาน"}
+                                </span>
                               </div>
-                              // </Tooltip>
                             )}
                           </div>
                           {transaction.note?.trim() && (
@@ -497,8 +506,8 @@ const BreakdownSection = ({
                         </div>
                         <div className="financialBreakdown__transactionSide">
                           <strong className="financialBreakdown__transactionAmount">
-                            {negative ? "-" : ""}
-                            {formatMoney(transaction.amount)} ฿
+                            {negative || transaction.direction === "out" ? "-" : ""}
+                            {formatMoney(Math.abs(transaction.amount))} ฿
                           </strong>
                           <span className="financialBreakdown__paymentMethod">
                             {transaction.paymentMethodLabel ||
@@ -530,20 +539,33 @@ const BreakdownSection = ({
 const FinancialBreakdown = ({
   mode = "monthly",
   month,
+  startDate,
+  endDate,
+  inclusiveEndDate,
   initialType = null,
   initialGroupKey = null,
+  monthOutlook = false,
   contextNote,
   onClose,
 }: {
   mode?: "monthly" | "today";
   month?: string;
+  startDate?: string;
+  /** Exclusive YYYY-MM-DD end date (matches /finance/expected-stay-revenue-breakdown). */
+  endDate?: string;
+  /** Inclusive YYYY-MM-DD end date; automatically converted to exclusive endDate (+1 day). */
+  inclusiveEndDate?: string;
   initialType?: TransactionType | null;
   initialGroupKey?: string | null;
+  monthOutlook?: boolean;
   contextNote?: string;
   onClose: () => void;
 }) => {
   const { user } = useAuth();
   const dateFormat = user?.settings.dateFormat || "dd/MM/yyyy";
+  const resolvedExclusiveEndDate = inclusiveEndDate
+    ? addOneCalendarDay(inclusiveEndDate)
+    : endDate;
   const [breakdown, setBreakdown] =
     useState<ExpectedStayRevenueBreakdownResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -555,25 +577,31 @@ const FinancialBreakdown = ({
     initialType,
   );
   const [selectedGroupKey, setSelectedGroupKey] = useState(initialGroupKey);
+  const showingAdjustments =
+    breakdownMode === "type" && selectedGroupKey === "adjustment";
   const typeGroups = useMemo<BreakdownDisplayGroup[]>(
     () =>
-      (breakdown?.categories || []).flatMap((category) =>
-        category.type === "roomCharge"
-          ? roomChargeDisplayGroups(category)
-          : [
-              {
-                key: category.type,
-                sourceType: category.type,
-                label: category.label,
-                color: category.color,
-                total: category.total,
-                percentage: category.percentage,
-                transactionCount: category.transactionCount,
-                transactions: category.transactions,
-              },
-            ],
-      ),
-    [breakdown],
+      (breakdown?.categories || [])
+        .filter((category) =>
+          !showingAdjustments || category.canonicalGroup === "adjustments",
+        )
+        .flatMap((category) =>
+          category.type === "roomCharge"
+            ? roomChargeDisplayGroups(category)
+            : [
+                {
+                  key: category.type,
+                  sourceType: category.type,
+                  label: category.label,
+                  color: category.color,
+                  total: category.total,
+                  percentage: category.percentage,
+                  transactionCount: category.transactionCount,
+                  transactions: category.transactions,
+                },
+              ],
+        ),
+    [breakdown, showingAdjustments],
   );
   const paymentMethodGroups = useMemo<BreakdownDisplayGroup[]>(
     () =>
@@ -592,87 +620,127 @@ const FinancialBreakdown = ({
   );
   const activeGroups =
     breakdownMode === "type"
-      ? selectedGroupKey
+      ? selectedGroupKey && !showingAdjustments
         ? typeGroups.filter((group) => group.key === selectedGroupKey)
         : selectedType
         ? typeGroups.filter((group) => group.sourceType === selectedType)
         : typeGroups
       : paymentMethodGroups;
-  const activeTitle =
-    breakdownMode === "type" ? "แหล่งที่มาของรายได้" : "ช่องทางชำระเงิน";
-  const activeEmptyText =
-    breakdownMode === "type"
+  const activeTitle = showingAdjustments
+    ? "รายการปรับเพิ่ม"
+    : breakdownMode === "type" ? "แหล่งที่มาของรายได้" : "ช่องทางชำระเงิน";
+  const activeEmptyText = showingAdjustments
+    ? "ยังไม่มีรายการปรับเพิ่มในช่วงนี้"
+    : breakdownMode === "type"
       ? "ยังไม่มีรายการรายได้ในช่วงนี้"
       : "ยังไม่มีรายการแยกตามช่องทางชำระเงิน";
   const reductionGroups = useMemo<BreakdownDisplayGroup[]>(
     () =>
-      (breakdown?.reductions || []).map((category) => ({
-        key: category.type,
-        label: category.label,
-        color: category.color,
-        total: category.total,
-        percentage: category.percentage,
-        transactionCount: category.transactionCount,
-        transactions: category.transactions,
-      })),
-    [breakdown],
+      (breakdown?.reductions || [])
+        .filter((category) =>
+          !showingAdjustments || category.canonicalGroup === "adjustments",
+        )
+        .map((category) => ({
+          key: category.type,
+          label: category.label,
+          color: category.color,
+          total: category.total,
+          percentage: category.percentage,
+          transactionCount: category.transactionCount,
+          transactions: category.transactions,
+        })),
+    [breakdown, showingAdjustments],
   );
 
   useEffect(() => {
-    let ignore = false;
+    let active = true;
+    const params =
+      mode === "today"
+        ? { businessDate: selectedBusinessDate }
+        : startDate && resolvedExclusiveEndDate
+          ? { startDate, endDate: resolvedExclusiveEndDate }
+          : month
+            ? monthDateRange(month)
+            : undefined;
+    const cacheKey = `finance-breakdown:${mode}:${JSON.stringify(params ?? {})}`;
 
     const fetchBreakdown = async () => {
+      const cached = peekCachedQuery<ExpectedStayRevenueBreakdownResponse>(
+        cacheKey,
+        30_000,
+      );
+      if (cached) {
+        setBreakdown(cached.data);
+        setError("");
+        if (cached.isFresh) {
+          setLoading(false);
+          return;
+        }
+      }
+
       setLoading(true);
       setError("");
 
       try {
-        const response = await axios.get<ExpectedStayRevenueBreakdownResponse>(
-          mode === "today"
-            ? `${API_URL}/finance/today-revenue-breakdown`
-            : `${API_URL}/finance/expected-stay-revenue-breakdown`,
-          {
-            params:
-              mode === "today"
-                ? { businessDate: selectedBusinessDate }
-                : month
-                  ? monthDateRange(month)
-                  : undefined,
-            withCredentials: true,
+        const data = await fetchCachedQuery<ExpectedStayRevenueBreakdownResponse>(
+          cacheKey,
+          async () => {
+            const response =
+              await axios.get<ExpectedStayRevenueBreakdownResponse>(
+                mode === "today"
+                  ? `${API_URL}/finance/today-revenue-breakdown`
+                  : `${API_URL}/finance/expected-stay-revenue-breakdown`,
+                {
+                  params,
+                  withCredentials: true,
+                },
+              );
+            return response.data;
           },
+          { ttlMs: 30_000 },
         );
 
-        if (!ignore) setBreakdown(response.data);
+        if (active) {
+          setBreakdown(data);
+        }
       } catch (err) {
-        if (!ignore) {
-          setBreakdown(null);
+        if (active && !axios.isCancel(err)) {
           setError(getFetchErrorMessage(err));
         }
       } finally {
-        if (!ignore) setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    fetchBreakdown();
+    void fetchBreakdown();
 
     return () => {
-      ignore = true;
+      active = false;
     };
-  }, [mode, month, selectedBusinessDate]);
+  }, [mode, month, startDate, resolvedExclusiveEndDate, selectedBusinessDate]);
 
   return (
-    <div className="viewBooking__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface layout="block" onClose={onClose}>
       <div className="financialBreakdown__header">
         <div>
-          <h1 className="viewBooking__name">
-            {mode === "today" ? "Today’s Revenue" : "Expected Stay Revenue"}
-          </h1>
-          {contextNote && <p>{contextNote}</p>}
-          <p>
-            {mode === "today"
-              ? "ค่าห้องจากการจองเดิมที่เริ่มเข้าพักวันนี้ รายการเพิ่มคืนที่เริ่มวันนี้ และบริการเสริมที่บันทึกวันนี้ หลังหักรายการลดรายได้"
-              : "ค่าห้องจากการจองเดิมและรายการเพิ่มคืน นับตามวันที่แต่ละช่วงเริ่มต้น ส่วนบริการเสริมนับตามวันที่บันทึกรายการ"}
-          </p>
+          <div className="financialBreakdown__titleRow">
+            <ModalHeading className="viewBooking__name">
+              {mode === "today" ? "Today’s Revenue" : "Total Revenue"}
+            </ModalHeading>
+            {mode === "monthly" && (
+              <AnalyticsInfo
+                guideId="total_revenue"
+                monthOutlook={monthOutlook}
+                description="วิธีคำนวณ Total Revenue"
+              />
+            )}
+          </div>
+          {mode === "today" ? (
+            <p>
+              ค่าห้องจากการจองเดิมที่เริ่มเข้าพักวันนี้ รายการเพิ่มคืนที่เริ่มวันนี้
+              และบริการเสริมที่บันทึกวันนี้ หลังหักรายการลดรายได้
+            </p>
+          ) : contextNote && <p>{contextNote}</p>}
         </div>
         {mode === "today" ? (
           <label className="financialBreakdown__datePicker">
@@ -687,40 +755,73 @@ const FinancialBreakdown = ({
               }}
             />
           </label>
-        ) : breakdown ? (
-          <span>
-            {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
-            {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
-          </span>
+        ) : breakdown && !contextNote ? (
+          <div className="financialBreakdown__headerActions">
+            <span className="financialBreakdown__periodPill">
+              {formatDate(breakdown.period.startDate, dateFormat)} -{" "}
+              {formatExclusiveEndDate(breakdown.period.endDate, dateFormat)}
+            </span>
+          </div>
         ) : null}
       </div>
 
-      {loading && (
-        <div className="financialBreakdown__state">
-          <i className="bx bx-loader-lines bx-spin" />
-          <p>กำลังโหลดข้อมูลรายได้</p>
+      {loading && breakdown && (
+        <div className="financialBreakdown__refreshRow">
+          <ZoomiesLoader
+            active={loading}
+            width="md"
+            delayMs={120}
+            label="กำลังโหลดข้อมูลวันที่เลือก..."
+          />
+        </div>
+      )}
+
+      {loading && !breakdown && (
+        <div className="financialBreakdown__skeleton" aria-busy="true" aria-label="กำลังโหลดข้อมูลรายได้">
+          <div className="financialBreakdown__summary financialBreakdown__skeletonSummary">
+            <SkeletonBox width="9rem" height="0.95rem" radius="0.35rem" />
+            <SkeletonBox width="14rem" height="2.4rem" radius="0.5rem" />
+            <div className="financialBreakdown__skeletonMetaRow">
+              <SkeletonBox width="6rem" height="1.5rem" radius="0.35rem" />
+              <SkeletonBox width="6rem" height="1.5rem" radius="0.35rem" />
+              <SkeletonBox width="5rem" height="1.5rem" radius="0.35rem" />
+            </div>
+          </div>
+          <SkeletonBox width="100%" height="1rem" radius="999px" />
+          <div className="financialBreakdown__skeletonList">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="financialBreakdown__skeletonRow">
+                <SkeletonBox width={`${46 - index * 5}%`} height="1rem" radius="0.35rem" />
+                <SkeletonBox width="6rem" height="1rem" radius="0.35rem" />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {!loading && error && (
-        <div className="financialBreakdown__state financialBreakdown__state--error">
-          <i className="bx bx-alert-circle" />
+        <div className="financialBreakdown__state financialBreakdown__state--error" role="alert">
+          <i className="bx bx-alert-circle" aria-hidden="true" />
           <p>{error}</p>
         </div>
       )}
 
-      {!loading && !error && breakdown && (
-        <>
+      {!error && breakdown && (
+        <div className={`hf-fadeIn ${loading ? "financialBreakdown__body--stale" : ""}`.trim()}>
           <section className="financialBreakdown__summary">
             <div className="financialBreakdown__summaryPrimary">
               <p>
-                {mode === "today" ? "Today’s Revenue" : "Expected Stay Revenue"}
+                {showingAdjustments
+                  ? "ปรับยอด / คืนเงิน / ปัดเศษ"
+                  : mode === "today" ? "Today’s Revenue" : "Total Revenue (รายได้รวม)"}
               </p>
               <strong>
-                {formatMoney(breakdown.totals.expectedStayRevenue)} ฿
+                {formatMoney(showingAdjustments
+                  ? breakdown.totals.adjustmentsRevenue ?? 0
+                  : breakdown.totals.expectedStayRevenue)} ฿
               </strong>
             </div>
-            <div className="financialBreakdown__summaryMeta">
+            {!showingAdjustments && <div className="financialBreakdown__summaryMeta">
               <span>
                 <small>
                   {mode === "today" ? "ก่อนหักรายการลด" : "Gross Revenue"}
@@ -758,7 +859,7 @@ const FinancialBreakdown = ({
                   </span>
                 </>
               )}
-            </div>
+            </div>}
           </section>
 
           <div className="financialBreakdown__analysisHeader">
@@ -767,9 +868,7 @@ const FinancialBreakdown = ({
               <p>
                 {breakdownMode === "type"
                   ? "สัดส่วนรายได้และรายละเอียดรายการ"
-                  : mode === "today"
-                    ? "สัดส่วนช่องทางชำระของรายได้วันที่เลือก (ค่าห้องนับตามวันเริ่มเข้าพัก/ต่อคืน ไม่รวมเงินมัดจำ)"
-                    : "สัดส่วนช่องทางชำระของรายได้เดือนที่เลือก (ค่าห้องนับตามวันเริ่มเข้าพัก/ต่อคืน ไม่รวมเงินมัดจำและค่าธรรมเนียมบัตร)"}
+                  : "สัดส่วนช่องทางชำระเงินของรายการในช่วงนี้"}
               </p>
             </div>
             <div
@@ -822,7 +921,7 @@ const FinancialBreakdown = ({
                 ? "financialBreakdown__distributionBar"
                 : "financialBreakdown__distributionBar financialBreakdown__distributionBar--empty"
             }
-            aria-label={`${mode === "today" ? "Today’s Revenue" : "Expected Stay Revenue"} distribution across ${activeGroups.length} ${breakdownMode} categories`}
+            aria-label={`${mode === "today" ? "Today’s Revenue" : "Total Revenue"} distribution across ${activeGroups.length} ${breakdownMode} categories`}
           >
             {activeGroups.map((group) => (
               <Tooltip
@@ -874,9 +973,9 @@ const FinancialBreakdown = ({
               />
             </>
           )}
-        </>
+        </div>
       )}
-    </div>
+    </ModalSurface>
   );
 };
 

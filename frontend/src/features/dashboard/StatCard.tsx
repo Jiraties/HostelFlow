@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import Skeleton from "react-loading-skeleton";
 import Tooltip from "../../components/Tooltip";
-import "react-loading-skeleton/dist/skeleton.css";
+import { SkeletonBox } from "../../components/loading/LoadingPrimitives";
 import "./StatCard.css";
 
 interface StatCardProps {
@@ -177,7 +176,7 @@ export default function StatCard({
         }}
       >
         {loading ? (
-          <Skeleton height="2.5rem" width={80} />
+          <SkeletonBox height="2.4rem" width="5rem" radius="0.45rem" />
         ) : (
           slots.map((slot) =>
             slot.type === "sep" ? (

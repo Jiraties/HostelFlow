@@ -367,8 +367,23 @@ label.formChoice:has(input:focus-visible) {
 .bx-spin {
   animation: boxicon-spin 1s linear infinite;
 }
-.checkIn__title {
-  font-weight: 500;
+
+/* Harmonize react-loading-skeleton with HostelFlow calm neutral skeleton tokens */
+.react-loading-skeleton {
+  --base-color: #eef1f4;
+  --highlight-color: #f7f9fa;
+  --animation-duration: 1.8s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bx-spin {
+    animation: none;
+  }
+
+  .react-loading-skeleton::after {
+    animation: none !important;
+    background-image: none !important;
+  }
 }
 
 .bx.bx-arrow-to-bottom::before {

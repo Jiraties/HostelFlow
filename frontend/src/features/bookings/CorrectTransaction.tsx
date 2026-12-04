@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useEffect, useId, useState } from "react";
 import axios from "axios";
@@ -6,7 +7,6 @@ import { type SingleValue } from "react-select";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { notifyReviewQueueUpdated } from "../../helpers/reviewQueue";
 import { API_URL } from "../../config/api";
 import { useAuth } from "../../context/AuthContext";
@@ -418,10 +418,9 @@ const CorrectTransaction = ({
       }
     };
     return (
-      <div className="addBooking__wrapper correctTransaction__wrapper correctionReview">
-        <ModalCloseButton onClick={onClose} />
+      <ModalSurface onClose={onClose} className="correctTransaction__wrapper correctionReview">
         <header className="correctTransaction__header">
-          <h1 className="checkIn__title">ตรวจสอบคำขอแก้ไข</h1>
+          <ModalHeading>ตรวจสอบคำขอแก้ไข</ModalHeading>
           <p>
             {currentBooking.name} · {currentBooking.bookingId}
           </p>
@@ -503,7 +502,7 @@ const CorrectTransaction = ({
         {pending && review.admin && isRejecting && (
           <div className="correctTransaction__section">
             <label
-              className="addBooking__label"
+              className="appModal__fieldLabel"
               htmlFor={`${fieldId}-rejection`}
             >
               เหตุผลที่ไม่อนุมัติ
@@ -520,7 +519,7 @@ const CorrectTransaction = ({
           </div>
         )}
         {pending && (
-          <div className="addTransaction__actions correctionReview__actions">
+          <ModalFooter className="addTransaction__actions correctionReview__actions">
             {review.admin && isRejecting ? (
               <>
                 <ActionButton
@@ -561,21 +560,20 @@ const CorrectTransaction = ({
                 onClick={() => void decide("withdraw")}
               />
             )}
-          </div>
+          </ModalFooter>
         )}
-      </div>
+      </ModalSurface>
     );
   }
 
   return (
-    <div className="addBooking__wrapper correctTransaction__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose} className="correctTransaction__wrapper">
       <header className="correctTransaction__header">
-        <h1 className="checkIn__title">
+        <ModalHeading>
           {showClosedPeriod
             ? isRequest ? "ขอแก้ไขรายการหลังปิดกะ" : "แก้ไขรายการหลังปิดกะ"
             : "แก้ไขรายการ"}
-        </h1>
+        </ModalHeading>
       </header>
 
       {showClosedPeriod && (
@@ -595,7 +593,7 @@ const CorrectTransaction = ({
           correctedPaymentMethod === "Cash" && <CashShiftNudge />}
         {canSelectChargeChange && (
           <section className="correctTransaction__section">
-            <p className="addBooking__label">สิ่งที่ต้องการทำ</p>
+            <p className="appModal__fieldLabel">สิ่งที่ต้องการทำ</p>
             <div
               className="cancellation__segmentedControl"
               role="group"
@@ -635,7 +633,7 @@ const CorrectTransaction = ({
           <label>
             <span
               id={`${fieldId}-category-label`}
-              className="addBooking__label"
+              className="appModal__fieldLabel"
             >
               ประเภทรายการที่ถูกต้อง
             </span>
@@ -683,7 +681,7 @@ const CorrectTransaction = ({
             </div>
           </label>
           <label>
-            <span className="addBooking__label">จำนวนเงินที่ถูกต้อง (฿)</span>
+            <span className="appModal__fieldLabel">จำนวนเงินที่ถูกต้อง (฿)</span>
             <input
               className="boxInput"
               aria-invalid={
@@ -717,7 +715,7 @@ const CorrectTransaction = ({
               )}
           </label>
           <label>
-            <span id={`${fieldId}-payment-label`} className="addBooking__label">
+            <span id={`${fieldId}-payment-label`} className="appModal__fieldLabel">
               ช่องทางที่ถูกต้อง
             </span>
             <div className="correctTransaction__fieldControl">
@@ -764,7 +762,7 @@ const CorrectTransaction = ({
             </div>
           </label>
           <label>
-            <span className="addBooking__label">เหตุผลที่แก้ไข</span>
+            <span className="appModal__fieldLabel">เหตุผลที่แก้ไข</span>
             <Select<OptionType>
               styles={customStyles<OptionType>()}
               classNamePrefix="rs"
@@ -803,7 +801,7 @@ const CorrectTransaction = ({
         </div>
 
         <label>
-          <span className="addBooking__label">หมายเหตุ</span>
+          <span className="appModal__fieldLabel">หมายเหตุ</span>
           <textarea
             className="boxInput correctTransaction__note"
             aria-invalid={validationAttempted && !correctedNote.trim()}
@@ -869,7 +867,7 @@ const CorrectTransaction = ({
           )}
         </section>
       )}
-      <div className="addTransaction__actions">
+      <ModalFooter className="addTransaction__actions">
         <ActionButton
           text={
             !preview
@@ -906,8 +904,8 @@ const CorrectTransaction = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

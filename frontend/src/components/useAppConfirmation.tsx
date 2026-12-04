@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import Modal from "./MotionModal";
+import { ModalRoot } from "./modal/AppModal";
 import ConfirmationModal from "./ConfirmationModal";
-import "./useAppConfirmation.css";
 
 type ConfirmationOptions = {
   title: string;
@@ -37,7 +36,7 @@ export const useAppConfirmation = () => {
     resolve?.(result);
   };
   const dialog = (
-    <Modal open={Boolean(options)} onClose={() => finish(null)} className="home__modalCenter" aria-labelledby={`${id}-title`} aria-describedby={options?.description ? `${id}-description` : undefined}>
+    <ModalRoot open={Boolean(options)} onClose={() => finish(null)} aria-labelledby={`${id}-title`} aria-describedby={options?.description ? `${id}-description` : undefined}>
       <ConfirmationModal
         key={sequence}
         variant="custom"
@@ -51,7 +50,7 @@ export const useAppConfirmation = () => {
         onClose={() => finish(null)}
         onConfirm={(reason) => finish(reason || "")}
       />
-    </Modal>
+    </ModalRoot>
   );
   return { ask, dialog };
 };

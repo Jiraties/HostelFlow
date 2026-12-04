@@ -27,7 +27,8 @@
 .pageHeader__meta {
   align-items: center;
   display: flex;
-  gap: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
   margin-top: 0.05rem;
 }
 

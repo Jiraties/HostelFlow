@@ -1,0 +1,236 @@
+.analytics__info {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8a8a8a;
+  cursor: help;
+  font-size: 1rem;
+  padding: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.analytics__info--modal {
+  cursor: pointer;
+}
+
+.analytics__info--modal:hover {
+  color: var(--primary-color);
+  background-color: color-mix(in srgb, var(--primary-color) 12%, transparent);
+}
+
+.analytics__info:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.analyticsFormulaModal__summary {
+  margin: 0;
+  color: #4b5563;
+  font-size: 1.02rem;
+  font-weight: 400;
+  line-height: 1.65;
+}
+
+.analyticsFormulaModal__purpose {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.analyticsFormulaModal__formulas {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.analyticsFormula__card {
+  padding: 1.5rem 1.75rem;
+  border-radius: 1rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+  overflow-x: auto;
+}
+
+.analyticsFormula__equation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.85rem;
+  font-size: 1.02rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.analyticsFormula__lhs {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.analyticsFormula__op {
+  color: #727982;
+  font-weight: 500;
+  padding: 0 0.1rem;
+}
+
+.analyticsFormula__fraction {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 9rem;
+}
+
+.analyticsFormula__numerator {
+  padding: 0 0.75rem 0.4rem;
+  font-weight: 500;
+}
+
+.analyticsFormula__bar {
+  display: block;
+  width: 100%;
+  height: 1.5px;
+  background-color: var(--text);
+  opacity: 0.75;
+  border-radius: 999rem;
+}
+
+.analyticsFormula__denominator {
+  padding: 0.4rem 0.75rem 0;
+  color: #333333;
+}
+
+.analyticsFormula__multiplier {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.analyticsFormula__aligned {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: fit-content;
+  margin: 0 auto;
+  font-size: 0.98rem;
+  line-height: 1.45;
+}
+
+.analyticsFormula__alignedRow {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, auto) 1.5rem minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+
+.analyticsFormula__alignedLhs {
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.analyticsFormula__alignedOp {
+  color: #727982;
+  font-weight: 500;
+  text-align: center;
+}
+
+.analyticsFormula__alignedTerm {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.analyticsFormula__term {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.analyticsFormula__termLabel {
+  font-weight: 500;
+}
+
+.analyticsFormulaModal__details {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding-top: 0.25rem;
+}
+
+.analyticsFormulaModal__detailBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.analyticsFormulaModal__detailBlock + .analyticsFormulaModal__detailBlock {
+  padding-top: 1.1rem;
+  border-top: 1px solid #eceff2;
+}
+
+.analyticsFormulaModal__detailBlock h3 {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #727982;
+}
+
+.analyticsFormulaModal__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.analyticsFormulaModal__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  color: #2b2f36;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.analyticsFormulaModal__list li i {
+  flex: 0 0 auto;
+  margin-top: 0.2rem;
+  font-size: 1.05rem;
+}
+
+.analyticsFormulaModal__icon--in {
+  color: var(--green);
+}
+
+.analyticsFormulaModal__icon--out {
+  color: var(--red);
+}
+
+.analyticsFormulaModal__icon--note {
+  color: var(--primary-color);
+}
+
+@media (max-width: 760px) {
+
+  .analyticsFormula__card {
+    padding: 1.15rem 1rem;
+  }
+
+  .analyticsFormula__equation,
+  .analyticsFormula__aligned {
+    font-size: 0.9rem;
+  }
+
+  .analyticsFormula__alignedRow {
+    grid-template-columns: auto 1.25rem minmax(0, 1fr);
+  }
+}

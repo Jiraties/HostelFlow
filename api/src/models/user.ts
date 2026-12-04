@@ -6,10 +6,20 @@ export type Density = "compact" | "comfortable" | "spacious";
 export type PlatformId = "BOOK" | "HOST" | "TRAV" | "AGOD" | "WALK";
 export type PaymentMethod = "OTA" | "Cash" | "Card" | "Transfer" | "Unpaid";
 export type DateFormat = "dd/MM/yyyy" | "d MMM yyyy";
+export type InitialPage =
+  | "/"
+  | "/analytics"
+  | "/arrivals"
+  | "/departures"
+  | "/calendar"
+  | "/master"
+  | "/documents"
+  | "/manage";
 export type SpreadsheetView = "arrivals" | "departures" | "master";
 export type SpreadsheetColumnOrders = Partial<Record<SpreadsheetView, string[]>>;
 
 export interface UserSettings {
+  initialPage: InitialPage;
   calendarColorMode: CalendarColorMode;
   calendarDensity: Density;
   tableDensity: Density;
@@ -36,6 +46,7 @@ export interface userType extends Document {
 }
 
 export const defaultUserSettings: UserSettings = {
+  initialPage: "/",
   calendarColorMode: "status",
   calendarDensity: "comfortable",
   tableDensity: "comfortable",
@@ -47,6 +58,19 @@ export const defaultUserSettings: UserSettings = {
 
 const userSettingsSchema = new mongoose.Schema<UserSettings>(
   {
+    initialPage: {
+      type: String,
+      enum: [
+        "/",
+        "/analytics",
+        "/arrivals",
+        "/departures",
+        "/calendar",
+        "/master",
+        "/documents",
+        "/manage",
+      ],
+    },
     calendarColorMode: {
       type: String,
       enum: ["status", "source"],

@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import axios from "axios";
 import { useId, useState } from "react";
@@ -6,7 +7,6 @@ import { type SingleValue } from "react-select";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { customStyles, type OptionType } from "../../helpers/selectStyling";
 import {
@@ -146,11 +146,10 @@ const StandaloneSaleModal = ({
   const totalGuestPays = validAmount + cardSurcharge;
 
   return (
-    <section className="addBooking__wrapper addTransaction__wrapper standaloneSale">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface as="section" spacing="relaxed" onClose={onClose} className="standaloneSale">
       <div className="addTransaction__header standaloneSale__header">
         <div>
-          <h1 className="addBooking__title">เพิ่มรายการใช้จ่ายแขกนอก</h1>
+          <ModalHeading>เพิ่มรายการใช้จ่ายแขกนอก</ModalHeading>
           {/* <p className="addTransaction__description">
             บันทึกรายการโดยไม่สร้าง Booking หรือใช้ห้องพัก
           </p> */}
@@ -162,7 +161,7 @@ const StandaloneSaleModal = ({
         {hasCashMovement && <CashShiftNudge />}
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-type`}>ประเภทรายการ</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-type`}>ประเภทรายการ</label>
           <Select<OptionType>
             inputId={`${fieldId}-type`}
             className={typeError ? "formField--error" : undefined}
@@ -188,7 +187,7 @@ const StandaloneSaleModal = ({
         </div>
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-amount`}>จำนวนเงิน (฿)</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-amount`}>จำนวนเงิน (฿)</label>
           <input
             id={`${fieldId}-amount`}
             className={`boxInput${amountError ? " boxInput--error" : ""}`}
@@ -204,7 +203,7 @@ const StandaloneSaleModal = ({
         </div>
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-payment`}>จ่ายผ่าน</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-payment`}>จ่ายผ่าน</label>
           <Select<OptionType>
             inputId={`${fieldId}-payment`}
             className={paymentError ? "formField--error" : undefined}
@@ -229,7 +228,7 @@ const StandaloneSaleModal = ({
         </div>
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-note`}>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-note`}>
             หมายเหตุรายการ
             <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
           </label>
@@ -246,7 +245,7 @@ const StandaloneSaleModal = ({
         {showOptionalDetails && (
           <div className="standaloneSale__optionalFields">
             <div>
-              <label className="addBooking__label" htmlFor={`${fieldId}-customer`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-customer`}>
                 ชื่อลูกค้า
                 <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
               </label>
@@ -261,7 +260,7 @@ const StandaloneSaleModal = ({
               />
             </div>
             {/* <div>
-                  <p className="addBooking__label">เลขอ้างอิง (ไม่บังคับ)</p>
+                  <p className="appModal__fieldLabel">เลขอ้างอิง (ไม่บังคับ)</p>
                   <input
                     className="boxInput"
                     value={formData.reference}
@@ -303,7 +302,7 @@ const StandaloneSaleModal = ({
         )}
       </div>
 
-      <div className="addTransaction__actions standaloneSale__actions">
+      <ModalFooter className="addTransaction__actions standaloneSale__actions">
         <ActionButton
           text={showOptionalDetails ? "ซ่อนข้อมูลแขกนอก" : "เพิ่มข้อมูลแขกนอก"}
           icon={showOptionalDetails ? "bx-chevron-up" : "bx-user-plus"}
@@ -316,7 +315,8 @@ const StandaloneSaleModal = ({
           text="บันทึกรายการ"
           icon="bx-save"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังบันทึกรายการ..."
           onClick={() =>
             toast.promise(createSale(), {
               loading: "กำลังบันทึกรายการ...",
@@ -328,8 +328,8 @@ const StandaloneSaleModal = ({
             })
           }
         />
-      </div>
-    </section>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

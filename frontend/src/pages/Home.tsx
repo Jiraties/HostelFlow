@@ -4,9 +4,7 @@ import Select from "../components/MotionSelect";
 import type { SingleValue } from "react-select";
 
 import ActionButton from "../components/ActionButton";
-import ModalCloseButton from "../components/ModalCloseButton";
 import PageHeader from "../components/PageHeader";
-import { PreferredDateInput } from "../components/PreferredDateInput";
 import Spreadsheet from "../features/dashboard/Spreadsheet";
 import AddBooking from "../features/bookings/AddBooking";
 import toast from "react-hot-toast";
@@ -15,7 +13,7 @@ import ConfirmationModal from "../components/ConfirmationModal";
 import UnsavedChangesModal from "../components/UnsavedChangesModal";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Modal from "../components/MotionModal";
+import { ModalRoot, AppModal, ModalBody, ModalHeader } from "../components/modal/AppModal";
 import { useLocation, useSearchParams } from "react-router";
 import {
   formatBookingDates,
@@ -29,6 +27,7 @@ import { requestUnsavedModalClose } from "../helpers/modalGuards";
 import usePageTitle from "../hooks/useTitle";
 import { formatHeaderDate } from "../helpers/displayDate";
 import { useAuth } from "../context/AuthContext";
+import { invalidateOperationalCaches } from "../helpers/queryCache";
 
 import type { booking } from "../types/bookingTypes";
 import type { OptionType } from "../helpers/selectStyling";
@@ -38,8 +37,6 @@ import "./Home.css";
 type HomeStatus = "arrivals" | "departures" | "master";
 
 type MasterFilters = {
-  from: string;
-  to: string;
   search: string;
   room: string;
   channel: string;
@@ -66,26 +63,14 @@ const formatInputDate = (date: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-const getDefaultMasterFilters = (): MasterFilters => {
-  const today = new Date();
-  const thirtyDaysAgo = new Date(today);
-  const thirtyDaysFromNow = new Date(today);
+const getDefaultMasterFilters = (): MasterFilters => ({
+  search: "",
+  room: "",
+  channel: "",
+  status: "",
+});
 
-  thirtyDaysAgo.setDate(today.getDate() - 30);
-  thirtyDaysFromNow.setDate(today.getDate() + 30);
-
-  return {
-    from: formatInputDate(thirtyDaysAgo),
-    to: formatInputDate(thirtyDaysFromNow),
-    search: "",
-    room: "",
-    channel: "",
-    status: "",
-  };
-};
-
-const masterQueryKey = (filters: MasterFilters, limitSearchToRange: boolean) =>
-  JSON.stringify([filters, limitSearchToRange]);
+const masterQueryKey = (filters: MasterFilters) => JSON.stringify(filters);
 
 const bookingStatusOptions: OptionType[] = [
   { value: "", label: "ทุกสถานะ" },
@@ -154,8 +139,9 @@ const Home = ({ status }: { status: HomeStatus }) => {
   const [occupancy, setOccupancy] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingPrevious, setLoadingPrevious] = useState(false);
   const [hasMoreBookings, setHasMoreBookings] = useState(true);
-  const [limitSearchToRange, setLimitSearchToRange] = useState(false);
+  const [hasPreviousBookings, setHasPreviousBookings] = useState(false);
   const [filtersModalIsOpen, setFiltersModalIsOpen] = useState(false);
   const [confirmationModalIsOpen, setConfirmationModalIsOpen] = useState<{
     isOpen: boolean;
@@ -174,12 +160,14 @@ const Home = ({ status }: { status: HomeStatus }) => {
   const [loadedMasterQueryKey, setLoadedMasterQueryKey] = useState<
     string | null
   >(null);
-  const [masterResultsVersion, setMasterResultsVersion] = useState(0);
   const masterFiltersRef = useRef(masterFilters);
   const loadedMasterQueryKeyRef = useRef<string | null>(null);
+  const masterAnchorRef = useRef(formatInputDate(new Date()));
   const masterPageRef = useRef(0);
+  const masterPreviousPageRef = useRef(0);
   const masterRequestIdRef = useRef(0);
   const masterLoadingMoreRef = useRef(false);
+  const masterLoadingPreviousRef = useRef(false);
   const masterAbortControllerRef = useRef<AbortController | null>(null);
   const openedBookingIdFromQueryRef = useRef("");
 
@@ -199,15 +187,11 @@ const Home = ({ status }: { status: HomeStatus }) => {
         ? prev
         : { ...prev, search: bookingIdQuery },
     );
-    setLimitSearchToRange(false);
   }, [bookingIdQuery, isMaster]);
 
   const fullFormattedDate = formatHeaderDate(new Date(), dateFormat);
   const today = new Date();
-  const activeMasterQueryKey = masterQueryKey(
-    masterFilters,
-    limitSearchToRange,
-  );
+  const activeMasterQueryKey = masterQueryKey(masterFilters);
   const bookingCheckInIsToday = (booking: booking) =>
     booking.checkIn.toDateString() === today.toDateString();
 
@@ -386,14 +370,18 @@ const Home = ({ status }: { status: HomeStatus }) => {
   };
 
   const fetchBookingsWithFilters = useCallback(
-    async (filters: MasterFilters, options: { append?: boolean } = {}) => {
-      const append = options.append === true;
-      if (append && masterLoadingMoreRef.current) return;
-      const queryKey = masterQueryKey(filters, limitSearchToRange);
+    async (
+      filters: MasterFilters,
+      options: { append?: "forward" | "backward" } = {},
+    ) => {
+      const append = options.append;
+      if (append === "forward" && masterLoadingMoreRef.current) return;
+      if (append === "backward" && masterLoadingPreviousRef.current) return;
+      const queryKey = masterQueryKey(filters);
       if (append && queryKey !== loadedMasterQueryKeyRef.current) return;
       const normalizedSearch = filters.search.trim();
       const hasGlobalSearch = normalizedSearch.length >= 3;
-      const useDateRange = !hasGlobalSearch || limitSearchToRange;
+      if (append === "backward" && hasGlobalSearch) return;
       const otherFilters = {
         room: filters.room,
         channel: filters.channel,
@@ -403,19 +391,32 @@ const Home = ({ status }: { status: HomeStatus }) => {
       const requestId = append
         ? masterRequestIdRef.current
         : masterRequestIdRef.current + 1;
-      const requestedPage = append ? masterPageRef.current + 1 : 1;
+      const requestedPage =
+        append === "forward"
+          ? masterPageRef.current + 1
+          : append === "backward"
+            ? masterPreviousPageRef.current + 1
+            : 1;
 
-      if (append) {
+      if (append === "forward") {
         masterLoadingMoreRef.current = true;
         setLoadingMore(true);
+      } else if (append === "backward") {
+        masterLoadingPreviousRef.current = true;
+        setLoadingPrevious(true);
       } else {
         masterAbortControllerRef.current?.abort();
         masterAbortControllerRef.current = new AbortController();
         masterRequestIdRef.current = requestId;
+        masterAnchorRef.current = formatInputDate(new Date());
         masterPageRef.current = 0;
+        masterPreviousPageRef.current = 0;
         masterLoadingMoreRef.current = false;
+        masterLoadingPreviousRef.current = false;
         setLoadingMore(false);
+        setLoadingPrevious(false);
         setHasMoreBookings(true);
+        setHasPreviousBookings(false);
         setLoading(true);
       }
 
@@ -429,8 +430,12 @@ const Home = ({ status }: { status: HomeStatus }) => {
               : masterAbortControllerRef.current?.signal,
             params: {
               ...otherFilters,
-              ...(hasGlobalSearch ? { search: normalizedSearch } : {}),
-              ...(useDateRange ? { from: filters.from, to: filters.to } : {}),
+              ...(hasGlobalSearch
+                ? { search: normalizedSearch }
+                : {
+                    anchor: masterAnchorRef.current,
+                    direction: append === "backward" ? "backward" : "forward",
+                  }),
               page: requestedPage,
               limit: MASTER_BOOKINGS_PAGE_SIZE,
             },
@@ -451,39 +456,56 @@ const Home = ({ status }: { status: HomeStatus }) => {
           const existingBookingIds = new Set(
             currentBookings.map((currentBooking) => currentBooking.bookingId),
           );
-          return [
-            ...currentBookings,
-            ...bookingsData.filter(
-              (currentBooking) =>
-                !existingBookingIds.has(currentBooking.bookingId),
-            ),
-          ];
+          const newUniqueBookings = bookingsData.filter(
+            (currentBooking) =>
+              !existingBookingIds.has(currentBooking.bookingId),
+          );
+          return append === "backward"
+            ? [...newUniqueBookings, ...currentBookings]
+            : [...currentBookings, ...newUniqueBookings];
         });
         if (!append) {
           loadedMasterQueryKeyRef.current = queryKey;
           setLoadedMasterQueryKey(queryKey);
-          setMasterResultsVersion((version) => version + 1);
+          masterPageRef.current =
+            response.data.pagination?.page || requestedPage;
+          setHasMoreBookings(hasMore);
+          setHasPreviousBookings(
+            !hasGlobalSearch && response.data.pagination?.hasPrevious === true,
+          );
+        } else if (append === "forward") {
+          masterPageRef.current =
+            response.data.pagination?.page || requestedPage;
+          setHasMoreBookings(hasMore);
+        } else {
+          masterPreviousPageRef.current =
+            response.data.pagination?.page || requestedPage;
+          setHasPreviousBookings(hasMore);
         }
-        masterPageRef.current = response.data.pagination?.page || requestedPage;
-        setHasMoreBookings(hasMore);
       } catch (err) {
         if (axios.isCancel(err)) return;
         if (requestId === masterRequestIdRef.current) {
-          if (!append) setHasMoreBookings(false);
+          if (!append) {
+            setHasMoreBookings(false);
+            setHasPreviousBookings(false);
+          }
           throw err;
         }
       } finally {
-        if (append) masterLoadingMoreRef.current = false;
+        if (append === "forward") masterLoadingMoreRef.current = false;
+        if (append === "backward") masterLoadingPreviousRef.current = false;
         if (requestId === masterRequestIdRef.current) {
-          if (append) {
+          if (append === "forward") {
             setLoadingMore(false);
+          } else if (append === "backward") {
+            setLoadingPrevious(false);
           } else {
             setLoading(false);
           }
         }
       }
     },
-    [limitSearchToRange],
+    [],
   );
 
   const fetchBookings = useCallback(async () => {
@@ -492,24 +514,40 @@ const Home = ({ status }: { status: HomeStatus }) => {
       return;
     }
 
+    masterAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    masterAbortControllerRef.current = controller;
+    const requestId = ++masterRequestIdRef.current;
+
     setLoading(true);
     try {
       const [response, cashPositionResponse] = await Promise.all([
         axios.get(`${API_URL}/bookings/getTodayBookings/${status}`, {
           withCredentials: true,
+          signal: controller.signal,
         }),
         axios.get(`${API_URL}/finance/cash-position`, {
           withCredentials: true,
+          signal: controller.signal,
         }),
       ]);
+
+      if (controller.signal.aborted || requestId !== masterRequestIdRef.current) {
+        return;
+      }
 
       const bookingsData = response.data.bookings;
       setLastUpdated(new Date());
       setOccupancy(response.data.occupancy);
       setBookings(formatBookingsDates(bookingsData));
       setCashPosition(cashPositionResponse.data);
+    } catch (err) {
+      if (axios.isCancel(err)) return;
+      throw err;
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && requestId === masterRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [fetchBookingsWithFilters, isMaster, status]);
 
@@ -525,9 +563,9 @@ const Home = ({ status }: { status: HomeStatus }) => {
       return;
     }
 
-    fetchBookingsWithFilters(masterFiltersRef.current, { append: true }).catch(
-      (err) => toast.error(getFetchErrorMessage(err)),
-    );
+    fetchBookingsWithFilters(masterFiltersRef.current, {
+      append: "forward",
+    }).catch((err) => toast.error(getFetchErrorMessage(err)));
   }, [
     activeMasterQueryKey,
     fetchBookingsWithFilters,
@@ -538,10 +576,32 @@ const Home = ({ status }: { status: HomeStatus }) => {
     loadingMore,
   ]);
 
-  const updateMasterFilter = (key: keyof MasterFilters, value: string) => {
-    if (key === "search" && value.trim().length >= 3) {
-      setLimitSearchToRange(false);
+  const loadPreviousMasterBookings = useCallback(() => {
+    if (
+      !isMaster ||
+      loadedMasterQueryKey !== activeMasterQueryKey ||
+      loading ||
+      loadingPrevious ||
+      !hasPreviousBookings ||
+      masterLoadingPreviousRef.current
+    ) {
+      return;
     }
+
+    fetchBookingsWithFilters(masterFiltersRef.current, {
+      append: "backward",
+    }).catch((err) => toast.error(getFetchErrorMessage(err)));
+  }, [
+    activeMasterQueryKey,
+    fetchBookingsWithFilters,
+    hasPreviousBookings,
+    isMaster,
+    loadedMasterQueryKey,
+    loading,
+    loadingPrevious,
+  ]);
+
+  const updateMasterFilter = (key: keyof MasterFilters, value: string) => {
     setMasterFilters((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -551,6 +611,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
 
   const handleViewBookingUpdated = (booking: booking) => {
     const formattedBooking = formatBookingDates(booking);
+    invalidateOperationalCaches();
 
     setViewBookingBooking(formattedBooking);
     setBookings((prevBookings) =>
@@ -609,28 +670,6 @@ const Home = ({ status }: { status: HomeStatus }) => {
         <div className="home__filterField home__filterField--search">
           <div className="home__filterLabelRow">
             <p className="home__filterLabel">ค้นหาการจอง</p>
-            {masterFilters.search.trim().length >= 3 && (
-              <button
-                type="button"
-                className="home__searchScopeToggle"
-                onClick={() =>
-                  setLimitSearchToRange((currentValue) => !currentValue)
-                }
-                title={
-                  limitSearchToRange
-                    ? "เปลี่ยนเป็นค้นหาทุกช่วงเวลา"
-                    : "จำกัดผลลัพธ์ตามช่วงวันที่"
-                }
-              >
-                <i
-                  className={`bx ${
-                    limitSearchToRange ? "bx-calendar" : "bx-globe"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{limitSearchToRange ? "ช่วงวันที่" : "ทุกช่วงเวลา"}</span>
-              </button>
-            )}
           </div>
           <div className="home__searchInput">
             <i className="bx bx-search" aria-hidden="true" />
@@ -647,30 +686,6 @@ const Home = ({ status }: { status: HomeStatus }) => {
           </div>
         </div>
       )}
-      <div className="home__dateFilter">
-        <div className="home__filterLabels">
-          <p className="home__filterLabel">จากวันที่</p>
-          <p className="home__filterLabel">ถึงวันที่</p>
-        </div>
-        <div className="home__dateInputs">
-          <PreferredDateInput
-            value={masterFilters.from}
-            disabled={
-              masterFilters.search.trim().length >= 3 && !limitSearchToRange
-            }
-            onChange={(value) => updateMasterFilter("from", value)}
-            className="boxInput home__dateInput"
-          />
-          <PreferredDateInput
-            value={masterFilters.to}
-            disabled={
-              masterFilters.search.trim().length >= 3 && !limitSearchToRange
-            }
-            onChange={(value) => updateMasterFilter("to", value)}
-            className="boxInput home__dateInput"
-          />
-        </div>
-      </div>
       <div className="home__filterField">
         <p className="home__filterLabel">ห้อง</p>
         <Select<OptionType>
@@ -733,9 +748,8 @@ const Home = ({ status }: { status: HomeStatus }) => {
 
   return (
     <main className={`home${isMaster ? " home--master" : ""}`}>
-      <Modal
+      <ModalRoot
         open={addBookingIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             addBookingIsDirty,
@@ -750,10 +764,9 @@ const Home = ({ status }: { status: HomeStatus }) => {
           onClose={() => setAddBookingIsOpen(false)}
           onDirtyChange={setAddBookingIsDirty}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -763,11 +776,10 @@ const Home = ({ status }: { status: HomeStatus }) => {
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!viewBookingBooking}
         onClose={closeViewBookingModal}
-        className="home__modalCenter"
       >
         <ViewBooking
           booking={viewBookingBooking as booking}
@@ -778,13 +790,12 @@ const Home = ({ status }: { status: HomeStatus }) => {
           onUpdated={handleViewBookingUpdated}
           removeBookingHandler={removeBookingHandler}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={confirmationModalIsOpen.isOpen}
         onClose={() =>
           setConfirmationModalIsOpen((prev) => ({ ...prev, isOpen: false }))
         }
-        className="home__modalCenter"
       >
         <ConfirmationModal
           booking={confirmationModalIsOpen.booking}
@@ -793,26 +804,18 @@ const Home = ({ status }: { status: HomeStatus }) => {
           }
           closeAllModals={closeAllModals}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <AppModal
         open={filtersModalIsOpen}
-        className="home__modalCenter"
+        size="compact"
+        spacing="tight"
         onClose={() => setFiltersModalIsOpen(false)}
       >
-        <div className="home__filtersModal">
-          <ModalCloseButton onClick={() => setFiltersModalIsOpen(false)} />
-          <div className="home__filtersModalHeader">
-            <h2>ตัวกรอง</h2>
-            <i
-              className="bx bx-x"
-              onClick={() => setFiltersModalIsOpen(false)}
-            />
-          </div>
-          <div className="home__mobileFilters">
-            {renderMasterFilterFields({ includeSearch: false })}
-          </div>
-        </div>
-      </Modal>
+        <ModalHeader title="ตัวกรอง" />
+        <ModalBody className="home__mobileFilters">
+          {renderMasterFilterFields({ includeSearch: false })}
+        </ModalBody>
+      </AppModal>
       <PageHeader
         title={`${status === "arrivals" ? "Arrivals | " : status === "departures" ? "Departures | " : ""}${fullFormattedDate}`}
         lastUpdated={lastUpdated}
@@ -838,32 +841,6 @@ const Home = ({ status }: { status: HomeStatus }) => {
                   }
                 />
               </label>
-              {masterFilters.search.trim().length >= 3 && (
-                <button
-                  type="button"
-                  className="home__mobileSearchScopeToggle"
-                  onClick={() =>
-                    setLimitSearchToRange((currentValue) => !currentValue)
-                  }
-                  aria-label={
-                    limitSearchToRange
-                      ? "เปลี่ยนเป็นค้นหาทุกช่วงเวลา"
-                      : "จำกัดผลลัพธ์ตามช่วงวันที่"
-                  }
-                  title={
-                    limitSearchToRange
-                      ? "ค้นหาตามช่วงวันที่"
-                      : "ค้นหาทุกช่วงเวลา"
-                  }
-                >
-                  <i
-                    className={`bx ${
-                      limitSearchToRange ? "bx-calendar" : "bx-globe"
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
               <ActionButton
                 text="ตัวกรอง"
                 icon="bx-filter"
@@ -886,7 +863,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
             {statCards.map((stat) => (
               <StatCard
                 key={stat.label}
-                loading={loading}
+                loading={loading && !lastUpdated}
                 label={stat.label}
                 value={stat.value ? stat.value : 0}
                 helperText={stat.helperText}
@@ -913,25 +890,15 @@ const Home = ({ status }: { status: HomeStatus }) => {
           bookings={bookings}
           loading={loading}
           loadingMore={loadingMore}
+          loadingPrevious={loadingPrevious}
           hasMore={hasMoreBookings}
+          hasPrevious={hasPreviousBookings}
           onLoadMore={isMaster ? loadMoreMasterBookings : undefined}
+          onLoadPrevious={isMaster ? loadPreviousMasterBookings : undefined}
+          showMasterTodaySeparator={
+            isMaster && masterFilters.search.trim().length < 3
+          }
           status={status}
-          masterRange={
-            isMaster
-              ? {
-                  from: masterFilters.from,
-                  to: masterFilters.to,
-                }
-              : undefined
-          }
-          focusMasterToday={
-            isMaster &&
-            loadedMasterQueryKey === activeMasterQueryKey &&
-            !masterFilters.search.trim() &&
-            masterFilters.from <= formatInputDate(today) &&
-            masterFilters.to >= formatInputDate(today)
-          }
-          masterResultsVersion={masterResultsVersion}
           setViewBookingBooking={setViewBookingBooking}
         />
         <ActionButton

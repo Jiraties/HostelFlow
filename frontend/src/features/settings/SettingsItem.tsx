@@ -6,12 +6,14 @@ const SettingsItem = ({
   action,
   icon,
   buttonClassName,
+  loading = false,
 }: {
   label: string;
   buttonLabel: string;
   action: () => void | Promise<unknown>;
   icon: string;
   buttonClassName: string;
+  loading?: boolean;
 }) => {
   return (
     <div className="settings__item">
@@ -20,6 +22,7 @@ const SettingsItem = ({
         text={buttonLabel}
         icon={icon}
         onClick={action}
+        loading={loading}
         className={buttonClassName}
       />
     </div>

@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter, ModalFormGrid } from "../../components/modal/AppModal";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import Select from "../../components/MotionSelect";
@@ -7,7 +8,7 @@ import {
 } from "../../helpers/nationalityOptions";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import { API_URL } from "../../config/api";
 import { effectiveTransactions } from "../../helpers/bookingHelpers";
 import { customStyles, type OptionType } from "../../helpers/selectStyling";
@@ -163,7 +164,7 @@ const CorrectCheckIn = ({
 
   useEffect(() => {
     if (mode !== "undo_check_in") return;
-    let active = true;
+    const controller = new AbortController();
     const loadPreview = async () => {
       setPreviewLoading(true);
       setPreviewError(null);
@@ -181,14 +182,15 @@ const CorrectCheckIn = ({
           },
           {
             withCredentials: true,
+            signal: controller.signal,
             headers: { "Idempotency-Key": idempotencyKey },
           },
         );
-        if (active) {
+        if (!controller.signal.aborted) {
           setPreview(response.data);
         }
       } catch (error) {
-        if (!active) return;
+        if (controller.signal.aborted || axios.isCancel(error)) return;
         if (axios.isAxiosError<CorrectionError>(error)) {
           setPreviewError(
             error.response?.data.message ||
@@ -198,13 +200,13 @@ const CorrectCheckIn = ({
           setPreviewError("ไม่สามารถตรวจสอบเงื่อนไขการ Undo Check-In ได้");
         }
       } finally {
-        if (active) setPreviewLoading(false);
+        if (!controller.signal.aborted) setPreviewLoading(false);
       }
     };
 
     void loadPreview();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [
     currentBooking.bookingId,
@@ -311,17 +313,16 @@ const CorrectCheckIn = ({
   };
 
   return (
-    <div className="correctCheckIn">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface onClose={onClose} className="correctCheckIn">
       <header>
-        <h1 className="addBooking__title">
+        <ModalHeading>
           {mode === "replace_passport" ? "แก้ข้อมูล Passport" : "Undo Check-In"}{" "}
           ของ {currentBooking.name}
-        </h1>
+        </ModalHeading>
       </header>
 
       {mode === "replace_passport" ? (
-        <div className="correctCheckIn__passportGrid">
+        <ModalFormGrid relaxed>
           <div>
             <label htmlFor="correct-check-in-passport-no">
               {isThaiGuest ? "เลขประจำตัวประชาชน" : "เลข Passport"}
@@ -426,7 +427,7 @@ const CorrectCheckIn = ({
             />
             {validationAttempted && !nextDestinationCountry && <p id="correct-check-in-destination-error" className="formField__error">กรุณาเลือกประเทศปลายทางถัดไป</p>}
           </div>
-        </div>
+        </ModalFormGrid>
       ) : (
         <div className="correctCheckIn__undoFlow">
           {requiresDepositChoice && (
@@ -483,13 +484,13 @@ const CorrectCheckIn = ({
           )}
 
           <div>
-            <p className="addBooking__label">หลังยืนยัน</p>
+            <p className="appModal__fieldLabel">หลังยืนยัน</p>
             <section
               className="resolveBooking__summary correctBookingStatus__summary"
               aria-live="polite"
             >
               {previewLoading ? (
-                <p>กำลังตรวจสอบ...</p>
+                <SquircleLoader size="sm" label="กำลังตรวจสอบเงื่อนไข..." showLabel />
               ) : previewError ? (
                 <p className="correctBookingStatus__warning">{previewError}</p>
               ) : (
@@ -549,7 +550,7 @@ const CorrectCheckIn = ({
         {validationAttempted && !reason.trim() && <p id="correct-check-in-reason-error" className="formField__error">กรุณาระบุเหตุผลที่แก้ไข</p>}
       </div>
 
-      <div className="correctCheckIn__actions">
+      <ModalFooter className="correctCheckIn__actions">
         <ActionButton
           text={
             mode === "replace_passport"
@@ -558,10 +559,9 @@ const CorrectCheckIn = ({
           }
           icon={mode === "replace_passport" ? "bx-save" : "bx-undo"}
           highlight
-          disabled={
-            submitting ||
-            (mode === "undo_check_in" && !canSubmitUndo)
-          }
+          loading={submitting}
+          loadingLabel="กำลังบันทึก..."
+          disabled={mode === "undo_check_in" && !canSubmitUndo}
           onClick={() =>
             toast.promise(submit(), {
               loading: "กำลังบันทึก...",
@@ -570,8 +570,8 @@ const CorrectCheckIn = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

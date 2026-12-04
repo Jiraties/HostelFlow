@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useEffect, useId, useState } from "react";
 import Select from "../../components/MotionSelect";
@@ -5,7 +6,6 @@ import { type SingleValue } from "react-select";
 import toast from "react-hot-toast";
 import axios from "axios";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { useAppConfirmation } from "../../components/useAppConfirmation";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { API_URL } from "../../config/api";
@@ -464,15 +464,14 @@ const AddTransaction = ({
   };
 
   return (
-    <div className="addBooking__wrapper addTransaction__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface spacing="relaxed" onClose={onClose}>
       <div className="addTransaction__header">
         <div>
-          <h1 className="addBooking__title">
+          <ModalHeading>
             {currentBooking.status === "checkedOut"
               ? "เพิ่มรายการหลัง Check-Out"
               : "เพิ่มรายการใช้จ่าย"}
-          </h1>
+          </ModalHeading>
           {currentBooking.status === "checkedOut" && (
             <p className="addTransaction__description">
               รายการนี้จะถูกบันทึกเพิ่มในประวัติของ Booking ที่ปิดแล้ว
@@ -484,7 +483,7 @@ const AddTransaction = ({
       <div className="addTransaction__form">
         {hasCashMovement && <CashShiftNudge />}
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-type`}>ประเภทรายการ</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-type`}>ประเภทรายการ</label>
           <Select<OptionType>
             inputId={`${fieldId}-type`}
             className={validationAttempted && !formData.type ? "formField--error" : undefined}
@@ -510,7 +509,7 @@ const AddTransaction = ({
         </div>
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-amount`}>จำนวนเงิน (฿)</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-amount`}>จำนวนเงิน (฿)</label>
           <input
             id={`${fieldId}-amount`}
             className={`boxInput${validationAttempted && (!formData.amount || !Number.isFinite(amount) || amount <= 0) ? " boxInput--error" : ""}`}
@@ -527,7 +526,7 @@ const AddTransaction = ({
 
         {formData.type === "adjustment" && (
           <div>
-            <p className="addBooking__label">ทิศทางการปรับยอด</p>
+            <p className="appModal__fieldLabel">ทิศทางการปรับยอด</p>
             <div className="cancellation__segmentedControl" role="group" aria-label="ทิศทางการปรับยอด">
               <button
                 type="button"
@@ -567,7 +566,7 @@ const AddTransaction = ({
 
         {canAttachTransaction && (
           <div>
-            <label className="addBooking__label" htmlFor={`${fieldId}-related`}>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-related`}>
               {isRefund ? "รายการรับเงินเดิม (จำเป็น)" : "แนบรายการที่ปรับ"}
             </label>
             <Select<OptionType>
@@ -606,7 +605,7 @@ const AddTransaction = ({
         )}
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-payment`}>จ่ายผ่าน</label>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-payment`}>จ่ายผ่าน</label>
           <Select<OptionType>
             inputId={`${fieldId}-payment`}
             className={validationAttempted && !formData.paymentMethod ? "formField--error" : undefined}
@@ -633,7 +632,7 @@ const AddTransaction = ({
 
         {isFocusedFinancialAction ? (
           <div>
-            <label className="addBooking__label" htmlFor={`${fieldId}-reason`}>เหตุผล (จำเป็น)</label>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-reason`}>เหตุผล (จำเป็น)</label>
             <input
               id={`${fieldId}-reason`}
               className={`boxInput${validationAttempted && !formData.reason.trim() ? " boxInput--error" : ""}`}
@@ -656,7 +655,7 @@ const AddTransaction = ({
         ) : null}
 
         <div>
-          <label className="addBooking__label" htmlFor={`${fieldId}-note`}>
+          <label className="appModal__fieldLabel" htmlFor={`${fieldId}-note`}>
             {formData.type === "misc"
               ? "เหตุผล (จำเป็น)"
               : needsNote
@@ -692,7 +691,7 @@ const AddTransaction = ({
 
         {isFocusedFinancialAction ? (
           <div>
-            <label className="addBooking__label" htmlFor={`${fieldId}-reference`}>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-reference`}>
               เลขอ้างอิง
               <span className="addTransaction__optionalLabel">(ไม่บังคับ)</span>
             </label>
@@ -712,7 +711,7 @@ const AddTransaction = ({
 
         {isFocusedFinancialAction && validAmount > 0 ? (
           <div>
-            <p className="addBooking__label">ตรวจสอบก่อนบันทึก</p>
+            <p className="appModal__fieldLabel">ตรวจสอบก่อนบันทึก</p>
             <section className="resolveBooking__summary" aria-live="polite">
             <ul>
               <li>
@@ -775,7 +774,7 @@ const AddTransaction = ({
         )}
       </div>
 
-      <div className="addTransaction__actions">
+      <ModalFooter className="addTransaction__actions">
         <ActionButton text="ยกเลิก" icon="bx-x" onClick={onClose} />
         <ActionButton
           text={
@@ -787,12 +786,13 @@ const AddTransaction = ({
           }
           icon="bx-save"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังบันทึกรายการ..."
           onClick={() => void submitHandler()}
         />
-      </div>
+      </ModalFooter>
       {confirmation.dialog}
-    </div>
+    </ModalSurface>
   );
 };
 

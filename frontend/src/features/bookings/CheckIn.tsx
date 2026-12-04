@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter, ModalFormGrid } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useState, useEffect, useId } from "react";
 import type { booking } from "../../types/bookingTypes";
@@ -10,7 +11,6 @@ import {
 } from "../../helpers/nationalityOptions";
 import { customStyles } from "../../helpers/selectStyling";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { roomChargeOutstandingAmount } from "../../helpers/bookingHelpers";
 import type { OptionType } from "../../helpers/selectStyling";
@@ -340,11 +340,10 @@ const CheckIn = ({
   };
 
   return (
-    <div className="checkIn__wrapper">
-      {onClose && <ModalCloseButton onClick={onClose} />}
+    <ModalSurface layout="block" onClose={onClose}>
       <div>
         <div className="checkIn__header">
-          <h1 className="checkIn__title">เช็คอิน {booking.name}</h1>
+          <ModalHeading>เช็คอิน {booking.name}</ModalHeading>
           {(adminHistoricalCheckIn ||
             isLateCheckIn ||
             hasOutstandingRoomCharge ||
@@ -388,11 +387,11 @@ const CheckIn = ({
           )}
         </div>
       </div>
-      <div className="checkIn__grid">
+      <ModalFormGrid relaxed>
         <div className="checkIn__left">
           <div>
             {" "}
-            <label className="checkIn__label" htmlFor={`${fieldId}-passport`}>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-passport`}>
               {isThaiGuest ? "เลขประจำตัวประชาชน" : "เลข Passport"}{" "}
               <i className="bx bx-check-shield" />
             </label>
@@ -418,7 +417,7 @@ const CheckIn = ({
           </div>
           <div className="checkIn__nameRow">
             <div className="checkIn__prefixField">
-              <label className="checkIn__label" htmlFor={`${fieldId}-prefix`}>คำนำหน้าชื่อ</label>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-prefix`}>คำนำหน้าชื่อ</label>
               <Select<OptionType>
                 inputId={`${fieldId}-prefix`}
                 className={fieldErrors?.namePrefix ? "formField--error" : undefined}
@@ -436,7 +435,7 @@ const CheckIn = ({
               {fieldErrors?.namePrefix && <p id={`${fieldId}-prefix-error`} className="formField__error">{fieldErrors.namePrefix}</p>}
             </div>
             <div className="checkIn__passportNameField">
-              <label className="checkIn__label" htmlFor={`${fieldId}-name`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-name`}>
                 {isThaiGuest ? "ชื่อ-นามสกุลภาษาไทย" : "ชื่อ-นามสกุล Passport"}{" "}
                 <i className="bx bx-check-shield" />
               </label>
@@ -460,7 +459,7 @@ const CheckIn = ({
             </div>
           </div>
           <div>
-            <label className="checkIn__label" htmlFor={`${fieldId}-nationality`}>สัญชาติ</label>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-nationality`}>สัญชาติ</label>
             <Select<OptionType>
               inputId={`${fieldId}-nationality`}
               className={fieldErrors?.nationality ? "formField--error" : undefined}
@@ -497,7 +496,7 @@ const CheckIn = ({
             {fieldErrors?.nationality && <p id={`${fieldId}-nationality-error`} className="formField__error">{fieldErrors.nationality}</p>}
           </div>
           <div>
-            <label className="checkIn__label" htmlFor={`${fieldId}-destination`}>ประเทศปลายทางถัดไป</label>
+            <label className="appModal__fieldLabel" htmlFor={`${fieldId}-destination`}>ประเทศปลายทางถัดไป</label>
             <Select<OptionType>
               inputId={`${fieldId}-destination`}
               className={fieldErrors?.destination ? "formField--error" : undefined}
@@ -519,7 +518,7 @@ const CheckIn = ({
         </div>
         <div className="checkIn__right">
           <div>
-              <label className="checkIn__label" htmlFor={`${fieldId}-deposit`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-deposit`}>
                 {adminHistoricalCheckIn
                   ? "มัดจำที่รับไว้ก่อนเริ่มระบบ (บาท)"
                   : "มัดจำ (บาท)"}
@@ -542,7 +541,7 @@ const CheckIn = ({
             />
             {fieldErrors?.deposit && <p id={`${fieldId}-deposit-error`} className="formField__error">{fieldErrors.deposit}</p>}
             {hasExistingDeposit && (
-              <p className="checkIn__label">
+              <p className="appModal__fieldLabel">
                 รับมัดจำรายการนี้ไว้แล้ว ระบบจะนำมาใช้กับการ check-in
               </p>
             )}
@@ -550,7 +549,7 @@ const CheckIn = ({
 
           {hasOutstandingRoomCharge && (
             <div>
-              <label className="checkIn__label" htmlFor={`${fieldId}-payment-method`}>ช่องทางการจ่ายค่าห้อง</label>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-payment-method`}>ช่องทางการจ่ายค่าห้อง</label>
               <Select<OptionType>
                 inputId={`${fieldId}-payment-method`}
                 styles={customStyles<OptionType>()}
@@ -573,7 +572,7 @@ const CheckIn = ({
 
           {cashRoundingEnabled && (
             <div>
-              <label className="checkIn__label" htmlFor={`${fieldId}-adjusted-amount`}>
+              <label className="appModal__fieldLabel" htmlFor={`${fieldId}-adjusted-amount`}>
                 ยอดชำระค่าห้องหลังปรับ (บาท)
               </label>
               <input
@@ -681,9 +680,9 @@ const CheckIn = ({
             {fieldErrors?.payment && <p id={`${fieldId}-payment-error`} className="formField__error">{fieldErrors.payment}</p>}
           </div>
         </div>
-      </div>
+      </ModalFormGrid>
 
-      <div className="checkIn__actions">
+      <ModalFooter className="checkIn__actions">
         {hasOutstandingRoomCharge && unpaidPaymentPaymentMethod === "Cash" && (
           <ActionButton
             text="รับเงินสดไม่ตรงค่าห้อง"
@@ -697,7 +696,8 @@ const CheckIn = ({
         )}
         <ActionButton
           text={adminHistoricalCheckIn ? "Onboard Existing Stay" : "Check In"}
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังเช็คอิน..."
           onClick={() =>
             toast.promise(checkInHandler(), {
               loading: `กำลังเช็คอิน ${booking.name}`,
@@ -713,8 +713,8 @@ const CheckIn = ({
           icon="bx-check-circle"
           highlight={true}
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

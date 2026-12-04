@@ -206,7 +206,7 @@
   min-width: 0;
 }
 
-.resolveBooking__row > div > .addBooking__label {
+.resolveBooking__row > div > .appModal__fieldLabel {
   align-items: center;
   display: flex;
   line-height: 1.2;
@@ -221,7 +221,7 @@
   min-height: 1.35rem;
 }
 
-.resolveBooking__labelWithInfo .addBooking__label {
+.resolveBooking__labelWithInfo .appModal__fieldLabel {
   line-height: 1.2;
   margin-bottom: 0;
 }
@@ -344,9 +344,6 @@
 }
 
 @media (max-width: 760px) {
-  .resolveBooking__wrapper {
-    width: calc(100vw - 1.5rem);
-  }
 
   .resolveBooking__twoColumn {
     grid-template-columns: 1fr;
@@ -363,7 +360,7 @@
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 760px) {
   .resolveBooking__row,
   .resolveBooking__row:has(
     .resolveBooking__advancedToggle[aria-expanded="false"]

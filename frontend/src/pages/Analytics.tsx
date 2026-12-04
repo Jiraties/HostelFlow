@@ -1,210 +1,631 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { PreferredDateInput } from "../components/PreferredDateInput";
+import { ModalRoot } from "../components/modal/AppModal";
+import MotionSelect from "../components/MotionSelect";
 import MonthInput from "../components/MonthInput";
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { useState } from "react";
-import Modal from "../components/MotionModal";
 import PageHeader from "../components/PageHeader";
+import { ZoomiesLoader } from "../components/loading/LoadingPrimitives";
+import { AnalyticsSkeleton } from "./AnalyticsSkeleton";
 import usePageTitle from "../hooks/useTitle";
-import AnalyticsDetails from "./AnalyticsDetails";
 import FinancialBreakdown from "../features/finance/FinancialBreakdown";
 import { useAuth } from "../context/AuthContext";
 import { useAnalytics } from "../hooks/useAnalytics";
-import { analyticsMoney, analyticsMonthLabel, analyticsDateLabel, currentAnalyticsMonth } from "../helpers/analyticsFormatting";
-import AnalyticsChangeBadge from "./AnalyticsChangeBadge";
+import { customStyles } from "../helpers/selectStyling";
+import {
+  analyticsFullDateLabel,
+  analyticsUnambiguousRangeLabel,
+  canShiftAnalyticsForward,
+  computePresetRange,
+  currentAnalyticsMonth,
+  fullMonthSpan,
+  monthLastDayKey,
+  shiftAnalyticsPeriod,
+} from "../helpers/analyticsFormatting";
+import type {
+  AnalyticsCompareMode,
+  AnalyticsPreset,
+  AnalyticsQuery,
+  AnalyticsTab,
+} from "../types/analytics";
+import AnalyticsOverviewTab from "./AnalyticsOverviewTab";
+import AnalyticsRevenueTab from "./AnalyticsRevenueTab";
+import AnalyticsOccupancyTab from "./AnalyticsOccupancyTab";
+import AnalyticsChannelsTab from "./AnalyticsChannelsTab";
 import "./Home.css";
 import "./Analytics.css";
+
+const PRESET_OPTIONS: {
+  id: Exclude<AnalyticsPreset, "month">;
+  label: string;
+}[] = [
+  { id: "this_month", label: "เดือนนี้" },
+  { id: "last_month", label: "เดือนที่แล้ว" },
+  { id: "last_3m", label: "3 เดือนล่าสุด" },
+  { id: "last_6m", label: "6 เดือนล่าสุด" },
+  { id: "last_12m", label: "12 เดือนล่าสุด" },
+  { id: "ytd", label: "ตั้งแต่ต้นปี (YTD)" },
+  { id: "custom", label: "กำหนดช่วงวันที่เอง" },
+];
+const MONTH_RANGE_LABEL = { id: "month", label: "รายเดือน" };
+
+const COMPARE_OPTIONS: { id: AnalyticsCompareMode; label: string }[] = [
+  { id: "previous", label: "เทียบช่วงเวลาก่อนหน้า" },
+  { id: "yoy", label: "เทียบช่วงเดียวกันปีที่แล้ว" },
+  { id: "none", label: "ไม่เปรียบเทียบ" },
+];
+
+const TAB_OPTIONS: { id: AnalyticsTab; label: string; icon: string }[] = [
+  { id: "overview", label: "ภาพรวม", icon: "bx-grid" },
+  { id: "revenue", label: "รายได้", icon: "bx-wallet" },
+  { id: "occupancy", label: "ห้องพัก", icon: "bx-bed" },
+  { id: "channels", label: "ช่องทางและแขก", icon: "bx-group" },
+];
+
+const dateDiffDays = (startDate: string, endDate: string) => {
+  const start = Date.parse(`${startDate}T00:00:00+07:00`);
+  const end = Date.parse(`${endDate}T00:00:00+07:00`);
+  if (Number.isNaN(start) || Number.isNaN(end)) return 0;
+  return Math.round((end - start) / 86400000) + 1;
+};
+
+const isReportDate = (value: string) => {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    value < "1901-01-01" ||
+    value > "9997-12-31"
+  ) {
+    return false;
+  }
+  const date = new Date(`${value}T00:00:00Z`);
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+};
+
+type ToolbarOption = { id: string; label: string };
+const sharedSelectStyles = customStyles<ToolbarOption>();
+const periodSelectStyles: typeof sharedSelectStyles = {
+  ...sharedSelectStyles,
+  control: (provided, state) => ({
+    ...sharedSelectStyles.control?.(provided, state),
+    minHeight: "2.75rem",
+    padding: "0.25rem 0.5rem",
+    borderRadius: "0.5rem",
+    border: 0,
+    background: state.menuIsOpen ? "var(--light-background)" : "transparent",
+    boxShadow: "none",
+    cursor: "pointer",
+    "&:hover": { background: "var(--light-background)" },
+  }),
+  valueContainer: (provided, state) => ({
+    ...sharedSelectStyles.valueContainer?.(provided, state),
+    gap: 0,
+    padding: "0.2rem 0.1rem",
+    overflow: "visible",
+  }),
+  singleValue: (provided, state) => ({
+    ...sharedSelectStyles.singleValue?.(provided, state),
+    whiteSpace: "normal",
+    overflow: "visible",
+    textOverflow: "clip",
+    overflowWrap: "anywhere",
+    lineHeight: 1.55,
+  }),
+  dropdownIndicator: (provided) => ({
+    ...provided,
+    color: "var(--analytics-muted)",
+    padding: "0.2rem 0.1rem 0.2rem 0.25rem",
+  }),
+  menu: (provided, state) => ({
+    ...sharedSelectStyles.menu?.(provided, state),
+    left: 0,
+    width: "max-content",
+    minWidth: "13rem",
+    maxWidth: "calc(100vw - 2rem)",
+  }),
+};
+
+const comparisonSelectStyles: typeof sharedSelectStyles = {
+  ...periodSelectStyles,
+  menu: (provided, state) => ({
+    ...periodSelectStyles.menu?.(provided, state),
+    left: "auto",
+    right: 0,
+  }),
+};
 
 const Analytics = () => {
   usePageTitle("HostelFlow · Analytics");
   const { user } = useAuth();
-  const [month, setMonth] = useState(currentAnalyticsMonth);
-  const { data, loading, error, refresh } = useAnalytics(month, Boolean(user?.admin));
-  const monthLabel = analyticsMonthLabel(month);
-  const previousLabel = data ? analyticsMonthLabel(data.previousMonth) : "";
-  const stats = data ? [
-    { label: "Stay Revenue", value: analyticsMoney(data.stats.stayRevenue), change: data.stats.changes.stayRevenue, helper: "Expected Stay Revenue รวมค่าห้องและบริการ หลังปรับปรุง" },
-    { label: "Outstanding Balance", value: analyticsMoney(data.stats.outstandingBalance), change: data.stats.changes.outstandingBalance, lowerIsBetter: true, helper: "ยอดที่ยังค้างชำระของรายการรายได้ในเดือนที่เลือก" },
-    { label: "Occupancy", value: `${data.stats.occupancy.toFixed(1)}%`, change: data.stats.changes.occupancy, unit: "pts" as const, helper: "สัดส่วนความจุที่จองไว้ต่อคืน" },
-    { label: "RevPAB", value: analyticsMoney(data.stats.revpab), change: data.stats.changes.revpab, helper: "รายได้ค่าห้องสุทธิ ÷ (จำนวนเตียงพร้อมขาย × จำนวนวัน)" },
-    { label: "Forward Occupancy", value: `${data.stats.forwardOccupancy.toFixed(1)}%`, change: null, comparison: analyticsMonthLabel(data.nextMonth), helper: "อัตราเข้าพักเดือนถัดไป จากข้อมูลที่มีอยู่ขณะนี้" },
-  ] : [];
-  const selectMonth = (next: string) => {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(next) || next < "1901-01" || next > "9997-12") return;
-    setRevenueDetail(null);
-    setMonth(next);
+  const compactMonth = useMediaQuery("(max-width: 520px)");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab =
+    TAB_OPTIONS.find(({ id }) => id === searchParams.get("section"))?.id ??
+    "overview";
+  const linkedStart = searchParams.get("startDate") ?? "";
+  const linkedEnd = searchParams.get("endDate") ?? "";
+  const hasLinkedRange =
+    isReportDate(linkedStart) &&
+    isReportDate(linkedEnd) &&
+    linkedStart <= linkedEnd &&
+    dateDiffDays(linkedStart, linkedEnd) <= 366;
+  const linkedPreset = searchParams.get("preset");
+  const preset =
+    linkedPreset === "month"
+      ? "month"
+      : (PRESET_OPTIONS.find(({ id }) => id === linkedPreset)?.id ??
+        (hasLinkedRange ? "custom" : "this_month"));
+  const presetOption = PRESET_OPTIONS.find(({ id }) => id === preset) ?? null;
+  const { startDate, endDate } = hasLinkedRange
+    ? { startDate: linkedStart, endDate: linkedEnd }
+    : computePresetRange(preset === "custom" ? "this_month" : preset);
+  const selectedMonth =
+    fullMonthSpan(startDate, endDate) === 1 ? startDate.slice(0, 7) : "";
+  const compareOptions = useMemo(
+    () =>
+      COMPARE_OPTIONS.map((option) =>
+        option.id === "previous" && selectedMonth
+          ? { ...option, label: "เทียบเดือนก่อนหน้า" }
+          : option,
+      ),
+    [selectedMonth],
+  );
+  const compareOption =
+    compareOptions.find(({ id }) => id === searchParams.get("compare")) ??
+    compareOptions[0];
+  const compare = compareOption.id;
+  const rangeKey = `${preset}:${startDate}:${endDate}`;
+  const [draft, setDraft] = useState<{
+    key: string;
+    start: string;
+    end: string;
+    error: string;
+  }>();
+  const {
+    start: customStart,
+    end: customEnd,
+    error: rangeError,
+  } = draft?.key === rangeKey
+    ? draft
+    : { start: startDate, end: endDate, error: "" };
+  const [revenueDetail, setRevenueDetail] = useState<{
+    groupKey?: string;
+  } | null>(null);
+
+  const query = useMemo<AnalyticsQuery>(
+    () => ({ preset, startDate, endDate, compare }),
+    [preset, startDate, endDate, compare],
+  );
+
+  const {
+    data,
+    loading,
+    isInitialLoading,
+    isRefreshing,
+    isStalePeriod,
+    error,
+    refresh,
+    prefetch,
+  } = useAnalytics(query, Boolean(user?.admin));
+
+  const selectedLabel = analyticsUnambiguousRangeLabel(startDate, endDate);
+  const displayedPeriodLabel = data?.period
+    ? analyticsUnambiguousRangeLabel(
+        data.period.requestedStartDate,
+        data.period.requestedEndDate,
+      )
+    : selectedLabel;
+  const latestMonth = currentAnalyticsMonth();
+  const previousPeriod = useMemo(
+    () => shiftAnalyticsPeriod(startDate, endDate, preset, -1),
+    [startDate, endDate, preset],
+  );
+  const nextPeriod = useMemo(
+    () => shiftAnalyticsPeriod(startDate, endDate, preset, 1),
+    [startDate, endDate, preset],
+  );
+  const canGoPrevious = isReportDate(previousPeriod.startDate);
+  const canGoNext = canShiftAnalyticsForward(endDate);
+
+  // Quietly prefetch the previous period once the active period settles so stepping back feels instant.
+  useEffect(() => {
+    if (!user?.admin || loading || !data || !canGoPrevious) return;
+    const timer = window.setTimeout(() => {
+      prefetch({ ...previousPeriod, compare });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    user?.admin,
+    loading,
+    data,
+    canGoPrevious,
+    previousPeriod,
+    compare,
+    prefetch,
+  ]);
+
+  const reportSearch = (
+    update: Partial<AnalyticsQuery> & { section?: AnalyticsTab },
+  ) => {
+    const nextParams = new URLSearchParams(searchParams);
+    const report = { section: activeTab, ...query, ...update };
+    for (const [key, value] of Object.entries(report))
+      nextParams.set(key, value);
+    return nextParams.toString();
   };
-  const [revenueDetail, setRevenueDetail] = useState<{ groupKey?: string } | null>(null);
-  const openRevenueBreakdown = (groupKey?: string) => setRevenueDetail({ groupKey });
+
+  const updateReport = (update: Partial<AnalyticsQuery>, replace = false) => {
+    setRevenueDetail(null);
+    setDraft(undefined);
+    setSearchParams(reportSearch(update), {
+      preventScrollReset: true,
+      replace,
+    });
+  };
+
+  const handlePresetChange = (nextPreset: AnalyticsPreset) => {
+    const nextRange =
+      nextPreset === "custom"
+        ? { startDate, endDate }
+        : computePresetRange(nextPreset);
+    updateReport({ ...nextRange, preset: nextPreset });
+  };
+
+  const handleNavigate = (direction: -1 | 1) => {
+    if (direction === -1 && canGoPrevious) updateReport(previousPeriod);
+    if (direction === 1 && canGoNext)
+      updateReport(shiftAnalyticsPeriod(startDate, endDate, preset, 1));
+  };
+
+  const handleMonthChange = (month: string) => {
+    updateReport({
+      preset: month === latestMonth ? "this_month" : "month",
+      startDate: `${month}-01`,
+      endDate: monthLastDayKey(month),
+    });
+  };
+
+  const applyCustomRange = (nextStart: string, nextEnd: string) => {
+    let validationError = "";
+    if (!isReportDate(nextStart) || !isReportDate(nextEnd)) {
+      validationError = "กรุณาเลือกวันเริ่มต้นและวันสิ้นสุดที่ถูกต้อง";
+    } else if (nextStart > nextEnd) {
+      validationError = "วันเริ่มต้นต้องไม่มากกว่าวันสิ้นสุด";
+    } else if (dateDiffDays(nextStart, nextEnd) > 366) {
+      validationError = "ช่วงวันที่ต้องไม่เกิน 366 วัน";
+    }
+    if (validationError) {
+      setDraft({
+        key: rangeKey,
+        start: nextStart,
+        end: nextEnd,
+        error: validationError,
+      });
+      return;
+    }
+    updateReport({ startDate: nextStart, endDate: nextEnd }, true);
+  };
+
+  const openRevenueBreakdown = (groupKey?: string) => {
+    setRevenueDetail({ groupKey });
+  };
   const closeRevenueBreakdown = () => setRevenueDetail(null);
+
+  const isCurrentMonthView = Boolean(data?.period.isCurrentMonth);
+  const drilldownStart = data?.period.startDate ?? startDate;
+  const drilldownEnd = data?.period.endDate ?? endDate;
+
+  const isEmptyPeriod =
+    data &&
+    data.period.hasCompletedDays &&
+    data.totalRevenue === 0 &&
+    data.stats.occupancy === 0 &&
+    data.channels.every((channel) => channel.bookings === 0) &&
+    data.dailyTrend.every((day) => day.occupancy === 0);
+
+  const showChangeBadges =
+    startDate !== `${latestMonth}-01` ||
+    endDate !== monthLastDayKey(latestMonth);
+  const periodControls = (
+    <div className="analytics__periodGroup">
+      <button
+        type="button"
+        className="analytics__navArrow"
+        onClick={() => handleNavigate(-1)}
+        onMouseEnter={() => {
+          if (canGoPrevious) prefetch({ ...previousPeriod, compare });
+        }}
+        onFocus={() => {
+          if (canGoPrevious) prefetch({ ...previousPeriod, compare });
+        }}
+        disabled={!canGoPrevious}
+        aria-label="ช่วงเวลาก่อนหน้า"
+        title="ช่วงเวลาก่อนหน้า"
+      >
+        <i
+          className="bx bx-caret-left"
+          aria-hidden="true"
+          style={{ color: "var(--primary-color)" }}
+        />
+      </button>
+
+      <MonthInput
+        className="analytics__monthPicker"
+        aria-label={`เลือกเดือน · ${selectedLabel}`}
+        title={selectedLabel}
+        value={selectedMonth}
+        displayFormat={compactMonth ? "MMM YYYY" : "MMMM YYYY"}
+        placeholder={selectedLabel}
+        min="1901-01"
+        max={latestMonth}
+        allowClear={false}
+        onChange={handleMonthChange}
+      />
+
+      <button
+        type="button"
+        className="analytics__navArrow"
+        onClick={() => handleNavigate(1)}
+        onMouseEnter={() => {
+          if (canGoNext) prefetch({ ...nextPeriod, compare });
+        }}
+        onFocus={() => {
+          if (canGoNext) prefetch({ ...nextPeriod, compare });
+        }}
+        disabled={!canGoNext}
+        aria-label="ช่วงเวลาถัดไป"
+        title={
+          canGoNext ? "ช่วงเวลาถัดไป" : "ไม่สามารถเลื่อนไปช่วงเวลาในอนาคตได้"
+        }
+      >
+        <i
+          className="bx bx-caret-right"
+          aria-hidden="true"
+          style={{ color: "var(--primary-color)" }}
+        />
+      </button>
+    </div>
+  );
 
   return (
     <main className="home analytics">
-      {revenueDetail && <Modal open className="home__modalCenter" onClose={closeRevenueBreakdown} aria-label={`รายละเอียดรายได้ ${monthLabel}`}>
-        <FinancialBreakdown
-          key={`${month}-${revenueDetail.groupKey || "all"}`}
-          mode="monthly"
-          month={month}
-          initialGroupKey={revenueDetail?.groupKey}
-          contextNote={`ข้อมูลจริง · ${monthLabel} · Expected Stay Revenue`}
+      {revenueDetail && (
+        <ModalRoot
+          open
           onClose={closeRevenueBreakdown}
-        />
-      </Modal>}
+          aria-label={`รายละเอียดรายได้ ${selectedLabel}`}
+        >
+          <FinancialBreakdown
+            key={`${drilldownStart}-${drilldownEnd}-${revenueDetail.groupKey || "all"}`}
+            mode="monthly"
+            startDate={drilldownStart}
+            inclusiveEndDate={drilldownEnd}
+            initialGroupKey={revenueDetail.groupKey}
+            monthOutlook={isCurrentMonthView}
+            contextNote={analyticsUnambiguousRangeLabel(drilldownStart, drilldownEnd)}
+            onClose={closeRevenueBreakdown}
+          />
+        </ModalRoot>
+      )}
+
       <PageHeader
-        title={`Analytics | ${monthLabel}`}
-        meta={<div className="analytics__pageMeta">
-          {user?.admin && <label className="analytics__monthControl">เดือน <MonthInput aria-label="เลือกเดือน Analytics" value={month} min="1901-01" max="9997-12" allowClear={false} onChange={selectMonth} /></label>}
-          <span>อัปเดตล่าสุด {data ? new Date(data.generatedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : "--:--"}</span>
-        </div>}
+        className="analytics__pageHeader"
+        title="Analytics"
         lastUpdated={data ? new Date(data.generatedAt) : null}
         onRefresh={user?.admin ? refresh : undefined}
       />
-      {!user?.admin && <p className="analytics__state" role="status">เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดู Analytics ได้</p>}
-      {user?.admin && error && <div className="analytics__state" role="alert">{error} <button type="button" onClick={() => void refresh().catch(() => {})}>ลองใหม่</button></div>}
-      {loading && <p className="analytics__state" role="status">กำลังโหลดข้อมูล Analytics…</p>}
-      {data && <div className="analytics__content" aria-busy={loading}>
-      {data.totalRevenue === 0 && data.channels.every((channel) => channel.bookings === 0) && data.dailyTrend.every((day) => day.occupancy === 0) && <p className="analytics__state" role="status">ยังไม่มีข้อมูลรายได้หรือการเข้าพักในเดือนนี้</p>}
-      <p className="analytics__basisNote">ข้อมูลรายเดือน · Expected Stay Revenue: ค่าห้องลงวันที่เริ่มเข้าพัก / เริ่มต่อคืน บริการลงวันที่ทำรายการ รวมยอดค้างชำระและหักรายการคืนเงินที่เกี่ยวข้อง · Occupancy คิดเต็มเดือนตามความจุ {data.capacity} เตียง</p>
-      <section
-        className="analytics__stats"
-        aria-label="ข้อมูล Analytics รายเดือน"
-      >
-        <div className="analytics__statsGrid">
-          {stats.map((stat) => (
-            <div
-              className={`analytics__statCard${stat.label === "Stay Revenue" ? " analytics__statCard--interactive" : ""}`}
-              key={stat.label}
-            >
-              {stat.label === "Stay Revenue" && (
-                <button className="analytics__cardTrigger" type="button" onClick={() => openRevenueBreakdown()} aria-label={`ดูรายละเอียดรายได้จริง ${monthLabel}`}>
-                  <i className="bx bx-chevron-right" aria-hidden="true" />
-                </button>
-              )}
-              <p className="analytics__statLabel" title={stat.helper}>{stat.label}</p>
-              <strong className="analytics__statValue">{stat.value}</strong>
-              <div className="analytics__comparison">
-                {stat.label !== "Forward Occupancy" && <AnalyticsChangeBadge value={stat.change} unit={stat.unit} lowerIsBetter={stat.lowerIsBetter} />}
-                <span className="analytics__change--versus">
-                  {stat.comparison || `vs ${previousLabel}` }
-                </span>
+
+      {!user?.admin && (
+        <p className="analytics__state" role="status">
+          เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดู Analytics ได้
+        </p>
+      )}
+
+      {user?.admin && (
+        <div className="analytics__reportControls">
+          <nav className="analytics__tabs" aria-label="หมวดหมู่ Analytics">
+            {TAB_OPTIONS.map((tab) => (
+              <Link
+                key={tab.id}
+                id={`analytics-tab-${tab.id}`}
+                to={{ search: reportSearch({ section: tab.id }) }}
+                aria-current={activeTab === tab.id ? "page" : undefined}
+                className="analytics__tabBtn"
+                preventScrollReset
+              >
+                <i className={`bx ${tab.icon}`} aria-hidden="true" />
+                <span>{tab.label}</span>
+              </Link>
+            ))}
+          </nav>
+
+          <div className="analytics__periodArea">
+            <div className="analytics__periodToolbar">
+              <MotionSelect<ToolbarOption>
+                className="analytics__rangeSelect"
+                aria-label="ช่วงเวลา"
+                options={PRESET_OPTIONS}
+                value={presetOption ?? MONTH_RANGE_LABEL}
+                getOptionValue={({ id }) => id}
+                onChange={(option) => {
+                  const nextPreset = PRESET_OPTIONS.find(
+                    ({ id }) => id === option?.id,
+                  );
+                  if (nextPreset) handlePresetChange(nextPreset.id);
+                }}
+                styles={periodSelectStyles}
+                isSearchable={false}
+                tabSelectsValue={false}
+              />
+              <div className="analytics__periodOptions">
+                {showChangeBadges && (
+                  <MotionSelect<ToolbarOption>
+                    className="analytics__comparisonSelect"
+                    aria-label="เลือกรูปแบบการเปรียบเทียบ"
+                    options={compareOptions}
+                    value={compareOption}
+                    getOptionValue={({ id }) => id}
+                    onChange={(option) => {
+                      const nextCompare = compareOptions.find(
+                        ({ id }) => id === option?.id,
+                      );
+                      if (nextCompare)
+                        updateReport({ compare: nextCompare.id });
+                    }}
+                    styles={comparisonSelectStyles}
+                    isSearchable={false}
+                    tabSelectsValue={false}
+                  />
+                )}
+                {periodControls}
               </div>
             </div>
-          ))}
-        </div>
-      </section>
-      <section
-        className="analytics__trendPanel"
-        aria-label="กราฟแนวโน้มรายได้และอัตราเข้าพัก"
-      >
-        <div className="analytics__chartHeader">
-          <div>
-            <h2>Stay Revenue &amp; Occupancy</h2>
+            {preset === "custom" && (
+              <div className="analytics__customRange">
+                <div className="analytics__dateField">
+                  <label htmlFor="analytics-custom-start">ตั้งแต่</label>
+                  <PreferredDateInput
+                    id="analytics-custom-start"
+                    value={customStart}
+                    max={customEnd || undefined}
+                    allowClear={false}
+                    aria-describedby={
+                      rangeError ? "analytics-range-error" : undefined
+                    }
+                    onChange={(value) => applyCustomRange(value, customEnd)}
+                  />
+                </div>
+                <div className="analytics__dateField">
+                  <label htmlFor="analytics-custom-end">ถึง</label>
+                  <PreferredDateInput
+                    id="analytics-custom-end"
+                    value={customEnd}
+                    min={customStart || undefined}
+                    allowClear={false}
+                    aria-describedby={
+                      rangeError ? "analytics-range-error" : undefined
+                    }
+                    onChange={(value) => applyCustomRange(customStart, value)}
+                  />
+                </div>
+                {rangeError && (
+                  <p
+                    id="analytics-range-error"
+                    className="analytics__rangeError"
+                    role="alert"
+                  >
+                    {rangeError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
-          <div className="analytics__trendLegend">
-            <span>
-              <i className="analytics__trendLegendBar" />
-              Stay Revenue รายวัน
-            </span>
-            <span>
-              <i className="analytics__trendLegendLine" />
-              Occupancy
-            </span>
-          </div>
         </div>
+      )}
+
+      {user?.admin && error && (
+        <div className="analytics__state analytics__state--error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => void refresh().catch(() => {})}>
+            ลองใหม่
+          </button>
+        </div>
+      )}
+
+      {isInitialLoading && <AnalyticsSkeleton />}
+
+      {data && (
         <div
-          className="analytics__chartWrapper"
-          role="img"
-          aria-label={`รายได้และอัตราเข้าพัก ${monthLabel}`}
+          className={`analytics__content hf-fadeIn ${isStalePeriod ? "analytics__content--stale" : ""}`.trim()}
+          role="region"
+          aria-labelledby={`analytics-tab-${activeTab}`}
+          aria-busy={isRefreshing}
         >
-          <ResponsiveContainer width="100%" height={260}>
-            <ComposedChart
-              data={data.dailyTrend}
-              barCategoryGap="28%"
-              margin={{ top: 12, right: 12, bottom: 0, left: 0 }}
-            >
-              <CartesianGrid
-                stroke="#e7e7e7"
-                strokeOpacity={0.65}
-                strokeDasharray="4 4"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="date"
-                tickFormatter={analyticsDateLabel}
-                minTickGap={28}
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "#777777", fontSize: 12 }}
-              />
-              <YAxis
-                yAxisId="revenue"
-                axisLine={false}
-                tickLine={false}
-                width={54}
-                tick={{ fill: "#777777", fontSize: 12 }}
-                tickFormatter={(value: number) => `฿${value / 1000}k`}
-              />
-              <YAxis
-                yAxisId="occupancy"
-                orientation="right"
-                axisLine={false}
-                tickLine={false}
-                width={42}
-                domain={[0, 100]}
-                tick={{ fill: "#777777", fontSize: 12 }}
-                tickFormatter={(value: number) => `${value}%`}
-              />
-              <Tooltip
-                contentStyle={{
-                  border: "none",
-                  borderRadius: "1rem",
-                  boxShadow: "var(--main-shadow)",
-                  fontSize: "1rem",
-                }}
-                labelFormatter={(date) => analyticsDateLabel(String(date))}
-                formatter={(value, name) => [
-                  name === "Daily Stay Revenue"
-                    ? `${Number(value).toLocaleString("en-US")} ฿`
-                    : `${value}%`,
-                  name === "Daily Stay Revenue"
-                    ? "รายได้จากการเข้าพัก"
-                    : "อัตราเข้าพัก",
-                ]}
-              />
-              <Bar
-                yAxisId="revenue"
-                dataKey="revenue"
-                name="Daily Stay Revenue"
-                fill="var(--analytics-revenue-color)"
-                fillOpacity={0.75}
-                stroke="none"
-                radius={[10, 10, 0, 0]}
-                maxBarSize={18}
-              />
-              <Line
-                yAxisId="occupancy"
-                type="monotone"
-                dataKey="occupancy"
-                name="Occupancy"
-                stroke="var(--analytics-occupancy-color)"
-                strokeWidth={3}
-                strokeLinecap="round"
-                dot={false}
-                activeDot={{ r: 5, fill: "var(--analytics-occupancy-color)" }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
+          {(isRefreshing ||
+            isStalePeriod ||
+            !data.period.hasCompletedDays ||
+            data.period.isCappedAtCompletedDay) && (
+            <div className="analytics__periodStatusBar">
+              {(!data.period.hasCompletedDays ||
+                data.period.isCappedAtCompletedDay) && (
+                <p className="analytics__periodStatus" role="status">
+                  {data.period.hasCompletedDays
+                    ? `ผลจริงถึง ${analyticsFullDateLabel(data.period.endDate)}`
+                    : "ยังไม่มีผลจริงในช่วงนี้"}
+                </p>
+              )}
+
+              {isRefreshing ? (
+                <ZoomiesLoader
+                  active={isRefreshing}
+                  width="md"
+                  delayMs={isStalePeriod ? 120 : 160}
+                  label={
+                    isStalePeriod
+                      ? `กำลังโหลด ${selectedLabel} · แสดงข้อมูล ${displayedPeriodLabel} ชั่วคราว`
+                      : "กำลังอัปเดตข้อมูล..."
+                  }
+                  className="analytics__refreshIndicator"
+                />
+              ) : isStalePeriod ? (
+                <span className="analytics__staleBadge" role="status">
+                  แสดงข้อมูลเดิม: {displayedPeriodLabel}
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          {isEmptyPeriod && !isStalePeriod && (
+            <p className="analytics__state" role="status">
+              ยังไม่มีข้อมูลรายได้หรือการเข้าพักในช่วงเวลานี้
+            </p>
+          )}
+
+          {activeTab === "overview" && (
+            <AnalyticsOverviewTab
+              data={data}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
+              periodLabel={displayedPeriodLabel}
+              onOpenRevenueBreakdown={openRevenueBreakdown}
+            />
+          )}
+          {activeTab === "revenue" && (
+            <AnalyticsRevenueTab
+              data={data}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
+              periodLabel={displayedPeriodLabel}
+              onOpenRevenueBreakdown={openRevenueBreakdown}
+            />
+          )}
+          {activeTab === "occupancy" && (
+            <AnalyticsOccupancyTab
+              data={data}
+              periodLabel={displayedPeriodLabel}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
+            />
+          )}
+          {activeTab === "channels" && (
+            <AnalyticsChannelsTab
+              data={data}
+              showChangeBadges={
+                data.period.requestedStartDate !== `${latestMonth}-01` ||
+                data.period.requestedEndDate !== monthLastDayKey(latestMonth)
+              }
+            />
+          )}
         </div>
-      </section>
-      <AnalyticsDetails data={data} onOpenRevenueBreakdown={openRevenueBreakdown} />
-      </div>}
+      )}
     </main>
   );
 };

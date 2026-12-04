@@ -1,7 +1,7 @@
+import { ModalSurface, ModalHeading, ModalFormGrid } from "./modal/AppModal";
 import { useEffect, useId, useState } from "react";
 import toast from "react-hot-toast";
 import ActionButton from "./ActionButton";
-import ModalCloseButton from "./ModalCloseButton";
 import "./CreateNewUser.css";
 import "../features/bookings/AddBooking.css";
 import "../features/bookings/Cancellation.css";
@@ -62,13 +62,12 @@ const CreateNewUser = ({
   };
 
   return (
-    <form className="addBooking__wrapper">
-      <ModalCloseButton onClick={onClose} />
-      <h1 className="addBooking__title">สร้างบัญชีผู้ใช้ใหม่</h1>
+    <ModalSurface as="form" spacing="relaxed" onClose={onClose}>
+      <ModalHeading>สร้างบัญชีผู้ใช้ใหม่</ModalHeading>
 
-      <div className="addBooking__grid">
+      <ModalFormGrid relaxed>
         <div>
-          <p className="addBooking__label">Username</p>
+          <p className="appModal__fieldLabel">Username</p>
           <input
             type="text"
             className="boxInput"
@@ -83,7 +82,7 @@ const CreateNewUser = ({
           {validationAttempted && !form.username && <p id={`${fieldId}-username-error`} className="formField__error">กรุณากรอก Username</p>}
         </div>
         <div>
-          <p className="addBooking__label">ชื่อ-นามสกุล</p>
+          <p className="appModal__fieldLabel">ชื่อ-นามสกุล</p>
           <input
             type="text"
             className="boxInput"
@@ -98,7 +97,7 @@ const CreateNewUser = ({
           {validationAttempted && !form.name && <p id={`${fieldId}-name-error`} className="formField__error">กรุณากรอกชื่อ-นามสกุล</p>}
         </div>
         <div>
-          <p className="addBooking__label">รหัสผ่าน</p>
+          <p className="appModal__fieldLabel">รหัสผ่าน</p>
           <input
             type="password"
             minLength={12}
@@ -114,7 +113,7 @@ const CreateNewUser = ({
           {validationAttempted && form.password.length < 12 && <p id={`${fieldId}-password-error`} className="formField__error">รหัสผ่านต้องมีอย่างน้อย 12 ตัวอักษร</p>}
         </div>
         <div>
-          <p className="addBooking__label">ยืนยันรหัสผ่าน</p>
+          <p className="appModal__fieldLabel">ยืนยันรหัสผ่าน</p>
           <input
             type="password"
             minLength={12}
@@ -130,7 +129,7 @@ const CreateNewUser = ({
           {validationAttempted && form.password !== confirmPassword && <p id={`${fieldId}-confirm-error`} className="formField__error">รหัสผ่านไม่ตรงกัน</p>}
         </div>
         <div>
-          <p className="addBooking__label">สิทธิ์ผู้ใช้</p>
+          <p className="appModal__fieldLabel">สิทธิ์ผู้ใช้</p>
           <div className="cancellation__segmentedControl createNewUser__roleToggle" role="group" aria-label="สิทธิ์ผู้ใช้">
             <button
               type="button"
@@ -158,12 +157,13 @@ const CreateNewUser = ({
             </button>
           </div>
         </div>
-      </div>
+      </ModalFormGrid>
       <ActionButton
         text="สร้างผู้ใช้"
         icon="bx-user-plus"
         highlight
-        disabled={submitting}
+        loading={submitting}
+        loadingLabel="กำลังสร้างผู้ใช้..."
         className="addBooking__submit"
         onClick={() =>
           toast.promise(submitHandler(), {
@@ -176,7 +176,7 @@ const CreateNewUser = ({
           })
         }
       />
-    </form>
+    </ModalSurface>
   );
 };
 

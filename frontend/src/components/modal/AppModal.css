@@ -1,0 +1,479 @@
+/* ==========================================================================
+   HostelFlow Centralized Modal System
+   Strict 3-width scale (compact 34rem | standard 50rem | wide 60rem),
+   1rem border-radius, whole-modal scroll, mobile-only close button (<= 760px),
+   and AddBooking-aligned form typography.
+   ========================================================================== */
+
+.appModalBackdrop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.appModal {
+  --app-modal-padding: 2rem;
+  --app-modal-gap: 1.5rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(50rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-width: 100%;
+  padding: var(--app-modal-padding);
+  gap: var(--app-modal-gap);
+  border-radius: 1rem;
+  background-color: var(--background);
+  box-shadow: var(--main-shadow);
+  outline: none;
+  scrollbar-color: #d4d4d4 transparent;
+  scrollbar-width: thin;
+}
+
+.appModal::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+.appModal::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.appModal::-webkit-scrollbar-thumb {
+  background-color: #d4d4d4;
+  border-radius: 999rem;
+}
+
+.appModal::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Strict 3-size width scale */
+.appModal--compact {
+  width: min(26rem, calc(100vw - 2rem));
+}
+
+.appModal--standard {
+  width: min(50rem, calc(100vw - 2rem));
+}
+
+.appModal--wide {
+  width: min(60rem, calc(100vw - 2rem));
+}
+
+/* Vertical rhythm variants */
+.appModal--spacing-tight {
+  --app-modal-gap: 1.25rem;
+}
+
+.appModal--spacing-relaxed {
+  --app-modal-gap: 2rem;
+}
+
+.appModal--block {
+  display: block;
+  --app-modal-gap: 0rem;
+}
+
+/* Keep stack children at their natural height so the sheet owns scrolling. */
+.appModal > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* Header */
+.appModal__header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.appModal__title {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 2rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.appModal--compact .appModal__title {
+  font-size: 1.2rem;
+  line-height: 1.35;
+}
+
+/* Body */
+.appModal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.appModal--spacing-relaxed > .appModal__body {
+  gap: 2rem;
+}
+
+.appModal--spacing-tight > .appModal__body {
+  gap: 1.25rem;
+}
+
+/* Standardized form typography (AddBooking baseline) */
+.appModal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.appModal__fieldLabel {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 400;
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+.appModal__field .appModal__fieldLabel {
+  margin-bottom: 0;
+}
+
+.appModal :where(label, legend) {
+  font-size: 1rem;
+}
+
+.appModal__helper {
+  margin: 0.5rem 0 0;
+  color: #6b7280;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+/* Responsive 2-column form grid */
+.appModal__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.appModal__grid--relaxed {
+  gap: 2rem;
+}
+
+.appModal__grid > * {
+  min-width: 0;
+}
+
+/* Joined split-input date range (AddBooking / Home standard) */
+.appModal__dateRange {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.appModal__dateLabels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.appModal__dateLabels label {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.appModal__dateInputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  min-width: 0;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: var(--main-shadow);
+}
+
+.appModal__dateInput {
+  min-width: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.appModal__dateInput:first-child {
+  border-right: 0.1rem solid #e8e8e8;
+}
+
+/* Summary card (DepositReturnReminder / Missing Passports pattern) */
+.appModal__summaryCard {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: 1.2rem;
+  background: var(--background);
+  box-shadow: var(--light-shadow);
+}
+
+.appModal__summaryCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.appModal__summaryEyebrow {
+  color: #777;
+  font-size: 0.92rem;
+}
+
+.appModal__summarySubtext {
+  color: #777;
+  font-size: 0.82rem;
+}
+
+.appModal__summaryValue {
+  color: var(--text);
+  font-size: 1.7rem;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.appModal__summaryIcon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  font-size: 1.4rem;
+}
+
+.appModal__summaryIcon--brand {
+  background: color-mix(in srgb, var(--primary-color) 12%, #fff);
+  color: var(--primary-color);
+}
+
+.appModal__summaryIcon--warning {
+  background: color-mix(in srgb, #f59e0b 14%, #fff);
+  color: #d97706;
+}
+
+.appModal__summaryIcon--danger {
+  background: color-mix(in srgb, var(--red) 12%, #fff);
+  color: var(--red);
+}
+
+.appModal__summaryIcon--success {
+  background: color-mix(in srgb, #10b981 12%, #fff);
+  color: #059669;
+}
+
+/* Inset list that scrolls with the sheet */
+.appModal__list {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  padding: 0.25rem 1.1rem 0.5rem;
+  margin: 0;
+  border-radius: 1.1rem;
+  background: var(--background);
+  box-shadow:
+    inset 0 0.35rem 0.65rem rgba(0, 0, 0, 0.03),
+    var(--light-shadow);
+}
+
+.appModal__listRow {
+  box-shadow: inset 0 -0.1rem 0 rgba(0, 0, 0, 0.05);
+}
+
+.appModal__listRow:last-child {
+  box-shadow: none;
+}
+
+.appModal__listItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  padding: 0.95rem 0.35rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color 0.14s ease;
+}
+
+.appModal__listItem--interactive {
+  cursor: pointer;
+}
+
+.appModal__listDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.appModal__listPrimary {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.appModal__listSecondary {
+  color: #777;
+  font-size: 0.82rem;
+}
+
+.appModal__listTrailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-align: right;
+  font-size: 0.88rem;
+  color: #777;
+}
+
+.appModal__listChevron {
+  font-size: 1.15rem;
+  color: #9ca3af;
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+
+@media (hover: hover) {
+  .appModal__listItem--interactive:hover {
+    background: var(--light-background);
+  }
+
+  .appModal__listItem--interactive:hover .appModal__listChevron {
+    color: var(--text);
+    transform: translateX(2px);
+  }
+}
+
+/* Notices & inline alerts */
+.appModal__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.appModal__notice > i {
+  font-size: 1.15rem;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.appModal__notice--info {
+  background: var(--light-background);
+  color: #4b5563;
+}
+
+.appModal__notice--info > i {
+  color: var(--primary-color);
+}
+
+.appModal__notice--warning {
+  background: color-mix(in srgb, #f59e0b 12%, #fff);
+  color: #854d0e;
+}
+
+.appModal__notice--warning > i {
+  color: #d97706;
+}
+
+.appModal__notice--danger {
+  background: var(--light-red);
+  color: var(--red);
+}
+
+.appModal__notice--danger > i {
+  color: var(--red);
+}
+
+/* Footer */
+.appModal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.appModal__footerFeedback {
+  width: 100%;
+}
+
+.appModal__footerFeedback:empty {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .appModalBackdrop {
+    align-items: flex-end;
+    padding: 0.5rem 0 0;
+  }
+
+  .appModal {
+    --app-modal-padding: 1.25rem;
+    width: 100%;
+    max-height: calc(100dvh - 0.5rem - env(safe-area-inset-top));
+    padding-bottom: calc(var(--app-modal-padding) + env(safe-area-inset-bottom));
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: var(--mobile-shadow-strong, var(--main-shadow));
+    scrollbar-width: none;
+  }
+
+  .appModal:not(.appModal--block) {
+    --app-modal-gap: 1.25rem;
+  }
+
+  .appModal::-webkit-scrollbar {
+    display: none;
+  }
+
+  .appModal > .modalCloseButton {
+    margin-bottom: calc(-1 * (var(--mobile-touch-target, 2.75rem) + var(--app-modal-gap)));
+  }
+
+  .appModal > .modalCloseButton + * {
+    padding-inline-end: calc(var(--mobile-touch-target, 2.75rem) + 0.5rem);
+    min-height: var(--mobile-touch-target, 2.75rem);
+  }
+
+  .appModal__title {
+    font-size: 1.35rem;
+  }
+
+  .appModal > .appModal__body {
+    gap: 1.25rem;
+  }
+
+  .appModal__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .appModal__footer > button {
+    min-height: var(--mobile-touch-target, 2.75rem);
+    justify-content: center;
+  }
+
+  .appModal__listItem {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+
+  .appModal__listTrailing {
+    text-align: start;
+  }
+}

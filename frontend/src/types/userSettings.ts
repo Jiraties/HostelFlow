@@ -3,10 +3,22 @@ import type { PaymentMethod, PlatformId } from "./bookingTypes";
 export type CalendarColorMode = "status" | "source";
 export type Density = "compact" | "comfortable" | "spacious";
 export type DateFormatPreference = "dd/MM/yyyy" | "d MMM yyyy";
+export type InitialPage =
+  | "/"
+  | "/analytics"
+  | "/arrivals"
+  | "/departures"
+  | "/calendar"
+  | "/master"
+  | "/documents"
+  | "/manage";
 export type SpreadsheetView = "arrivals" | "departures" | "master";
 export type SpreadsheetColumnOrders = Partial<Record<SpreadsheetView, string[]>>;
 
+const ADMIN_ONLY_INITIAL_PAGES = new Set<string>(["/analytics", "/manage"]);
+
 export interface UserSettings {
+  initialPage: InitialPage;
   calendarColorMode: CalendarColorMode;
   calendarDensity: Density;
   tableDensity: Density;
@@ -17,6 +29,7 @@ export interface UserSettings {
 }
 
 export const defaultUserSettings: UserSettings = {
+  initialPage: "/",
   calendarColorMode: "status",
   calendarDensity: "comfortable",
   tableDensity: "comfortable",
@@ -24,6 +37,16 @@ export const defaultUserSettings: UserSettings = {
   defaultPaymentMethod: "",
   dateFormat: "dd/MM/yyyy",
   spreadsheetColumnOrders: {},
+};
+
+export const resolveInitialPage = (
+  initialPage: InitialPage | undefined,
+  isAdmin: boolean,
+): InitialPage => {
+  const fallback: InitialPage = isAdmin ? "/analytics" : "/";
+  if (!initialPage) return fallback;
+  if (!isAdmin && ADMIN_ONLY_INITIAL_PAGES.has(initialPage)) return "/";
+  return initialPage;
 };
 
 export const normalizeUserSettings = (

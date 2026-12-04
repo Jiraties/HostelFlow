@@ -7,35 +7,146 @@ exports.getAnalytics = void 0;
 const transactionCorrections_1 = require("../services/transactionCorrections");
 const booking_1 = __importDefault(require("../models/booking"));
 const standaloneSale_1 = __importDefault(require("../models/standaloneSale"));
+const roomBlock_1 = __importDefault(require("../models/roomBlock"));
 const businessDateHelpers_1 = require("../helpers/businessDateHelpers");
-const expectedStayRevenueHelpers_1 = require("../helpers/expectedStayRevenueHelpers");
+const canonicalRevenue_1 = require("../helpers/canonicalRevenue");
+const analyticsPeriod_1 = require("../helpers/analyticsPeriod");
 const analytics_1 = require("../services/analytics");
 const getAnalytics = async (req, res) => {
     // Same financial visibility as the existing monthly revenue drilldown.
-    if (!req.user?.admin)
-        return res.status(403).json({ message: "เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดู Analytics ได้" });
-    const month = req.query.month === undefined ? (0, businessDateHelpers_1.businessDateKey)(new Date()).slice(0, 7) : req.query.month;
-    if (typeof month !== "string" || !(0, businessDateHelpers_1.businessMonthBounds)(month) || month < "1901-01" || month > "9997-12") {
-        return res.status(400).json({ message: "กรุณาระบุเดือนในรูปแบบ YYYY-MM" });
+    if (!req.user?.admin) {
+        return res
+            .status(403)
+            .json({ message: "เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดู Analytics ได้" });
     }
-    const { end } = (0, businessDateHelpers_1.businessMonthBounds)(month);
-    const { start } = (0, businessDateHelpers_1.businessMonthBounds)((0, businessDateHelpers_1.shiftBusinessMonth)(month, -1));
-    const nextMonthEnd = (0, businessDateHelpers_1.businessMonthBounds)((0, businessDateHelpers_1.shiftBusinessMonth)(month, 1)).end;
-    const outlookEnd = new Date(Math.max(end.getTime() + 90 * businessDateHelpers_1.BUSINESS_DAY_MS, nextMonthEnd.getTime()));
+    const rawStartDate = req.query.startDate;
+    const rawEndDate = req.query.endDate;
+    const rawMonth = req.query.month;
+    const rawCompare = req.query.compare;
+    const rawPreset = req.query.preset;
+    if (rawCompare !== undefined &&
+        rawCompare !== "previous" &&
+        rawCompare !== "yoy" &&
+        rawCompare !== "none") {
+        return res
+            .status(400)
+            .json({ message: "รูปแบบการเปรียบเทียบต้องเป็น previous, yoy หรือ none" });
+    }
+    const compare = rawCompare === "yoy" || rawCompare === "none" ? rawCompare : "previous";
+    if (rawPreset !== undefined &&
+        (typeof rawPreset !== "string" || !analyticsPeriod_1.ALLOWED_ANALYTICS_PRESETS.has(rawPreset))) {
+        return res
+            .status(400)
+            .json({ message: "รูปแบบช่วงเวลา (preset) ไม่ถูกต้อง" });
+    }
+    const preset = rawPreset;
+    let periodInput;
+    if (rawStartDate !== undefined || rawEndDate !== undefined) {
+        if (typeof rawStartDate !== "string" ||
+            typeof rawEndDate !== "string" ||
+            !(0, businessDateHelpers_1.isValidBusinessDateKey)(rawStartDate) ||
+            !(0, businessDateHelpers_1.isValidBusinessDateKey)(rawEndDate) ||
+            rawStartDate > rawEndDate ||
+            rawStartDate < "1901-01-01" ||
+            rawEndDate > "9997-12-31") {
+            return res
+                .status(400)
+                .json({ message: "กรุณาระบุช่วงวันที่ในรูปแบบ YYYY-MM-DD ที่ถูกต้อง" });
+        }
+        periodInput = {
+            startDate: rawStartDate,
+            endDate: rawEndDate,
+            preset,
+            compare,
+            enforceHistoricalCutoff: true,
+        };
+    }
+    else if (rawMonth !== undefined) {
+        if (typeof rawMonth !== "string" ||
+            !(0, businessDateHelpers_1.businessMonthBounds)(rawMonth) ||
+            rawMonth < "1901-01" ||
+            rawMonth > "9997-12") {
+            return res
+                .status(400)
+                .json({ message: "กรุณาระบุเดือนในรูปแบบ YYYY-MM" });
+        }
+        periodInput = {
+            month: rawMonth,
+            preset: preset ?? "month",
+            compare,
+            enforceHistoricalCutoff: true,
+        };
+    }
+    else {
+        periodInput = {
+            preset: preset ?? "last_month",
+            compare,
+            enforceHistoricalCutoff: true,
+        };
+    }
+    const now = new Date();
+    let period;
     try {
-        const [bookings, sales] = await Promise.all([
-            booking_1.default.find({ $or: [(0, expectedStayRevenueHelpers_1.expectedStayRevenueBookingQuery)(start, end), { roomStays: { $elemMatch: { from: { $lt: outlookEnd }, to: { $gt: start } } } }] })
-                .select("bookingId platformId status voided checkIn checkOut roomStays commercialSegments transactions transactionCorrections checkout")
-                .maxTimeMS(10000).lean(),
-            standaloneSale_1.default.find({ transactions: { $elemMatch: { type: { $in: expectedStayRevenueHelpers_1.EXPECTED_STAY_REVENUE_SERVICE_TYPES }, createdAt: { $gte: start, $lt: end } } } })
-                .select("saleId transactions transactionCorrections").maxTimeMS(10000).lean(),
-        ]);
-        const standaloneRecords = sales.map((sale) => ({ bookingId: sale.saleId, platformId: "WALK", checkIn: new Date(0), checkOut: new Date(0), transactions: (0, transactionCorrections_1.withEffectiveTransactions)(sale).transactions, saleId: sale.saleId, roomStays: [], commercialSegments: [], status: "checkedOut" }));
-        res.setHeader("Cache-Control", "no-store");
-        return res.json((0, analytics_1.buildAnalytics)([...bookings, ...standaloneRecords], [], month));
+        period = (0, analyticsPeriod_1.resolveAnalyticsPeriod)(periodInput, now);
     }
     catch {
-        return res.status(500).json({ message: "ไม่สามารถโหลดข้อมูล Analytics ได้ กรุณาลองใหม่อีกครั้ง" });
+        return res.status(400).json({
+            message: `ช่วงวันที่ไม่ถูกต้องหรือไม่สามารถเกิน ${analyticsPeriod_1.MAX_ANALYTICS_RANGE_DAYS} วันได้`,
+        });
+    }
+    const { requestedStart, requestedEnd, start, end, previousStart, previousEnd, liveCurrentMonth, liveOutlookEnd, legacyOutlookEnd, } = period;
+    const liveCurrentMonthStart = (0, businessDateHelpers_1.businessMonthBounds)(liveCurrentMonth).start;
+    const bookingOrConditions = [
+        (0, canonicalRevenue_1.canonicalRevenueBookingQuery)(requestedStart, requestedEnd),
+        { roomStays: { $elemMatch: { from: { $lt: legacyOutlookEnd }, to: { $gt: requestedStart } } } },
+        { roomStays: { $elemMatch: { from: { $lt: liveOutlookEnd }, to: { $gt: liveCurrentMonthStart } } } },
+        { checkIn: { $gte: requestedStart, $lt: requestedEnd } },
+    ];
+    const saleOrConditions = [
+        (0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(requestedStart, requestedEnd),
+    ];
+    if (previousStart && previousEnd) {
+        bookingOrConditions.push((0, canonicalRevenue_1.canonicalRevenueBookingQuery)(previousStart, previousEnd), { roomStays: { $elemMatch: { from: { $lt: previousEnd }, to: { $gt: previousStart } } } }, { checkIn: { $gte: previousStart, $lt: previousEnd } });
+        saleOrConditions.push((0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(previousStart, previousEnd));
+    }
+    try {
+        const [bookings, sales, blocks] = await Promise.all([
+            booking_1.default.find({ $or: bookingOrConditions })
+                .select("bookingId platformId status voided checkIn checkOut createdAt roomStays commercialSegments transactions transactionCorrections checkout cancellation resolution passport.nationality")
+                .maxTimeMS(15000)
+                .lean(),
+            standaloneSale_1.default.find({ $or: saleOrConditions })
+                .select("saleId transactions transactionCorrections")
+                .maxTimeMS(15000)
+                .lean(),
+            end > start
+                ? roomBlock_1.default.find({
+                    from: { $lt: end },
+                    to: { $gt: start },
+                })
+                    .select("roomId roomIds from to reason reasonType releasedAt")
+                    .maxTimeMS(10000)
+                    .lean()
+                : Promise.resolve([]),
+        ]);
+        const standaloneRecords = sales.map((sale) => ({
+            bookingId: sale.saleId,
+            platformId: "WALK",
+            checkIn: new Date(0),
+            checkOut: new Date(0),
+            transactions: (0, transactionCorrections_1.withEffectiveTransactions)(sale).transactions,
+            saleId: sale.saleId,
+            roomStays: [],
+            commercialSegments: [],
+            status: "checkedOut",
+        }));
+        res.setHeader("Cache-Control", "no-store");
+        return res.json((0, analytics_1.buildRangeAnalytics)([...bookings, ...standaloneRecords], blocks, periodInput, now));
+    }
+    catch {
+        return res
+            .status(500)
+            .json({ message: "ไม่สามารถโหลดข้อมูล Analytics ได้ กรุณาลองใหม่อีกครั้ง" });
     }
 };
 exports.getAnalytics = getAnalytics;

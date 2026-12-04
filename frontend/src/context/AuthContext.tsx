@@ -13,6 +13,7 @@ import {
   type UserSettings,
 } from "../types/userSettings";
 import { clearRecentBookings } from "../helpers/recentBookings";
+import { invalidateQueryCache } from "../helpers/queryCache";
 
 interface userType {
   userId?: string;
@@ -83,6 +84,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const logout = () => {
     clearRecentBookings(user?.userId);
+    invalidateQueryCache();
     setUser(null);
     setStaffNames({});
   };

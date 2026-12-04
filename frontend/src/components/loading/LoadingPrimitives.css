@@ -1,0 +1,218 @@
+/* Shared HostelFlow Loading Primitives (LDRS Squircle, Bouncy, Zoomies & Skeletons) */
+
+.hf-srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hf-loader {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-width: 0;
+  color: inherit;
+  line-height: 1;
+}
+
+.hf-loader--centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 9rem;
+  padding: 2rem 1.25rem;
+  text-align: center;
+}
+
+.hf-loader__label {
+  color: #6b7280;
+  font-size: 0.92rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.hf-loader--inverse .hf-loader__label {
+  color: #ffffff;
+}
+
+/* Bouncy processing loader */
+.hf-processing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.hf-processing--panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 1.75rem 1.25rem;
+  border-radius: 1rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+  text-align: center;
+}
+
+.hf-processing__message {
+  color: #4b5563;
+  font-size: 0.92rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.hf-processing--inverse .hf-processing__message {
+  color: #ffffff;
+}
+
+/* Zoomies background refresh indicator */
+.hf-refreshBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  max-width: 100%;
+  color: #727982;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.hf-refreshBar__track {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.hf-refreshBar__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Restrained HostelFlow Skeletons */
+.hf-skeleton {
+  display: block;
+  width: 100%;
+  height: 1rem;
+  border-radius: 0.5rem;
+  background-color: #eef1f4;
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.52) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: hfSkeletonShimmer 1.8s ease-in-out infinite;
+}
+
+.hf-skeleton--circle {
+  border-radius: 50%;
+}
+
+@keyframes hfSkeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Subtle content reveal after skeleton */
+.hf-fadeIn {
+  animation: hfFadeIn 180ms ease-out both;
+}
+
+@keyframes hfFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* App boot loader */
+.hf-bootScreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  width: 100%;
+  min-height: 100dvh;
+  background-color: var(--background);
+  padding: 2rem;
+}
+
+.hf-bootScreen__logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hf-bootScreen__logo img {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+/* Reduced-motion overrides for all approved LDRS presets & skeletons */
+@media (prefers-reduced-motion: reduce) {
+  .hf-skeleton {
+    animation: none;
+    background-image: none;
+  }
+
+  .hf-fadeIn {
+    animation: none;
+  }
+
+  /* Pause Squircle travel animation while keeping a calm visible arc */
+  .hf-loader .car_8b024f {
+    animation: none !important;
+    stroke-dasharray: 28, 72;
+    stroke-dashoffset: -12;
+  }
+
+  /* Pause Bouncy jump/morph animation while keeping calm visible dots */
+  .hf-processing .cube_568da8,
+  .hf-processing .cube__inner_37e6c8 {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .hf-processing .cube_568da8:nth-child(2) {
+    opacity: 0.65;
+  }
+
+  .hf-processing .cube_568da8:nth-child(3) {
+    opacity: 0.4;
+  }
+
+  /* Pause Zoomies sliding bar while keeping a calm centered progress segment */
+  .hf-refreshBar .inner_7e9787::after {
+    animation: none !important;
+    width: 48%;
+    transform: translateX(0) !important;
+    opacity: 0.7;
+  }
+}

@@ -1,3 +1,4 @@
+import { ModalSurface, ModalHeading, ModalFooter, ModalFormGrid } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useEffect, useMemo, useState } from "react";
 import Select from "../../components/MotionSelect";
@@ -5,7 +6,6 @@ import { type SingleValue } from "react-select";
 import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { API_URL } from "../../config/api";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
@@ -187,9 +187,8 @@ const Cancellation = ({
   };
 
   return (
-    <form className="cancellation__wrapper">
-      {onClose && <ModalCloseButton onClick={onClose} />}
-      <h1 className="addBooking__title">ยกเลิกการจอง</h1>
+    <ModalSurface as="form" spacing="relaxed" onClose={onClose}>
+      <ModalHeading>ยกเลิกการจอง</ModalHeading>
       {hasCashMovement && <CashShiftNudge />}
       {hasNonRefundableAdvance && (
         <div className="cancellation__advanceNotice">
@@ -205,9 +204,9 @@ const Cancellation = ({
       )}
 
       <section className="cancellation__section">
-        <div className="addBooking__grid">
+        <ModalFormGrid relaxed>
           <div>
-            <p className="addBooking__label">ประเภทการยกเลิก</p>
+            <p className="appModal__fieldLabel">ประเภทการยกเลิก</p>
             <Select<OptionType>
               styles={customStyles<OptionType>()}
               classNamePrefix="rs"
@@ -222,7 +221,7 @@ const Cancellation = ({
             />
           </div>
           <div>
-            <p className="addBooking__label">สถานะห้องหลังยกเลิก</p>
+            <p className="appModal__fieldLabel">สถานะห้องหลังยกเลิก</p>
             <div className="cancellation__segmentedControl" role="group" aria-label="สถานะห้องหลังยกเลิก">
               <button
                 type="button"
@@ -252,11 +251,11 @@ const Cancellation = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalFormGrid>
       </section>
 
       <section className="cancellation__section">
-        <p className="addBooking__label">สรุปยอดการยกเลิก</p>
+        <p className="appModal__fieldLabel">สรุปยอดการยกเลิก</p>
         <div className="cancellation__paymentConfirmation">
           <div className="cancellation__paymentConfirmationList">
             {hasReceivedPayment ? (
@@ -308,12 +307,13 @@ const Cancellation = ({
         </div>
       </section>
 
-      <div className="cancellation__actions">
+      <ModalFooter className="cancellation__actions">
         <ActionButton
           text="ยืนยันการยกเลิก"
           icon="bx-calendar-x"
           highlight
-          disabled={submitting}
+          loading={submitting}
+          loadingLabel="กำลังยกเลิกการจอง..."
           onClick={() =>
             toast.promise(submitHandler(), {
               loading: `กำลังยกเลิกการจองของ ${booking.name}`,
@@ -324,8 +324,8 @@ const Cancellation = ({
             })
           }
         />
-      </div>
-    </form>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

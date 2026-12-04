@@ -27,20 +27,35 @@ export const getAuthCookieOptions = () => ({
   path: "/",
 });
 
-const normalizeUserSettings = (settings?: Partial<UserSettings>) => ({
-  calendarColorMode:
-    settings?.calendarColorMode || defaultUserSettings.calendarColorMode,
-  calendarDensity: settings?.calendarDensity || defaultUserSettings.calendarDensity,
-  tableDensity: settings?.tableDensity || defaultUserSettings.tableDensity,
-  defaultPlatformId:
-    settings?.defaultPlatformId ?? defaultUserSettings.defaultPlatformId,
-  defaultPaymentMethod:
-    settings?.defaultPaymentMethod ?? defaultUserSettings.defaultPaymentMethod,
-  dateFormat: settings?.dateFormat || defaultUserSettings.dateFormat,
-  spreadsheetColumnOrders:
-    settings?.spreadsheetColumnOrders ||
-    defaultUserSettings.spreadsheetColumnOrders,
-});
+const ADMIN_ONLY_INITIAL_PAGES = new Set(["/analytics", "/manage"]);
+
+const normalizeUserSettings = (
+  settings?: Partial<UserSettings>,
+  isAdmin = false,
+) => {
+  const fallbackInitialPage = isAdmin ? "/analytics" : "/";
+  const rawInitialPage = settings?.initialPage || fallbackInitialPage;
+  const initialPage =
+    !isAdmin && ADMIN_ONLY_INITIAL_PAGES.has(rawInitialPage)
+      ? "/"
+      : rawInitialPage;
+
+  return {
+    initialPage,
+    calendarColorMode:
+      settings?.calendarColorMode || defaultUserSettings.calendarColorMode,
+    calendarDensity: settings?.calendarDensity || defaultUserSettings.calendarDensity,
+    tableDensity: settings?.tableDensity || defaultUserSettings.tableDensity,
+    defaultPlatformId:
+      settings?.defaultPlatformId ?? defaultUserSettings.defaultPlatformId,
+    defaultPaymentMethod:
+      settings?.defaultPaymentMethod ?? defaultUserSettings.defaultPaymentMethod,
+    dateFormat: settings?.dateFormat || defaultUserSettings.dateFormat,
+    spreadsheetColumnOrders:
+      settings?.spreadsheetColumnOrders ||
+      defaultUserSettings.spreadsheetColumnOrders,
+  };
+};
 
 const sanitizeUser = (user: {
   _id: unknown;
@@ -63,13 +78,23 @@ const sanitizeUser = (user: {
     admin: user.admin,
     active: user.active !== false,
     profilePictureUrl: user.profilePictureUrl || "/uploads/default.jpg",
-    settings: normalizeUserSettings(settings),
+    settings: normalizeUserSettings(settings, Boolean(user.admin)),
   };
 };
 
 type ScalarUserSetting = Exclude<keyof UserSettings, "spreadsheetColumnOrders">;
 
 const settingsOptions = {
+  initialPage: [
+    "/",
+    "/analytics",
+    "/arrivals",
+    "/departures",
+    "/calendar",
+    "/master",
+    "/documents",
+    "/manage",
+  ],
   calendarColorMode: ["status", "source"],
   calendarDensity: ["compact", "comfortable", "spacious"],
   tableDensity: ["compact", "comfortable", "spacious"],
@@ -106,7 +131,10 @@ const normalizeSpreadsheetColumnOrders = (
   return orders;
 };
 
-const normalizeSettingsUpdate = (body: Partial<UserSettings>) => {
+const normalizeSettingsUpdate = (
+  body: Partial<UserSettings>,
+  isAdmin: boolean,
+) => {
   const updates: Partial<UserSettings> = {};
 
   (Object.keys(settingsOptions) as ScalarUserSetting[]).forEach((key) => {
@@ -115,6 +143,14 @@ const normalizeSettingsUpdate = (body: Partial<UserSettings>) => {
 
     if (!settingsOptions[key].includes(value)) {
       throw new Error("ค่าการตั้งค่าไม่ถูกต้อง");
+    }
+
+    if (
+      key === "initialPage" &&
+      !isAdmin &&
+      ADMIN_ONLY_INITIAL_PAGES.has(String(value))
+    ) {
+      throw new Error("ไม่สามารถเลือกหน้าเริ่มต้นสำหรับผู้ดูแลระบบได้");
     }
 
     updates[key] = value as never;
@@ -402,7 +438,10 @@ export const updateMySettings = async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ message: "Unauthorized" });
 
-    const updates = normalizeSettingsUpdate(req.body || {});
+    const updates = normalizeSettingsUpdate(
+      req.body || {},
+      Boolean(req.user.admin),
+    );
 
     if (Object.keys(updates).length === 0) {
       const user = await User.findById(req.user.userId).select(

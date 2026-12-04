@@ -67,6 +67,7 @@ const transactionCorrections_1 = require("../services/transactionCorrections");
 const passportData_1 = require("../services/passportData");
 const resolveRetirement_1 = require("../config/resolveRetirement");
 const expectedStayRevenueHelpers_1 = require("../helpers/expectedStayRevenueHelpers");
+const canonicalRevenue_1 = require("../helpers/canonicalRevenue");
 const refundEntitlement_1 = require("../services/refundEntitlement");
 dotenv_1.default.config();
 const ACTIVE_ROOM_INVENTORY = (0, roomInventory_1.activeRoomInventory)();
@@ -1069,10 +1070,8 @@ const getAdminDashboardStats = async (req, res) => {
             booking_1.default.find({
                 "transactions.createdAt": { $gte: startOfMonth, $lt: startOfNextMonth },
             }).select("transactions transactionCorrections").lean(),
-            standaloneSale_1.default.find({
-                "transactions.createdAt": { $gte: startOfMonth, $lt: startOfNextMonth },
-            }).select("saleId customerName transactions createdBy").lean(),
-            booking_1.default.find((0, expectedStayRevenueHelpers_1.expectedStayRevenueBookingQuery)(startOfMonth, startOfNextMonth)).select("bookingId name platformId staffUsername status voided checkIn checkOut commercialSegments transactions transactionCorrections").lean(),
+            standaloneSale_1.default.find((0, canonicalRevenue_1.canonicalRevenueStandaloneSaleQuery)(startOfMonth, startOfNextMonth)).select("saleId customerName transactions transactionCorrections createdBy").lean(),
+            booking_1.default.find((0, canonicalRevenue_1.canonicalRevenueBookingQuery)(startOfMonth, startOfNextMonth)).select("bookingId name platformId staffUsername status voided checkIn checkOut commercialSegments transactions transactionCorrections cancellation resolution").lean(),
             booking_1.default.find({
                 roomStays: {
                     $elemMatch: {
@@ -1131,6 +1130,7 @@ const getAdminDashboardStats = async (req, res) => {
                 checkOut: new Date(0),
                 status: "checkedOut",
                 transactions: sale.transactions || [],
+                transactionCorrections: sale.transactionCorrections || [],
                 staffUsername: sale.createdBy,
                 sourceType: "standaloneSale",
                 saleId: sale.saleId,
@@ -1147,25 +1147,16 @@ const getAdminDashboardStats = async (req, res) => {
         const esrByDate = new Map();
         for (let date = startOfMonth; date < startOfNextMonth; date = new Date(date.getTime() + 86400000)) {
             esrByDate.set(formatLocalDateKey(date), {
-                grossRevenue: 0,
-                collectedRevenue: 0,
+                revenueSatang: 0,
+                collectedSatang: 0,
             });
         }
-        esrSummary.entries.forEach((entry) => {
-            const dateKey = formatLocalDateKey(entry.start);
-            const current = esrByDate.get(dateKey);
+        esrSummary.canonical.entries.forEach((entry) => {
+            const current = esrByDate.get(entry.revenueDateKey);
             if (!current)
                 return;
-            current.grossRevenue += entry.expectedRevenue;
-            current.collectedRevenue += entry.collectedRevenue;
-        });
-        esrSummary.serviceEntries.forEach((entry) => {
-            const dateKey = formatLocalDateKey(entry.start);
-            const current = esrByDate.get(dateKey);
-            if (!current)
-                return;
-            current.grossRevenue += entry.expectedRevenue;
-            current.collectedRevenue += entry.collectedRevenue;
+            current.revenueSatang += entry.amountSatang;
+            current.collectedSatang += entry.collectedSatang;
         });
         for (let date = getRevenueBucketStart(chartStart, revenueBucketSize); date < chartEnd; date = nextRevenueBucketStart(date, revenueBucketSize)) {
             const nextBucketStart = nextRevenueBucketStart(date, revenueBucketSize);
@@ -1206,8 +1197,8 @@ const getAdminDashboardStats = async (req, res) => {
         }));
         const esrSeries = Array.from(esrByDate.entries()).map(([date, revenue]) => ({
             date,
-            grossRevenue: Number(revenue.grossRevenue.toFixed(2)),
-            collectedRevenue: Number(revenue.collectedRevenue.toFixed(2)),
+            grossRevenue: (0, canonicalRevenue_1.fromSatang)(revenue.revenueSatang),
+            collectedRevenue: (0, canonicalRevenue_1.fromSatang)(revenue.collectedSatang),
         }));
         res.status(200).json({
             selectedMonth,
@@ -1239,19 +1230,15 @@ const MAX_MASTER_BOOKINGS_PAGE_SIZE = 200;
 const MAX_GLOBAL_MASTER_SEARCH_PAGE_SIZE = 50;
 const MIN_GLOBAL_MASTER_SEARCH_LENGTH = 3;
 const getMasterBookings = async (req, res) => {
-    const { from, to, search, name, bookingId, room, channel, status, page, limit, } = req.query;
+    const { from, to, anchor, direction, search, name, bookingId, room, channel, status, page, limit, } = req.query;
     const searchTerm = typeof search === "string" ? (0, bookingSearchHelpers_1.normalizeBookingSearchText)(search) : "";
     const hasSearch = searchTerm.length >= MIN_GLOBAL_MASTER_SEARCH_LENGTH;
     const hasAnyDate = Boolean(from || to);
     const hasDateRange = Boolean(from && to);
+    const masterDirection = direction === "backward" ? "backward" : "forward";
     if (searchTerm && !hasSearch) {
         return res.status(400).json({
             message: `กรุณาพิมพ์อย่างน้อย ${MIN_GLOBAL_MASTER_SEARCH_LENGTH} ตัวอักษรเพื่อค้นหาทุกช่วงเวลา`,
-        });
-    }
-    if (!hasSearch && !hasDateRange) {
-        return res.status(400).json({
-            message: "Please specify from and to dates",
         });
     }
     if (hasAnyDate && !hasDateRange) {
@@ -1263,8 +1250,18 @@ const getMasterBookings = async (req, res) => {
         ? new Date(`${from}T00:00:00`)
         : null;
     const toDate = hasDateRange ? new Date(`${to}T00:00:00`) : null;
+    const anchorDate = !hasSearch && !hasDateRange
+        ? typeof anchor === "string" && anchor.trim()
+            ? new Date(`${anchor.trim()}T00:00:00`)
+            : (() => {
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                return today;
+            })()
+        : null;
     if ((fromDate && Number.isNaN(fromDate.getTime())) ||
-        (toDate && Number.isNaN(toDate.getTime()))) {
+        (toDate && Number.isNaN(toDate.getTime())) ||
+        (anchorDate && Number.isNaN(anchorDate.getTime()))) {
         return res.status(400).json({ message: "Invalid date range" });
     }
     if (fromDate && toDate && fromDate > toDate) {
@@ -1289,6 +1286,12 @@ const getMasterBookings = async (req, res) => {
         if (fromDate && endOfToDate) {
             query.checkIn = { $lt: endOfToDate };
             query.checkOut = { $gt: fromDate };
+        }
+        else if (anchorDate) {
+            query.checkIn =
+                masterDirection === "backward"
+                    ? { $lt: anchorDate }
+                    : { $gte: anchorDate };
         }
         if (hasSearch) {
             andFilters.push({
@@ -1358,22 +1361,36 @@ const getMasterBookings = async (req, res) => {
         }
         if (andFilters.length > 0)
             query.$and = andFilters;
-        const bookingPage = await booking_1.default.find(query)
-            .sort(hasSearch && !hasDateRange
+        const sortOrder = hasSearch && !hasDateRange
             ? { checkIn: -1, checkOut: -1, name: 1, _id: -1 }
-            : { checkIn: 1, checkOut: 1, name: 1, _id: 1 })
-            .skip((currentPage - 1) * pageSize)
-            .limit(pageSize + 1)
-            .maxTimeMS(2000);
+            : anchorDate && masterDirection === "backward"
+                ? { checkIn: -1, checkOut: -1, name: -1, _id: -1 }
+                : { checkIn: 1, checkOut: 1, name: 1, _id: 1 };
+        const [bookingPage, hasPreviousDoc] = await Promise.all([
+            booking_1.default.find(query)
+                .sort(sortOrder)
+                .skip((currentPage - 1) * pageSize)
+                .limit(pageSize + 1)
+                .maxTimeMS(2000),
+            anchorDate && masterDirection === "forward" && currentPage === 1
+                ? booking_1.default.exists({
+                    ...query,
+                    checkIn: { $lt: anchorDate },
+                }).maxTimeMS(2000)
+                : Promise.resolve(null),
+        ]);
         const hasMore = bookingPage.length > pageSize;
         const bookings = hasMore ? bookingPage.slice(0, pageSize) : bookingPage;
         res.status(200).json({
             bookings,
-            scope: hasDateRange ? "range" : "all_dates",
+            scope: hasDateRange ? "range" : anchorDate ? "anchored" : "all_dates",
             pagination: {
                 page: currentPage,
                 pageSize,
                 hasMore,
+                ...(anchorDate && masterDirection === "forward" && currentPage === 1
+                    ? { hasPrevious: Boolean(hasPreviousDoc) }
+                    : {}),
             },
         });
     }

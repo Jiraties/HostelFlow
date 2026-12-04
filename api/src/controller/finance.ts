@@ -64,6 +64,11 @@ import {
   expectedStayRevenueBookingQuery,
   summarizeExpectedStayRevenue,
 } from "../helpers/expectedStayRevenueHelpers";
+import {
+  canonicalRevenueBookingQuery,
+  canonicalRevenueStandaloneSaleQuery,
+  type CanonicalRevenueGroup,
+} from "../helpers/canonicalRevenue";
 
 const sendDuplicateMutationResponse = (res: Response) =>
   res.status(409).json({
@@ -91,10 +96,21 @@ const stableStringify = (value: unknown): string => {
 const sha256 = (value: string) =>
   crypto.createHash("sha256").update(value).digest("hex");
 
-const expectedStayRevenueTransactionMeta: Partial<
-  Record<TransactionType, { label: string; color: string; icon: string }>
+const expectedStayRevenueTransactionMeta: Record<
+  string,
+  { label: string; color: string; icon: string }
 > = {
   roomCharge: { label: "ค่าห้อง", color: "#51d1dc", icon: "bx-bed-alt" },
+  noShowFee: {
+    label: "ค่าธรรมเนียม No-Show",
+    color: "#f59e0b",
+    icon: "bx-user-x",
+  },
+  cancellationFee: {
+    label: "ค่าธรรมเนียมยกเลิก",
+    color: "#f97316",
+    icon: "bx-calendar-x",
+  },
   depositKept: {
     label: "มัดจำที่แขกยอมเสีย",
     color: "#eab308",
@@ -234,6 +250,7 @@ const standaloneTransactionMeta = (source: Pick<booking, "bookingId">) => {
 
 type ExpectedStayRevenueBreakdownCategory = {
   type: TransactionType;
+  canonicalGroup?: CanonicalRevenueGroup;
   label: string;
   color: string;
   icon: string;
@@ -441,9 +458,7 @@ const getCorrectionReviewEventsForBusinessDate = async (
       },
     },
   })
-    .select(
-      "bookingId name staffUsername transactions transactionCorrections",
-    )
+    .select("bookingId name staffUsername transactions transactionCorrections")
     .lean<booking[]>();
 
   const transactions = bookings.flatMap((sourceBooking) => {
@@ -578,17 +593,29 @@ const getShiftTransactions = async (
       .lean(),
   ]);
 
-  const visibleAtClose = (correction: import("../models/booking").TransactionCorrection) =>
-    shift.status !== "closed" || !shift.endedAt || new Date(correction.correctedAt) <= new Date(shift.endedAt);
+  const visibleAtClose = (
+    correction: import("../models/booking").TransactionCorrection,
+  ) =>
+    shift.status !== "closed" ||
+    !shift.endedAt ||
+    new Date(correction.correctedAt) <= new Date(shift.endedAt);
   return [
-    ...bookings.map((booking) => withEffectiveTransactions({
-      ...booking,
-      transactionCorrections: (booking.transactionCorrections || []).filter(visibleAtClose),
-    })),
-    ...standaloneSales.map((sale) => standaloneSaleBookingView({
-      ...sale,
-      transactionCorrections: (sale.transactionCorrections || []).filter(visibleAtClose),
-    })),
+    ...bookings.map((booking) =>
+      withEffectiveTransactions({
+        ...booking,
+        transactionCorrections: (booking.transactionCorrections || []).filter(
+          visibleAtClose,
+        ),
+      }),
+    ),
+    ...standaloneSales.map((sale) =>
+      standaloneSaleBookingView({
+        ...sale,
+        transactionCorrections: (sale.transactionCorrections || []).filter(
+          visibleAtClose,
+        ),
+      }),
+    ),
   ].flatMap((booking) =>
     (booking.transactions || [])
       .filter((transaction) => transaction.cashShiftId === shiftId)
@@ -601,17 +628,24 @@ const getShiftTransactions = async (
   );
 };
 
-const correctionsForPhysicalCash = (corrections: TransactionCorrection[] = []) => {
+const correctionsForPhysicalCash = (
+  corrections: TransactionCorrection[] = [],
+) => {
   const firstHistoricalChange = new Map<string, number>();
   corrections.forEach((correction, index) => {
-    if (correction.historical && !firstHistoricalChange.has(correction.targetTransactionId)) {
+    if (
+      correction.historical &&
+      !firstHistoricalChange.has(correction.targetTransactionId)
+    ) {
       firstHistoricalChange.set(correction.targetTransactionId, index);
     }
   });
 
   // Later snapshots can carry amounts and payment methods from a historical correction.
-  return corrections.filter((correction, index) =>
-    index < (firstHistoricalChange.get(correction.targetTransactionId) ?? Infinity),
+  return corrections.filter(
+    (correction, index) =>
+      index <
+      (firstHistoricalChange.get(correction.targetTransactionId) ?? Infinity),
   );
 };
 
@@ -634,14 +668,22 @@ const getUnassignedCashTransactionsBetween = async (
   ]);
 
   return [
-    ...bookings.map((booking) => withEffectiveTransactions({
-      ...booking,
-      transactionCorrections: correctionsForPhysicalCash(booking.transactionCorrections),
-    })),
-    ...standaloneSales.map((sale) => standaloneSaleBookingView({
-      ...sale,
-      transactionCorrections: correctionsForPhysicalCash(sale.transactionCorrections),
-    })),
+    ...bookings.map((booking) =>
+      withEffectiveTransactions({
+        ...booking,
+        transactionCorrections: correctionsForPhysicalCash(
+          booking.transactionCorrections,
+        ),
+      }),
+    ),
+    ...standaloneSales.map((sale) =>
+      standaloneSaleBookingView({
+        ...sale,
+        transactionCorrections: correctionsForPhysicalCash(
+          sale.transactionCorrections,
+        ),
+      }),
+    ),
   ].flatMap((booking) =>
     (booking.transactions || [])
       .filter((transaction) => {
@@ -825,8 +867,8 @@ const getCashPositionForDate = async (
     Math.abs(unassignedMovements.operatingCashOut) > 0;
   const permissionAllowed = Boolean(
     finalShift &&
-      viewer?.username &&
-      (viewer.admin || finalShift.closedBy === viewer.username),
+    viewer?.username &&
+    (viewer.admin || finalShift.closedBy === viewer.username),
   );
   const recoveryDenial = !finalShift
     ? null
@@ -836,25 +878,25 @@ const getCashPositionForDate = async (
           message: "การเปิดกะอีกครั้งถูกปิดใช้งานชั่วคราว",
         }
       : !isCurrentBusinessDate
-      ? {
-          code: "PAST_BUSINESS_DATE",
-          message: "เปิดกะได้เฉพาะวันทำการกรุงเทพปัจจุบัน",
-        }
-      : activeShift
-        ? { code: "OPEN_SHIFT_EXISTS", message: "มีกะเงินสดเปิดอยู่แล้ว" }
-        : String(latestShift?._id) !== String(finalShift._id)
-          ? { code: "NOT_LATEST_SHIFT", message: "กะนี้ไม่ใช่กะล่าสุดของวัน" }
-          : hasUnassignedOperatingCash
-            ? {
-                code: "UNASSIGNED_CASH_ACTIVITY",
-                message: "พบรายการเงินสดนอกกะหลังปิดยอด กรุณาตรวจสอบก่อน",
-              }
-            : !permissionAllowed
+        ? {
+            code: "PAST_BUSINESS_DATE",
+            message: "เปิดกะได้เฉพาะวันทำการกรุงเทพปัจจุบัน",
+          }
+        : activeShift
+          ? { code: "OPEN_SHIFT_EXISTS", message: "มีกะเงินสดเปิดอยู่แล้ว" }
+          : String(latestShift?._id) !== String(finalShift._id)
+            ? { code: "NOT_LATEST_SHIFT", message: "กะนี้ไม่ใช่กะล่าสุดของวัน" }
+            : hasUnassignedOperatingCash
               ? {
-                  code: "FORBIDDEN",
-                  message: "เฉพาะผู้ปิดกะเดิมหรือเจ้าของเท่านั้นที่เปิดกะได้",
+                  code: "UNASSIGNED_CASH_ACTIVITY",
+                  message: "พบรายการเงินสดนอกกะหลังปิดยอด กรุณาตรวจสอบก่อน",
                 }
-              : null;
+              : !permissionAllowed
+                ? {
+                    code: "FORBIDDEN",
+                    message: "เฉพาะผู้ปิดกะเดิมหรือเจ้าของเท่านั้นที่เปิดกะได้",
+                  }
+                : null;
 
   return {
     businessDate: bounds.businessDate,
@@ -956,9 +998,30 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
   }).sort({
     shiftNumber: 1,
   });
-  const correctedBookings = await Booking.find({ "transactionCorrections.originalBusinessDate": bounds.businessDate }).select("bookingId transactionCorrections").lean();
-  const correctedSales = await StandaloneSale.find({ "transactionCorrections.originalBusinessDate": bounds.businessDate }).select("saleId transactionCorrections").lean();
-  const historicalCorrections = [...correctedBookings, ...correctedSales].flatMap((source) => (source.transactionCorrections || []).filter((c) => c.historical && c.originalBusinessDate === bounds.businessDate).map((c) => ({ ...c, sourceId: "bookingId" in source ? source.bookingId : source.saleId, sourceType: "bookingId" in source ? "booking" : "standaloneSale" })));
+  const correctedBookings = await Booking.find({
+    "transactionCorrections.originalBusinessDate": bounds.businessDate,
+  })
+    .select("bookingId transactionCorrections")
+    .lean();
+  const correctedSales = await StandaloneSale.find({
+    "transactionCorrections.originalBusinessDate": bounds.businessDate,
+  })
+    .select("saleId transactionCorrections")
+    .lean();
+  const historicalCorrections = [
+    ...correctedBookings,
+    ...correctedSales,
+  ].flatMap((source) =>
+    (source.transactionCorrections || [])
+      .filter(
+        (c) => c.historical && c.originalBusinessDate === bounds.businessDate,
+      )
+      .map((c) => ({
+        ...c,
+        sourceId: "bookingId" in source ? source.bookingId : source.saleId,
+        sourceType: "bookingId" in source ? "booking" : "standaloneSale",
+      })),
+  );
   const reopenCorrections = await CashShiftReopenCorrection.find({
     businessDate: bounds.businessDate,
   })
@@ -1012,9 +1075,31 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
 
   const auditShifts = await Promise.all(
     enrichedShifts.map(async (shift, index) => {
-      const subsequentCorrections = historicalCorrections.filter((c) => c.affectedCashShiftId === String(shift._id) && (!shift.endedAt || new Date(c.correctedAt) > new Date(shift.endedAt)));
-      const signedCash = (snapshot: { paymentMethod: string; amount: number; type: TransactionType }) => snapshot.paymentMethod === "Cash" ? snapshot.amount * (["depositRefund", "roomRefund", "cancellationRefund", "compensation"].includes(snapshot.type) ? -1 : 1) : 0;
-      const correctionCashDelta = subsequentCorrections.reduce((sum, c) => sum + signedCash(c.after) - signedCash(c.before), 0);
+      const subsequentCorrections = historicalCorrections.filter(
+        (c) =>
+          c.affectedCashShiftId === String(shift._id) &&
+          (!shift.endedAt || new Date(c.correctedAt) > new Date(shift.endedAt)),
+      );
+      const signedCash = (snapshot: {
+        paymentMethod: string;
+        amount: number;
+        type: TransactionType;
+      }) =>
+        snapshot.paymentMethod === "Cash"
+          ? snapshot.amount *
+            ([
+              "depositRefund",
+              "roomRefund",
+              "cancellationRefund",
+              "compensation",
+            ].includes(snapshot.type)
+              ? -1
+              : 1)
+          : 0;
+      const correctionCashDelta = subsequentCorrections.reduce(
+        (sum, c) => sum + signedCash(c.after) - signedCash(c.before),
+        0,
+      );
       const shiftTransactions = await getShiftTransactions(
         shift as { _id?: unknown; startedAt: Date; endedAt?: Date },
       );
@@ -1022,7 +1107,12 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
         transactionRequiresReview,
       );
       const warnings: CashAuditWarning[] = [];
-      if (subsequentCorrections.length) warnings.push({ code: "historical_correction", severity: "warning", message: "มีรายการแก้ไขหลังปิดกะ กรุณาตรวจสอบยอดต่างที่ปรับแล้ว" });
+      if (subsequentCorrections.length)
+        warnings.push({
+          code: "historical_correction",
+          severity: "warning",
+          message: "มีรายการแก้ไขหลังปิดกะ กรุณาตรวจสอบยอดต่างที่ปรับแล้ว",
+        });
       const operatingVariance = Number(shift.operatingVariance || 0);
       if (
         shift.status === "closed" &&
@@ -1034,8 +1124,7 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
           message: `เงินดำเนินงานต่าง ${formatCashAuditAmount(operatingVariance)} บาท`,
         });
       }
-      const isOperating =
-        shift.status === "open" && isCurrentBusinessDate;
+      const isOperating = shift.status === "open" && isCurrentBusinessDate;
       if (shift.status === "open" && !isOperating) {
         warnings.push({
           code: "open_shift",
@@ -1101,9 +1190,12 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
 
       return {
         ...cashShiftAuditView(shift),
-        subsequentCorrections, correctionCashDelta,
+        subsequentCorrections,
+        correctionCashDelta,
         adjustedExpectedCash: shift.operatingExpectedCash + correctionCashDelta,
-        adjustedVariance: Number(shift.operatingActualCash || 0) - (shift.operatingExpectedCash + correctionCashDelta),
+        adjustedVariance:
+          Number(shift.operatingActualCash || 0) -
+          (shift.operatingExpectedCash + correctionCashDelta),
         reopenCorrections: reopenCorrections
           .filter((correction) => correction.shiftId === String(shift._id))
           .map(cashShiftReopenCorrectionView),
@@ -1113,7 +1205,14 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
             ? "operating"
             : "complete",
         warnings,
-        auditResolution: subsequentCorrections.some((c) => !shift.auditResolution || new Date(c.correctedAt) > new Date(shift.auditResolution.reviewedAt)) ? undefined : shift.auditResolution,
+        auditResolution: subsequentCorrections.some(
+          (c) =>
+            !shift.auditResolution ||
+            new Date(c.correctedAt) >
+              new Date(shift.auditResolution.reviewedAt),
+        )
+          ? undefined
+          : shift.auditResolution,
         flaggedTransactions,
         handoff,
       };
@@ -1124,7 +1223,9 @@ const getCashShiftAuditForDate = async (businessDate?: string) => {
     businessDate: bounds.businessDate,
     threshold: CASH_VARIANCE_THRESHOLD,
     shifts: auditShifts,
-    unassignedCorrections: historicalCorrections.filter((c) => !c.affectedCashShiftId),
+    unassignedCorrections: historicalCorrections.filter(
+      (c) => !c.affectedCashShiftId,
+    ),
     gaps,
   };
 };
@@ -1138,6 +1239,7 @@ const addBreakdownTransaction = (
   paymentMethodLabel?: string,
   stayChargeKind?: "original" | "extension",
   stayStartDate?: string,
+  canonicalGroup?: CanonicalRevenueGroup,
 ) => {
   const meta = expectedStayRevenueTransactionMeta[transaction.type] || {
     label: transaction.type,
@@ -1148,6 +1250,7 @@ const addBreakdownTransaction = (
     categories.get(transaction.type) ||
     ({
       type: transaction.type,
+      canonicalGroup,
       label: meta.label,
       color: meta.color,
       icon: meta.icon,
@@ -1380,7 +1483,8 @@ const addPaymentMethodBreakdownTransaction = (
       transactions: [],
     } satisfies ExpectedStayRevenuePaymentMethodBreakdown);
 
-  existingPaymentMethod.total += amount;
+  existingPaymentMethod.total +=
+    direction === "out" ? -Math.abs(amount) : Math.abs(amount);
   existingPaymentMethod.transactionCount += 1;
   existingPaymentMethod.transactions.push({
     transactionId: options?.isAggregatePayment
@@ -1592,23 +1696,15 @@ export const getExpectedStayRevenueBreakdown = async (
     }
 
     const [bookingRecords, standaloneSales] = await Promise.all([
-      Booking.find(
-        expectedStayRevenueBookingQuery(bounds.start, bounds.end),
-      ).lean<booking[]>(),
-      StandaloneSale.find({
-        transactions: {
-          $elemMatch: {
-            type: { $in: EXPECTED_STAY_REVENUE_SERVICE_TYPES },
-            createdAt: { $gte: bounds.start, $lt: bounds.end },
-          },
-        },
-      }).lean(),
+      Booking.find(canonicalRevenueBookingQuery(bounds.start, bounds.end)).lean<
+        booking[]
+      >(),
+      StandaloneSale.find(
+        canonicalRevenueStandaloneSaleQuery(bounds.start, bounds.end),
+      ).lean(),
     ]);
     const summary = summarizeExpectedStayRevenue(
-      [
-        ...bookingRecords,
-        ...standaloneSales.map(standaloneSaleBookingView),
-      ],
+      [...bookingRecords, ...standaloneSales.map(standaloneSaleBookingView)],
       bounds.start,
       bounds.end,
     );
@@ -1648,6 +1744,7 @@ export const getExpectedStayRevenueBreakdown = async (
           undefined,
           undefined,
           stayStartDate,
+          "adjustments",
         );
       });
 
@@ -1661,12 +1758,13 @@ export const getExpectedStayRevenueBreakdown = async (
           undefined,
           undefined,
           stayStartDate,
+          "adjustments",
         );
       });
 
-      (Object.entries(entry.paymentAmounts) as Array<
-        [PaymentMethod, number]
-      >).forEach(([paymentMethod, amount]) => {
+      (
+        Object.entries(entry.paymentAmounts) as Array<[PaymentMethod, number]>
+      ).forEach(([paymentMethod, amount]) => {
         if (amount <= 0) return;
 
         const resolvedPayment = resolveSegmentPaymentTransaction(
@@ -1704,9 +1802,9 @@ export const getExpectedStayRevenueBreakdown = async (
         "in",
       );
 
-      (Object.entries(entry.paymentAmounts) as Array<
-        [PaymentMethod, number]
-      >).forEach(([paymentMethod, amount]) => {
+      (
+        Object.entries(entry.paymentAmounts) as Array<[PaymentMethod, number]>
+      ).forEach(([paymentMethod, amount]) => {
         if (amount <= 0) return;
 
         addPaymentMethodBreakdownTransaction(
@@ -1723,6 +1821,62 @@ export const getExpectedStayRevenueBreakdown = async (
         );
       });
     });
+
+    // Include canonical Other Revenue (no-show fees, cancellation fees, card surcharges)
+    // and non-segment Adjustments (cash rounding, standalone adjustments, kept deposits)
+    summary.canonical.entries
+      .filter(
+        (entry) =>
+          entry.group === "other" ||
+          (entry.group === "adjustments" && !entry.segment),
+      )
+      .forEach((entry) => {
+        const syntheticTx: transcation = entry.transaction ?? {
+          _id: entry.id,
+          type: entry.transactionType as TransactionType,
+          paymentMethod: entry.paymentMethod,
+          amount: Math.abs(entry.amount),
+          direction: entry.amount < 0 ? "out" : "in",
+          createdAt: entry.revenueDate,
+          createdBy: entry.createdBy,
+          note: entry.note,
+        };
+        const txTypeKey = entry.transactionType as TransactionType;
+        const targetMap = entry.amount < 0 ? reductions : categories;
+        addBreakdownTransaction(
+          targetMap,
+          { ...syntheticTx, type: txTypeKey },
+          entry.booking,
+          Math.abs(entry.amount),
+          entry.amount < 0 ? "out" : "in",
+          undefined,
+          undefined,
+          entry.revenueDateKey,
+          entry.group,
+        );
+
+        (
+          Object.entries(entry.paymentAmounts) as Array<[PaymentMethod, number]>
+        ).forEach(([paymentMethod, amount]) => {
+          if (amount === 0) return;
+          const dir =
+            paymentMethod === "Unpaid" ? "neutral" : amount < 0 ? "out" : "in";
+          addPaymentMethodBreakdownTransaction(
+            paymentMethods,
+            {
+              ...syntheticTx,
+              type: txTypeKey,
+              paymentMethod,
+              amount: Math.abs(amount),
+              direction: dir,
+            },
+            entry.booking,
+            Math.abs(amount),
+            dir,
+            { stayStartDate: entry.revenueDateKey },
+          );
+        });
+      });
 
     const finalizedCategories = finalizeBreakdownCategories(
       categories,
@@ -1753,6 +1907,10 @@ export const getExpectedStayRevenueBreakdown = async (
         grossRoomCharges: summary.grossRoomCharges,
         grossServiceRevenue: summary.grossServiceRevenue,
         expectedStayRevenue: summary.expectedStayRevenue,
+        totalRevenue: summary.canonical.totalRevenue,
+        accommodationRevenue: summary.canonical.accommodationRevenue,
+        otherRevenue: summary.canonical.byGroup.other,
+        adjustmentsRevenue: summary.canonical.byGroup.adjustments,
         collectedRevenue: summary.collectedRevenue,
         unpaidRevenue: summary.unpaidRevenue,
         reductions: summary.reductions,
@@ -1766,6 +1924,12 @@ export const getExpectedStayRevenueBreakdown = async (
             (sum, category) => sum + category.transactionCount,
             0,
           ),
+      },
+      canonicalBreakdown: {
+        totalRevenue: summary.canonical.totalRevenue,
+        accommodationRevenue: summary.canonical.accommodationRevenue,
+        byGroup: summary.canonical.byGroup,
+        byCategory: summary.canonical.byCategory,
       },
       categories: attachRevenueBreakdownStaffProfiles(
         finalizedCategories,
@@ -1870,22 +2034,22 @@ export const getTodayRevenueBreakdown = async (req: Request, res: Response) => {
         new Date(booking.checkIn) >= bounds.start &&
         new Date(booking.checkIn) < bounds.end;
 
-      if (
-        isTodayArrival &&
-        ["cancelled", "noShow"].includes(booking.status)
-      ) {
+      if (isTodayArrival && ["cancelled", "noShow"].includes(booking.status)) {
         const arrivalAmount = bookingTodayArrivalRevenueAmount(booking);
         const roomCharge = (booking.transactions || []).find(
           (transaction) => transaction.type === "roomCharge",
         );
 
         if (arrivalAmount > 0 && roomCharge) {
-          const stayStartDate = formatBusinessDateKey(new Date(booking.checkIn));
+          const stayStartDate = formatBusinessDateKey(
+            new Date(booking.checkIn),
+          );
           const resolvedArrivalPayment = resolveTodayArrivalPaymentTransaction(
             booking,
             roomCharge,
           );
-          const paymentMethod = resolvedArrivalPayment.transaction.paymentMethod;
+          const paymentMethod =
+            resolvedArrivalPayment.transaction.paymentMethod;
           const arrivalCategoryTransaction = {
             ...roomCharge,
             amount: arrivalAmount,
@@ -2312,7 +2476,8 @@ export const resolveCashShiftAudit = async (req: Request, res: Response) => {
       });
     }
 
-    if (cashShift.auditResolution) (cashShift.auditResolutionHistory ||= []).push(cashShift.auditResolution);
+    if (cashShift.auditResolution)
+      (cashShift.auditResolutionHistory ||= []).push(cashShift.auditResolution);
     cashShift.auditResolution = {
       note,
       reviewedBy: req.user.username,
@@ -2506,7 +2671,10 @@ export const reopenFinalCashShift = async (req: Request, res: Response) => {
     const reason = String(req.body.reason || "").trim();
     const expectedLedgerRevision = Number(req.body.expectedLedgerRevision);
     const idempotencyKey = req.get("Idempotency-Key")?.trim();
-    if (!Number.isInteger(expectedLedgerRevision) || expectedLedgerRevision < 0) {
+    if (
+      !Number.isInteger(expectedLedgerRevision) ||
+      expectedLedgerRevision < 0
+    ) {
       return res.status(400).json({
         error: "EXPECTED_LEDGER_REVISION_REQUIRED",
         message: "กรุณารีเฟรชข้อมูลกะเงินสดก่อนเปิดกะอีกครั้ง",
@@ -2565,9 +2733,9 @@ export const reopenFinalCashShift = async (req: Request, res: Response) => {
         const session = await mongoose.startSession();
         try {
           const transactionResult = await session.withTransaction(async () => {
-            const cashShift = await CashShift.findById(req.params.shiftId).session(
-              session,
-            );
+            const cashShift = await CashShift.findById(
+              req.params.shiftId,
+            ).session(session);
             if (!cashShift) {
               throw new CashShiftReopenValidationError(
                 404,
@@ -2756,7 +2924,9 @@ export const reopenFinalCashShift = async (req: Request, res: Response) => {
     return res.status(200).json(cashShiftReopenResponse(correction));
   } catch (err) {
     if (err instanceof CashShiftReopenValidationError) {
-      return res.status(err.status).json({ error: err.code, message: err.message });
+      return res
+        .status(err.status)
+        .json({ error: err.code, message: err.message });
     }
     if (
       err instanceof CashShiftMutationConflictError ||
@@ -2773,7 +2943,8 @@ export const reopenFinalCashShift = async (req: Request, res: Response) => {
       const operationKeyHash = sha256(
         `${username}:POST:/finance/cash-shifts/${req.params.shiftId}/reopen-final:${idempotencyKey}`,
       );
-      const existingOperation = await findReopenByOperationKey(operationKeyHash);
+      const existingOperation =
+        await findReopenByOperationKey(operationKeyHash);
       if (existingOperation) {
         const requestHash = sha256(
           stableStringify({
@@ -3282,7 +3453,9 @@ export const getReviewEventCount = async (req: Request, res: Response) => {
       getCorrectionReviewEventsForBusinessDate(),
     ]);
     if (!reconciliation || !correctionReviews) {
-      return res.status(500).json({ message: "Unable to resolve business date" });
+      return res
+        .status(500)
+        .json({ message: "Unable to resolve business date" });
     }
 
     const transactionReviewCount = reconciliation.transactions.reduce(
@@ -3333,9 +3506,7 @@ export const approveReviewEvent = async (req: Request, res: Response) => {
     const bookingId = String(req.params.bookingId);
     const transactionId = String(req.params.transactionId);
     const correctionId =
-      typeof req.query.correctionId === "string"
-        ? req.query.correctionId
-        : "";
+      typeof req.query.correctionId === "string" ? req.query.correctionId : "";
     const booking = await Booking.findOne({ bookingId });
 
     if (!booking) {

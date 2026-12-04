@@ -1,8 +1,7 @@
-import Modal from "./MotionModal";
+import { ModalSurface, ModalHeading, ModalFooter, ModalRoot,  } from "./modal/AppModal";
 import { useEffect, useId, useState } from "react";
 import toast from "react-hot-toast";
 import ActionButton from "./ActionButton";
-import ModalCloseButton from "./ModalCloseButton";
 import UnsavedChangesModal from "./UnsavedChangesModal";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
 import { requestUnsavedModalClose } from "../helpers/modalGuards";
@@ -79,10 +78,9 @@ const EditUserModal = ({
   };
 
   return (
-    <form className="addBooking__wrapper manageUserModal">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface as="form" onClose={onClose} className="manageUserModal">
       <div className="manageUserModal__header">
-        <h1 className="addBooking__title">แก้ไขผู้ใช้</h1>
+        <ModalHeading>แก้ไขผู้ใช้</ModalHeading>
         {isSelf && (
           <div className="manageUser__guardNote">
             <i className="bx bx-message-bubble-exclamation" />
@@ -95,7 +93,7 @@ const EditUserModal = ({
 
       <div className="manageUserModal__form">
         <div>
-          <p className="addBooking__label">ชื่อ-นามสกุล</p>
+          <p className="appModal__fieldLabel">ชื่อ-นามสกุล</p>
           <input
             type="text"
             className="boxInput"
@@ -109,7 +107,7 @@ const EditUserModal = ({
         </div>
 
         <div>
-          <p className="addBooking__label">สิทธิ์ผู้ใช้</p>
+          <p className="appModal__fieldLabel">สิทธิ์ผู้ใช้</p>
           <div className="cancellation__segmentedControl manageUser__toggle" role="group" aria-label="สิทธิ์ผู้ใช้">
             <button
               type="button"
@@ -140,7 +138,7 @@ const EditUserModal = ({
         </div>
 
         <div>
-          <p className="addBooking__label">สถานะบัญชี</p>
+          <p className="appModal__fieldLabel">สถานะบัญชี</p>
           <div className="cancellation__segmentedControl manageUser__toggle" role="group" aria-label="สถานะบัญชี">
             <button
               type="button"
@@ -172,7 +170,7 @@ const EditUserModal = ({
         </div>
       </div>
 
-      <div className="manageUserModal__actions">
+      <ModalFooter className="manageUserModal__actions">
         <ActionButton
           text="บันทึก"
           icon="bx-save"
@@ -189,8 +187,8 @@ const EditUserModal = ({
             })
           }
         />
-      </div>
-    </form>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 
@@ -228,17 +226,15 @@ const ResetPasswordModal = ({
   };
 
   return (
-    <form className="addBooking__wrapper manageUserModal">
-      <ModalCloseButton onClick={onClose} />
-      <h1 className="addBooking__title">รีเซ็ตรหัสผ่าน</h1>
-
+    <ModalSurface as="form" onClose={onClose} className="manageUserModal">
+      <ModalHeading>รีเซ็ตรหัสผ่าน</ModalHeading>
       <div className="manageUserModal__form">
         {/* <div className="manageUserModal__target">
           <p>{user.name}</p>
           <span>@{user.username}</span>
         </div> */}
         <div>
-          <p className="addBooking__label">รหัสผ่านใหม่</p>
+          <p className="appModal__fieldLabel">รหัสผ่านใหม่</p>
           <input
             type="password"
             minLength={12}
@@ -253,7 +249,7 @@ const ResetPasswordModal = ({
           {validationAttempted && password.length < 12 && <p id={`${fieldId}-password-error`} className="formField__error">รหัสผ่านต้องมีอย่างน้อย 12 ตัวอักษร</p>}
         </div>
         <div>
-          <p className="addBooking__label">ยืนยันรหัสผ่าน</p>
+          <p className="appModal__fieldLabel">ยืนยันรหัสผ่าน</p>
           <input
             type="password"
             minLength={12}
@@ -269,7 +265,7 @@ const ResetPasswordModal = ({
         </div>
       </div>
 
-      <div className="manageUserModal__actions">
+      <ModalFooter className="manageUserModal__actions">
         <ActionButton
           text="รีเซ็ตรหัสผ่าน"
           icon="bx-key"
@@ -286,8 +282,8 @@ const ResetPasswordModal = ({
             })
           }
         />
-      </div>
-    </form>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 
@@ -311,8 +307,7 @@ const ManageUser = ({
 
   return (
     <>
-      <div className="manageUser__wrapper">
-        <ModalCloseButton onClick={onClose} />
+      <ModalSurface layout="block" onClose={onClose}>
         <header className="manageUser__hero">
           <img
             className="manageUser__avatar"
@@ -321,7 +316,7 @@ const ManageUser = ({
           />
           <div className="manageUser__identity">
             <div className="manageUser__nameRow">
-              <h1 className="manageUser__name">{user.name}</h1>
+              <ModalHeading className="manageUser__name">{user.name}</ModalHeading>
               {user.admin && (
                 <span className="manageUser__chip manageUser__chip--admin">
                   Admin
@@ -408,11 +403,10 @@ const ManageUser = ({
             <RecentActivities userId={user.userId} />
           </section>
         </div>
-      </div>
+      </ModalSurface>
 
-      <Modal
+      <ModalRoot
         open={editModalIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             editModalIsDirty,
@@ -433,11 +427,10 @@ const ManageUser = ({
             />
           ) : null}
         </>
-      </Modal>
+      </ModalRoot>
 
-      <Modal
+      <ModalRoot
         open={passwordModalIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             passwordModalIsDirty,
@@ -457,10 +450,9 @@ const ManageUser = ({
             />
           ) : null}
         </>
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -470,7 +462,7 @@ const ManageUser = ({
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
+      </ModalRoot>
     </>
   );
 };

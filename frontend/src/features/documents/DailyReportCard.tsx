@@ -1,13 +1,23 @@
 import ActionButton from "../../components/ActionButton";
-import { Link } from "react-router";
 import {
   passportReadinessKind,
   type PassportReadiness,
 } from "./documentReports";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import { useState } from "react";
-import Modal from "../../components/MotionModal";
-import ModalCloseButton from "../../components/ModalCloseButton";
+import {
+  AppModal,
+  ModalFooter,
+  ModalHeader,
+  ModalList,
+  ModalListItem,
+  ModalSummaryCard,
+} from "../../components/modal/AppModal";
+import {
+  BouncyLoader,
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../../components/loading/LoadingPrimitives";
 
 type DailyReportCardProps = {
   id: string;
@@ -46,12 +56,13 @@ const DailyReportCard = ({
   const kind = passportReadinessKind(readiness);
   const data = readiness.data;
   const stateIcon = {
-    loading: "bx-loader-alt bx-spin",
+    loading: "",
     error: "bx-alert-circle",
     empty: "bx-calendar",
     incomplete: "bx-alert-triangle",
     ready: "bx-check",
   }[kind];
+  const isRefreshingReadiness = readiness.loading && Boolean(data);
   const statusText = {
     loading: "กำลังตรวจสอบข้อมูล Passport…",
     error: readiness.error || "ยังตรวจสอบข้อมูล Passport ไม่ได้",
@@ -94,7 +105,11 @@ const DailyReportCard = ({
           aria-live="polite"
           aria-busy={readiness.loading}
         >
-          <i className={`bx ${stateIcon}`} aria-hidden="true" />
+          {kind === "loading" ? (
+            <SquircleLoader size="sm" tone="brand" label="กำลังตรวจสอบข้อมูล Passport" />
+          ) : (
+            <i className={`bx ${stateIcon}`} aria-hidden="true" />
+          )}
           <div>
             {kind === "incomplete" && data ? (
               <button
@@ -117,6 +132,9 @@ const DailyReportCard = ({
               </p>
             )}
           </div>
+          {isRefreshingReadiness && (
+            <ZoomiesLoader active width="sm" delayMs={140} />
+          )}
           {kind === "error" && (
             <button
               type="button"
@@ -128,51 +146,50 @@ const DailyReportCard = ({
             </button>
           )}
         </div>
-        <Modal
+        <AppModal
           open={missingOpen}
           onClose={() => setMissingOpen(false)}
-          className="home__modalCenter"
+          size="standard"
+          spacing="normal"
           aria-labelledby={`${id}-missing-title`}
         >
-          <div className="addBooking__wrapper documents__missingModal">
-            <ModalCloseButton onClick={() => setMissingOpen(false)} />
-            <h1 id={`${id}-missing-title`} className="addBooking__title">
-              รายการที่ยังไม่พร้อม
-            </h1>
-            <p>
-              ครบ {data?.complete || 0} / {data?.total || 0} รายการ
-            </p>
-            <ul className="documents__missingList">
-              {data?.missingBookings.map((booking, index) => (
-                <li key={`${booking.bookingId}-${booking.guestId || index}`}>
-                  <Link
-                    className="documents__missingItem"
-                    to={`/master?bookingId=${encodeURIComponent(booking.bookingId)}`}
-                    aria-label={`แก้ไขข้อมูล ${booking.name}${booking.guestLabel ? ` · ${booking.guestLabel}` : ""}`}
-                  >
-                    <span>
-                      <strong>{booking.name}</strong>
-                      <span>
-                        {[
-                          booking.guestLabel,
-                          booking.reason || "ข้อมูล Passport ไม่ครบ",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </span>
-                    <i className="bx bx-chevron-right" aria-hidden="true" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          <ModalHeader
+            title="รายการที่ยังไม่พร้อม"
+            titleId={`${id}-missing-title`}
+          />
+          <ModalSummaryCard
+            eyebrow={`${title} · ${subtitle}`}
+            value={`ยังไม่พร้อม ${data?.missing || 0} รายการ`}
+            subtext={`ครบแล้ว ${data?.complete || 0} จาก ${data?.total || 0} รายการ`}
+            icon="bx-alert-triangle"
+            tone="warning"
+          />
+          <ModalList>
+            {data?.missingBookings.map((booking, index) => (
+              <ModalListItem
+                key={`${booking.bookingId}-${booking.guestId || index}`}
+                to={`/master?bookingId=${encodeURIComponent(booking.bookingId)}`}
+                aria-label={`แก้ไขข้อมูล ${booking.name}${booking.guestLabel ? ` · ${booking.guestLabel}` : ""}`}
+                primary={booking.name}
+                secondary={[booking.bookingId, booking.guestLabel]
+                  .filter(Boolean)
+                  .join(" · ")}
+                trailing={
+                  <span className="documents__missingReason">
+                    {booking.reason || "ข้อมูล Passport ไม่ครบ"}
+                  </span>
+                }
+              />
+            ))}
+          </ModalList>
+          <ModalFooter>
             <ActionButton
               text="ปิด"
               icon="bx-x"
               onClick={() => setMissingOpen(false)}
             />
-          </div>
-        </Modal>
+          </ModalFooter>
+        </AppModal>
       </div>
       <div className="documents__actions">
         {exportError && (
@@ -180,13 +197,23 @@ const DailyReportCard = ({
             {exportError}
           </p>
         )}
-        <ActionButton
-          text={exporting ? "กำลังส่งออก…" : exportLabel}
-          icon={exporting ? "bx-loader-alt bx-spin" : "bx-arrow-to-bottom"}
-          className="documents__download"
-          onClick={onExport}
-          disabled={disabled || exporting}
-        />
+        {exporting ? (
+          <div className="documents__exportProgress">
+            <BouncyLoader
+              size="sm"
+              tone="brand"
+              message={`กำลังสร้างไฟล์${title}...`}
+            />
+          </div>
+        ) : (
+          <ActionButton
+            text={exportLabel}
+            icon="bx-arrow-to-bottom"
+            className="documents__download"
+            onClick={onExport}
+            disabled={disabled}
+          />
+        )}
       </div>
     </article>
   );

@@ -21,16 +21,25 @@ const getAuthCookieOptions = () => ({
     path: "/",
 });
 exports.getAuthCookieOptions = getAuthCookieOptions;
-const normalizeUserSettings = (settings) => ({
-    calendarColorMode: settings?.calendarColorMode || user_2.defaultUserSettings.calendarColorMode,
-    calendarDensity: settings?.calendarDensity || user_2.defaultUserSettings.calendarDensity,
-    tableDensity: settings?.tableDensity || user_2.defaultUserSettings.tableDensity,
-    defaultPlatformId: settings?.defaultPlatformId ?? user_2.defaultUserSettings.defaultPlatformId,
-    defaultPaymentMethod: settings?.defaultPaymentMethod ?? user_2.defaultUserSettings.defaultPaymentMethod,
-    dateFormat: settings?.dateFormat || user_2.defaultUserSettings.dateFormat,
-    spreadsheetColumnOrders: settings?.spreadsheetColumnOrders ||
-        user_2.defaultUserSettings.spreadsheetColumnOrders,
-});
+const ADMIN_ONLY_INITIAL_PAGES = new Set(["/analytics", "/manage"]);
+const normalizeUserSettings = (settings, isAdmin = false) => {
+    const fallbackInitialPage = isAdmin ? "/analytics" : "/";
+    const rawInitialPage = settings?.initialPage || fallbackInitialPage;
+    const initialPage = !isAdmin && ADMIN_ONLY_INITIAL_PAGES.has(rawInitialPage)
+        ? "/"
+        : rawInitialPage;
+    return {
+        initialPage,
+        calendarColorMode: settings?.calendarColorMode || user_2.defaultUserSettings.calendarColorMode,
+        calendarDensity: settings?.calendarDensity || user_2.defaultUserSettings.calendarDensity,
+        tableDensity: settings?.tableDensity || user_2.defaultUserSettings.tableDensity,
+        defaultPlatformId: settings?.defaultPlatformId ?? user_2.defaultUserSettings.defaultPlatformId,
+        defaultPaymentMethod: settings?.defaultPaymentMethod ?? user_2.defaultUserSettings.defaultPaymentMethod,
+        dateFormat: settings?.dateFormat || user_2.defaultUserSettings.dateFormat,
+        spreadsheetColumnOrders: settings?.spreadsheetColumnOrders ||
+            user_2.defaultUserSettings.spreadsheetColumnOrders,
+    };
+};
 const sanitizeUser = (user) => {
     const settings = user.settings && typeof user.settings.toObject === "function"
         ? user.settings.toObject()
@@ -42,10 +51,20 @@ const sanitizeUser = (user) => {
         admin: user.admin,
         active: user.active !== false,
         profilePictureUrl: user.profilePictureUrl || "/uploads/default.jpg",
-        settings: normalizeUserSettings(settings),
+        settings: normalizeUserSettings(settings, Boolean(user.admin)),
     };
 };
 const settingsOptions = {
+    initialPage: [
+        "/",
+        "/analytics",
+        "/arrivals",
+        "/departures",
+        "/calendar",
+        "/master",
+        "/documents",
+        "/manage",
+    ],
     calendarColorMode: ["status", "source"],
     calendarDensity: ["compact", "comfortable", "spacious"],
     tableDensity: ["compact", "comfortable", "spacious"],
@@ -71,7 +90,7 @@ const normalizeSpreadsheetColumnOrders = (value) => {
     }
     return orders;
 };
-const normalizeSettingsUpdate = (body) => {
+const normalizeSettingsUpdate = (body, isAdmin) => {
     const updates = {};
     Object.keys(settingsOptions).forEach((key) => {
         const value = body[key];
@@ -79,6 +98,11 @@ const normalizeSettingsUpdate = (body) => {
             return;
         if (!settingsOptions[key].includes(value)) {
             throw new Error("ค่าการตั้งค่าไม่ถูกต้อง");
+        }
+        if (key === "initialPage" &&
+            !isAdmin &&
+            ADMIN_ONLY_INITIAL_PAGES.has(String(value))) {
+            throw new Error("ไม่สามารถเลือกหน้าเริ่มต้นสำหรับผู้ดูแลระบบได้");
         }
         updates[key] = value;
     });
@@ -316,7 +340,7 @@ const updateMySettings = async (req, res) => {
     try {
         if (!req.user)
             return res.status(401).json({ message: "Unauthorized" });
-        const updates = normalizeSettingsUpdate(req.body || {});
+        const updates = normalizeSettingsUpdate(req.body || {}, Boolean(req.user.admin));
         if (Object.keys(updates).length === 0) {
             const user = await user_1.default.findById(req.user.userId).select("_id username name admin active profilePictureUrl settings");
             if (!user)

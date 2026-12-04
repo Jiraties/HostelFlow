@@ -5,6 +5,7 @@ import Tooltip from "../../components/Tooltip";
 import { API_URL } from "../../config/api.ts";
 
 import "./PassportView.css";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 
 type PassportData = {
   namePrefix?: string;
@@ -108,9 +109,11 @@ const PassportView = ({
           onClick={fetchPassportData}
           disabled={isLoading}
         >
-          <i
-            className={`bx ${isLoading ? "bx-loader-lines bx-spin" : "bx-lock"}`}
-          />
+          {isLoading ? (
+            <SquircleLoader size="md" label="กำลังโหลดข้อมูล Passport" />
+          ) : (
+            <i className="bx bx-lock" aria-hidden="true" />
+          )}
           <span>{isLoading ? "กำลังโหลด..." : "ข้อมูลถูกซ่อน"}</span>
           <small>
             {isLoading ? "โปรดรอสักครู่" : "กดเพื่อดู"}

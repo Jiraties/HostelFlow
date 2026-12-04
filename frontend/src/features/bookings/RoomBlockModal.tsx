@@ -1,10 +1,10 @@
+import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import Select from "../../components/MotionSelect";
 import { type SingleValue } from "react-select";
 import ActionButton from "../../components/ActionButton";
-import ModalCloseButton from "../../components/ModalCloseButton";
 import { API_URL } from "../../config/api";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -135,12 +135,11 @@ const RoomBlockModal = ({
       : 0;
 
   return (
-    <div className="roomBlockModal addBooking__wrapper">
-      <ModalCloseButton onClick={onClose} />
+    <ModalSurface spacing="relaxed" onClose={onClose} className="roomBlockModal">
       <div className="roomBlockModal__header">
-        <h1 className="addBooking__title">
+        <ModalHeading>
           {isCreate ? "บล็อกห้อง" : "รายละเอียดการบล็อกห้อง"}
-        </h1>
+        </ModalHeading>
       </div>
 
       <section
@@ -248,7 +247,7 @@ const RoomBlockModal = ({
         </label>
       )}
 
-      <div className="roomBlockModal__actions">
+      <ModalFooter className="roomBlockModal__actions">
         {/* <ActionButton
           text="ยกเลิก"
           icon="bx-x"
@@ -258,7 +257,9 @@ const RoomBlockModal = ({
         <ActionButton
           text={isCreate ? "บล็อกห้อง" : "เปิดให้จอง"}
           icon={isCreate ? "bx-block" : "bx-link-break"}
-          disabled={submitting || (isCreate && !reason)}
+          loading={submitting}
+          loadingLabel={isCreate ? "กำลังบล็อกห้อง..." : "กำลังเปิดห้อง..."}
+          disabled={isCreate && !reason}
           onClick={() =>
             toast.promise(isCreate ? create() : release(), {
               loading: isCreate ? "กำลังบล็อกห้อง..." : "กำลังเปิดห้อง...",
@@ -271,8 +272,8 @@ const RoomBlockModal = ({
             })
           }
         />
-      </div>
-    </div>
+      </ModalFooter>
+    </ModalSurface>
   );
 };
 

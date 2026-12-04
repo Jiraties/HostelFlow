@@ -65,7 +65,7 @@
   font-size: 0.82rem;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .manageRoomStays__list {
     gap: 1.25rem;
   }

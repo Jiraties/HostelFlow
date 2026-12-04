@@ -11,6 +11,7 @@ type CalendarInputProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" 
   value: string;
   onChange?: (value: string) => void;
   mode?: CalendarInputMode;
+  align?: "left" | "center";
   min?: string;
   max?: string;
   displayFormat?: string;
@@ -21,17 +22,22 @@ type CalendarInputProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" 
 
 type PickerState = {
   open: boolean;
-  origin: "top-left" | "bottom-left";
+  origin: "top-left" | "top-center" | "bottom-left" | "bottom-center";
   viewMonth: Dayjs;
   chooseMonth: boolean;
   position: CSSProperties;
   container: Element;
 };
 
+const focusCalendarDay = (button: HTMLButtonElement | null) => {
+  button?.focus({ preventScroll: true });
+};
+
 export const CalendarInput = ({
   value,
   onChange,
   mode = "date",
+  align = mode === "month" ? "center" : "left",
   min,
   max,
   displayFormat = mode === "month" ? "MMMM YYYY" : "DD/MM/YYYY",
@@ -61,10 +67,11 @@ export const CalendarInput = ({
     const width = Math.min(mode === "month" ? 256 : 320, window.innerWidth - 32);
     const height = mode === "month" ? 280 : 350;
     const fitsBelow = window.innerHeight - bounds.bottom >= height + 8;
+    const idealLeft = align === "center" ? bounds.left + bounds.width / 2 - width / 2 : bounds.left;
     return {
       position: "fixed",
       width,
-      left: Math.max(16, Math.min(bounds.left, window.innerWidth - width - 16)),
+      left: Math.max(16, Math.min(idealLeft, window.innerWidth - width - 16)),
       top: fitsBelow ? bounds.bottom + 8 : Math.max(16, bounds.top - height - 8),
     };
   };
@@ -81,7 +88,11 @@ export const CalendarInput = ({
     if (initial.isBefore(minimum, mode)) initial = minimum;
     if (initial.isAfter(maximum, mode)) initial = maximum;
     const position = popupPosition();
-    setPicker({ open: true, origin: Number(position.top) >= trigger.getBoundingClientRect().bottom ? "top-left" : "bottom-left", viewMonth: initial.startOf("month"), chooseMonth: mode === "month", position, container });
+    const isBelow = Number(position.top) >= trigger.getBoundingClientRect().bottom;
+    const origin = isBelow
+      ? (align === "center" ? "top-center" : "top-left")
+      : (align === "center" ? "bottom-center" : "bottom-left");
+    setPicker({ open: true, origin, viewMonth: initial.startOf("month"), chooseMonth: mode === "month", position, container });
   };
   const closeAndRestoreFocus = () => {
     setPicker((current) => current ? { ...current, open: false } : null);
@@ -95,6 +106,7 @@ export const CalendarInput = ({
 
   useEffect(() => {
     if (!open) return;
+    const anchor = triggerRef.current?.getBoundingClientRect();
     const outside = (event: Event) => {
       if (event.target instanceof Node && !triggerRef.current?.contains(event.target) && !panelRef.current?.contains(event.target)) setPicker((current) => current ? { ...current, open: false } : null);
     };
@@ -108,6 +120,9 @@ export const CalendarInput = ({
     const closeOnResize = () => setPicker((current) => current ? { ...current, open: false } : null);
     const closeOnScroll = (event: Event) => {
       if (event.target instanceof Node && panelRef.current?.contains(event.target)) return;
+      const currentAnchor = triggerRef.current?.getBoundingClientRect();
+      // The dashboard can dispatch a scroll event without moving the trigger.
+      if (anchor && currentAnchor && anchor.top === currentAnchor.top && anchor.left === currentAnchor.left) return;
       setPicker((current) => current ? { ...current, open: false } : null);
     };
     document.addEventListener("pointerdown", outside);
@@ -129,7 +144,10 @@ export const CalendarInput = ({
   const focusDay = (date: Dayjs) => {
     if (!calendarValueInBounds(date, minimum, maximum, "date")) return;
     updateView(date);
-    window.requestAnimationFrame(() => panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${formatCalendarKey(date, "date")}"]`)?.focus());
+    window.requestAnimationFrame(() => {
+      const day = panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${formatCalendarKey(date, "date")}"]`);
+      day?.focus({ preventScroll: true });
+    });
   };
 
   return (
@@ -203,7 +221,8 @@ export const CalendarInput = ({
                     aria-label={date.format("D MMMM YYYY")}
                     aria-pressed={Boolean(isSelected)}
                     disabled={!calendarValueInBounds(date, minimum, maximum, "date")}
-                    autoFocus={isSelected || (!selected?.isSame(picker.viewMonth, "month") && date.isSame(picker.viewMonth, "day"))}
+                    ref={isSelected || (!selected?.isSame(picker.viewMonth, "month") && date.isSame(picker.viewMonth, "day"))
+                      ? focusCalendarDay : undefined}
                     onClick={() => select(date)}
                     onKeyDown={(event) => {
                       const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];

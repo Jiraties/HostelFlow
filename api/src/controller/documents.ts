@@ -1,11 +1,33 @@
 import ExcelJs from "exceljs";
-import { buildBookingExportRows, type BookingExportRow } from "../helpers/bookingExportRows";
-import { ExportFilterError, exportPlatformMap, hasEmptyExportDimension, parseExportFilters, usesMultiExportFilters, type ExportFilters } from "../helpers/exportFilters";
-import { businessDateKey } from "../helpers/businessDateHelpers";
+import {
+  buildBookingExportRows,
+  buildOperationalCheckInExportRows,
+  type BookingExportRow,
+} from "../helpers/bookingExportRows";
+import {
+  ExportFilterError,
+  exportPlatformMap,
+  hasEmptyExportDimension,
+  parseExportFilters,
+  type ExportFilters,
+} from "../helpers/exportFilters";
+import {
+  BUSINESS_DAY_MS,
+  businessDateKey,
+  isValidBusinessDateKey,
+} from "../helpers/businessDateHelpers";
+import {
+  canonicalRevenueBookingQuery,
+  canonicalRevenueStandaloneSaleQuery,
+  fromSatang,
+  toSatang,
+} from "../helpers/canonicalRevenue";
 import Booking, {
   ADDITIONAL_GUEST_SENSITIVE_SELECT,
   PASSPORT_SENSITIVE_SELECT,
+  type booking,
 } from "../models/booking";
+import StandaloneSale from "../models/standaloneSale";
 import User from "../models/user";
 import crypto from "crypto";
 import path from "path";
@@ -77,6 +99,8 @@ const transactionMap: Record<string, string> = {
   passwordLock: "Password Lock",
   cooking: "Cooking",
   cardSurcharge: "ค่าธรรมเนียมบัตร 3%",
+  noShowFee: "ค่าธรรมเนียม No-Show",
+  cancellationFee: "ค่าธรรมเนียมยกเลิก",
 };
 
 const hotelAccommodationHeaders = [
@@ -136,6 +160,11 @@ const statusMap: Record<
     label: "No-Show",
     backgroundColor: "FFF3F4F6",
     textColor: "FF4B5563",
+  },
+  standalone: {
+    label: "ขายหน้าร้าน",
+    backgroundColor: "FFE0F2FE",
+    textColor: "FF0369A1",
   },
 };
 
@@ -472,34 +501,84 @@ const bookingReportColumns = [
   { header: "Note", key: "note", width: 30 },
 ];
 
-const categoryLabels = {
+const categoryLabels: Record<BookingExportRow["category"], string> = {
   private: "ห้องพักส่วนตัว",
   dorm: "ห้องพักรวม",
-  services: "บริการเสริม",
+  services: "บริการเสริมและขายหน้าร้าน",
+  other: "ค่าธรรมเนียม / ค่าบริการบัตร / ปรับยอด",
   mixed: "Mixed private/dorm — ไม่แบ่งยอด",
   unclassified: "ไม่ทราบประเภทห้อง — ไม่แบ่งยอด",
 };
 
-const rowKindLabels = {
-  accommodation: "ค่าที่พัก (ช่วงการจอง)",
-  service: "บริการ (รายการใช้จ่าย)",
-  adjustment: "ปรับยอด / รายการเกี่ยวข้อง",
+const rowKindLabels: Record<BookingExportRow["kind"], string> = {
+  accommodation: "ค่าที่พัก (ช่วงการจอง / ขยายคืน)",
+  service: "บริการเสริม / ขายหน้าร้าน",
+  other: "ค่าธรรมเนียม No-Show / ยกเลิก / บัตร 3%",
+  adjustment: "ปรับยอด / คืนเงิน / ปัดเศษ",
+};
+
+const parseExportDateBounds = (query: Record<string, unknown>) => {
+  const startDate = query.startDate;
+  const endDate = query.endDate;
+  if (startDate !== undefined || endDate !== undefined) {
+    if (
+      typeof startDate !== "string" ||
+      typeof endDate !== "string" ||
+      !isValidBusinessDateKey(startDate) ||
+      !isValidBusinessDateKey(endDate) ||
+      startDate >= endDate
+    ) {
+      return null;
+    }
+    const start = new Date(`${startDate}T00:00:00+07:00`);
+    const end = new Date(`${endDate}T00:00:00+07:00`);
+    const inclusiveEndKey = businessDateKey(new Date(end.getTime() - BUSINESS_DAY_MS));
+    const isSingleMonth =
+      startDate.endsWith("-01") &&
+      endDate.endsWith("-01") &&
+      startDate.slice(0, 7) === inclusiveEndKey.slice(0, 7);
+    const periodLabel = isSingleMonth
+      ? startDate.slice(0, 7)
+      : `${startDate} ถึง ${inclusiveEndKey}`;
+    const filenameSlug = isSingleMonth
+      ? startDate.slice(0, 7)
+      : `${startDate}_to_${inclusiveEndKey}`;
+    return { start, end, startDate, inclusiveEndKey, periodLabel, filenameSlug };
+  }
+
+  const month = query.month;
+  if (typeof month !== "string") return null;
+  const bounds = bookingsReportCheckInMonthBounds(month);
+  if (!bounds) return null;
+  const inclusiveEndKey = businessDateKey(new Date(bounds.end.getTime() - BUSINESS_DAY_MS));
+  return {
+    start: bounds.start,
+    end: bounds.end,
+    startDate: businessDateKey(bounds.start),
+    inclusiveEndKey,
+    periodLabel: month,
+    filenameSlug: month,
+  };
 };
 
 const createFilteredBookingWorkbook = (
   rows: BookingExportRow[],
   filters: ExportFilters,
-  month: string,
+  periodLabel: string,
   staffName: (username?: string) => string,
+  reportMode: "revenue" | "checkIn" = "revenue",
 ) => {
   const workbook = new ExcelJs.Workbook();
   const sheet = workbook.addWorksheet("Bookings");
+  const revenueAmount = (row: BookingExportRow) => row.booking.voided ? 0 : row.amount;
   sheet.columns = [
     ...bookingReportColumns,
     { header: "ประเภทข้อมูล", key: "category", width: 38 },
-    { header: "ชนิดแถว", key: "rowKind", width: 30 },
+    { header: "ชนิดแถว", key: "rowKind", width: 34 },
     { header: "รหัสการจองหลัก", key: "parentBookingId", width: 22 },
     { header: "รหัสรายการต้นทาง", key: "sourceId", width: 28 },
+    { header: "วันที่รับรู้รายได้", key: "revenueDate", width: 16 },
+    { header: "ยอดเดิมของรายการ Void (ตรวจสอบ)", key: "voidAuditAmount", width: 34 },
   ];
   const header = sheet.getRow(1);
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -514,6 +593,11 @@ const createFilteredBookingWorkbook = (
       : entry.category === "unclassified"
         ? "ไม่สามารถจัดประเภทห้องได้; คงยอดเต็มจำนวน"
         : "";
+    const statusValue = entry.sourceType === "standaloneSale"
+      ? "standalone"
+      : entry.booking.voided
+        ? "Void"
+        : entry.booking.status;
     const row = sheet.addRow({
       bookingId: entry.channelBookingId,
       checkIn: businessDateKey(entry.from).replace(/-/g, "/"),
@@ -521,9 +605,9 @@ const createFilteredBookingWorkbook = (
       nights: entry.kind === "accommodation" ? Math.round((entry.to.getTime() - entry.from.getTime()) / 86400000) : "",
       name: entry.booking.name,
       platformId: platform?.label || entry.platformId,
-      status: entry.booking.voided ? "Void" : entry.booking.status,
+      status: statusValue,
       rooms: entry.transactionType ? transactionMap[entry.transactionType] || entry.transactionType : entry.rooms.join(", "),
-      amount: entry.amount,
+      amount: revenueAmount(entry),
       depositCollected: entry.depositCollected,
       paymentMethods: entry.paymentMethod,
       staffName: staffName(entry.createdBy),
@@ -532,41 +616,70 @@ const createFilteredBookingWorkbook = (
       rowKind: rowKindLabels[entry.kind],
       parentBookingId: entry.booking.bookingId,
       sourceId: entry.sourceId,
+      revenueDate: entry.revenueDateKey.replace(/-/g, "/"),
+      voidAuditAmount: entry.booking.voided ? entry.amount : undefined,
     });
     applyRowSpacing(row);
     applyImportantCellStyle(row);
-    if (!entry.booking.voided) applyStatusCellStyle(row, entry.booking.status);
+    if (!entry.booking.voided) applyStatusCellStyle(row, statusValue);
     row.getCell("platformId").font = { bold: true, color: { argb: `FF${platform?.color || "94A3B8"}` } };
   }
   sheet.getColumn("amount").numFmt = '#,##0.00 "บาท"';
   sheet.getColumn("depositCollected").numFmt = '#,##0.00 "บาท"';
+  sheet.getColumn("voidAuditAmount").numFmt = '#,##0.00 "บาท"';
   sheet.views = [{ state: "frozen", ySplit: 1 }];
-  sheet.autoFilter = { from: "A1", to: "Q1" };
+  sheet.autoFilter = { from: "A1", to: "S1" };
 
   const info = workbook.addWorksheet("Export Info");
-  info.columns = [{ header: "รายการ", key: "label", width: 32 }, { header: "รายละเอียด", key: "value", width: 100 }];
-  const total = (values: number[]) => Number(values.reduce((sum, value) => sum + value, 0).toFixed(2));
+  info.columns = [{ header: "รายการ", key: "label", width: 38 }, { header: "รายละเอียด", key: "value", width: 100 }];
+  const satangTotal = (values: number[]) =>
+    fromSatang(values.reduce((sum, value) => sum + toSatang(value), 0));
+  const groupSum = (group: BookingExportRow["canonicalGroup"]) =>
+    satangTotal(rows.filter((row) => row.canonicalGroup === group).map(revenueAmount));
   const details: [string, string | number][] = [
-    ["เดือน Check-In (Bangkok)", month],
+    [
+      reportMode === "checkIn"
+        ? "เดือน Check-In (Operational Roster)"
+        : "ช่วงเวลารับรู้รายได้ (Asia/Bangkok)",
+      periodLabel,
+    ],
+    [
+      "โหมดรายงาน",
+      reportMode === "checkIn"
+        ? "Operational Check-In Roster (ตามวัน Check-In)"
+        : "Canonical Revenue Export (ตรงกับ Analytics และ Financial Breakdown)",
+    ],
     ["ช่องทาง", filters.bookingChannels.map((value) => platformMap[value]?.label || value).join(", ") || "ไม่ได้เลือก"],
     ["สถานะ", filters.bookingStatuses.map((value) => statusMap[value]?.label || value).join(", ") || "ไม่ได้เลือก"],
     ["วิธีชำระเงิน", filters.paymentMethods.join(", ") || "ไม่ได้เลือก"],
-    ["ประเภทข้อมูล", filters.categories.map((value) => categoryLabels[value as keyof typeof categoryLabels]).join(", ") || "ไม่ได้เลือก"],
-    ["จำนวนการจองไม่ซ้ำ", new Set(rows.map((row) => row.booking.bookingId)).size],
+    ["ประเภทข้อมูล", filters.categories.map((value) => categoryLabels[value as keyof typeof categoryLabels] || value).join(", ") || "ไม่ได้เลือก"],
+    ["จำนวนการจอง / รายการขายไม่ซ้ำ", new Set(rows.map((row) => row.booking.bookingId)).size],
     ["จำนวนแถวข้อมูล", rows.length],
-    ["ยอดเงินรวมแถวที่เลือก", total(rows.map((row) => row.amount))],
-    ["เงินมัดจำที่รับ (ไม่ใช่รายได้)", total(rows.map((row) => Number(row.depositCollected || 0)))],
-    ["การกรอง", "OR ภายในแต่ละช่อง; AND ระหว่างช่อง; ไม่เลือกค่าในช่องใด = ไม่มีข้อมูล"],
-    ["วันที่", "การจองเริ่ม Check-In ในเดือนที่เลือก; ช่วงการจองต้องทับซ้อนเดือน; บริการของการจองเหล่านั้นใช้ขอบเขตเดิม ไม่ใช่เดือนรับเงิน"],
-    ["การชำระเงิน", "กรองวิธีชำระที่บันทึกบนแถว ไม่ใช่ยอดรับเงินจริงหรือวิธีชำระจากรายการอื่นของ Booking"],
-    ["ยอดยกเลิกที่ยังไม่ชำระ", "แถวหักยอดค้างรับเป็นยอดคำนวณสำหรับรายงาน ไม่ใช่การคืนเงินจริง; หากระบุให้ตรวจสอบใน Note กรุณาตรวจสอบรายการด้วยตนเอง"],
-    ["ขอบเขตบริการ", "เฉพาะบริการที่ผูกกับ Booking ไม่รวมยอดขายแขกนอก; รายการรับเงินซ้ำและเงินมัดจำไม่เพิ่มยอดเงินรายได้"],
-    ["ที่พัก Mixed", "คงยอดเต็มจำนวน 1 แถว ไม่แบ่งหรือประมาณยอดเงิน; เมื่อเลือก private หรือ dorm จะรวมแถว Mixed ไว้ในกลุ่ม Mixed ต่างหาก"],
-    ["Pivot", "ใช้ประเภทข้อมูลและชนิดแถวจัดกลุ่มยอดเงิน; ใช้ distinct count ของรหัสการจองหลักนับ Booking; คอลัมน์คืนมีค่าเฉพาะแถวที่พักเพื่อไม่ให้นับคืนพักซ้ำจากแถวบริการ"],
-    ["สถานะ Void", "แยกจาก Cancelled และ No-Show; ยอดของ Void เป็นข้อมูลตรวจสอบ ไม่ใช่รายได้ดำเนินงาน"],
+    ["ยอดรายได้รวมแถวที่เลือก (Total Revenue)", satangTotal(rows.map(revenueAmount))],
+    ["เงินมัดจำที่รับ (ไม่ใช่รายได้)", satangTotal(rows.map((row) => Number(row.depositCollected || 0)))],
   ];
+  if (reportMode === "revenue") {
+    details.push(
+      ["  — ค่าที่พัก (Accommodation & Extensions)", groupSum("accommodation")],
+      ["  — บริการเสริมและขายหน้าร้าน (Services & Standalone)", groupSum("services")],
+      ["  — ค่าธรรมเนียม No-Show / ยกเลิก / บัตร 3% (Other Revenue)", groupSum("other")],
+      ["  — ส่วนลด คืนเงิน และปัดเศษเงินสด (Adjustments & Rounding)", groupSum("adjustments")],
+    );
+  }
+  details.push(
+    ["การกรอง", "OR ภายในแต่ละช่อง; AND ระหว่างช่อง; ไม่เลือกค่าในช่องใด = ไม่มีข้อมูล"],
+    ["เกณฑ์วันที่รับรู้รายได้ (วันที่รับรู้รายได้)", "ค่าห้องเดิมใช้วัน Check-In; ขยายคืนใช้วันเริ่มช่วงขยาย; บริการเสริม/ขายหน้าร้าน/ค่าธรรมเนียมบัตร/ปัดเศษใช้วันที่ทำรายการ; ค่าธรรมเนียม No-Show และยกเลิกใช้วันที่รับรู้รายการ"],
+    ["นโยบาย No-Show และยกเลิก", "นับเฉพาะยอดค่าธรรมเนียมที่โฮสเทลมีสิทธิ์เก็บจริง การยกเลิกแบบคืนเงินเต็มจำนวนหรือไม่มีค่าปรับมีรายได้ 0 บาท"],
+    ["เงินมัดจำ", "เงินมัดจำที่คืนได้ไม่นับรวมในรายได้รวม แสดงแยกในคอลัมน์เงินมัดจำที่รับเท่านั้น"],
+    ["ที่พัก Mixed", "คงยอดเต็มจำนวน 1 แถว ไม่แบ่งหรือประมาณยอดเงิน; เมื่อเลือก private หรือ dorm จะรวมแถว Mixed ไว้ในกลุ่ม Mixed ต่างหาก"],
+    ["Pivot", "ใช้ประเภทข้อมูล ชนิดแถว และวันที่รับรู้รายได้จัดกลุ่มยอดเงิน; ใช้ distinct count ของรหัสการจองหลักนับ Booking; คอลัมน์คืนมีค่าเฉพาะแถวที่พัก"],
+    ["สถานะ Void", "แสดงยอดเดิมในคอลัมน์ตรวจสอบและแสดงรายได้เป็น 0 บาท"],
+  );
   for (const category of Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]) {
-    details.push([`ยอด ${categoryLabels[category]}`, total(rows.filter((row) => row.category === category).map((row) => row.amount))]);
+    details.push([
+      `ยอด ${categoryLabels[category]}`,
+      satangTotal(rows.filter((row) => row.category === category).map(revenueAmount)),
+    ]);
   }
   for (const [label, value] of details) info.addRow({ label, value });
   info.getRow(1).font = { bold: true };
@@ -580,48 +693,130 @@ const createFilteredBookingWorkbook = (
 const appendCorrectionWorksheet = (workbook: ExcelJs.Workbook, bookings: Array<{ bookingId: string; transactionCorrections?: import("../models/booking").TransactionCorrection[] }>) => {
   if (!bookings.some((booking) => booking.transactionCorrections?.length)) return;
   const correctionSheet = workbook.addWorksheet("Corrections");
-    correctionSheet.columns = [
-      { header: "Booking", key: "bookingId", width: 24 }, { header: "Original date", key: "originalBusinessDate", width: 18 },
-      { header: "Applied at", key: "appliedAt", width: 26 }, { header: "Original amount", key: "before", width: 18 },
-      { header: "Corrected amount", key: "after", width: 18 }, { header: "Original method", key: "beforeMethod", width: 18 },
-      { header: "Corrected method", key: "afterMethod", width: 18 }, { header: "Applied by", key: "actor", width: 24 },
-      { header: "Reason", key: "reason", width: 40 }, { header: "Request", key: "requestId", width: 28 },
-    ];
+  correctionSheet.columns = [
+    { header: "Booking", key: "bookingId", width: 24 }, { header: "Original date", key: "originalBusinessDate", width: 18 },
+    { header: "Applied at", key: "appliedAt", width: 26 }, { header: "Original amount", key: "before", width: 18 },
+    { header: "Corrected amount", key: "after", width: 18 }, { header: "Original method", key: "beforeMethod", width: 18 },
+    { header: "Corrected method", key: "afterMethod", width: 18 }, { header: "Applied by", key: "actor", width: 24 },
+    { header: "Reason", key: "reason", width: 40 }, { header: "Request", key: "requestId", width: 28 },
+  ];
   bookings.forEach((booking) => (booking.transactionCorrections || []).forEach((c) => correctionSheet.addRow({
-      bookingId: booking.bookingId, originalBusinessDate: c.originalBusinessDate, appliedAt: new Date(c.correctedAt).toISOString(),
-      before: c.before.amount, after: c.after.amount, beforeMethod: c.before.paymentMethod, afterMethod: c.after.paymentMethod,
-      actor: c.correctedBy, reason: c.note, requestId: c.requestId,
-    })));
+    bookingId: booking.bookingId, originalBusinessDate: c.originalBusinessDate, appliedAt: new Date(c.correctedAt).toISOString(),
+    before: c.before.amount, after: c.after.amount, beforeMethod: c.before.paymentMethod, afterMethod: c.after.paymentMethod,
+    actor: c.correctedBy, reason: c.note, requestId: c.requestId,
+  })));
 };
 
-const getFilteredBookingsReport = async (req: Request, res: Response) => {
-  const month = req.query.month;
-  if (typeof month !== "string") return res.status(400).json({ message: "Invalid month format" });
-  const bounds = bookingsReportCheckInMonthBounds(month);
-  if (!bounds) return res.status(400).json({ message: "Invalid month format" });
-  const filters = parseExportFilters(req.query);
-  const normalStatuses = filters.bookingStatuses.filter((status) => status !== "voided");
-  const query: Record<string, unknown> = {
-    checkIn: { $gte: bounds.start, $lt: bounds.end },
-    $and: [
-      { $or: [
-        ...(filters.bookingStatuses.includes("voided") ? [{ voided: true }] : []),
-        { voided: { $ne: true }, status: { $in: normalStatuses } },
-      ] },
-      { $or: [
-        { platformId: { $in: filters.bookingChannels } },
-        { "commercialSegments.platformId": { $in: filters.bookingChannels } },
-        { "transactions.platformId": { $in: filters.bookingChannels } },
-      ] },
-    ],
-  };
-  const records = hasEmptyExportDimension(filters) ? [] : await Booking.find(query).sort({ checkIn: 1, name: 1 });
-  const rows = buildBookingExportRows(records, bounds, filters);
-  const staffUsernames = [...new Set(rows.map((row) => row.createdBy).filter((username): username is string => Boolean(username)))];
+const getCanonicalBookingsReport = async (req: Request, res: Response) => {
+  const bounds = parseExportDateBounds(req.query as Record<string, unknown>);
+  if (!bounds) {
+    return res.status(400).json({ message: "Invalid month or date range format" });
+  }
+  const filters = parseExportFilters(req.query as Record<string, unknown>);
+  const reportMode = req.query.reportMode === "checkIn" ? "checkIn" : "revenue";
+
+  let rows: BookingExportRow[] = [];
+  let correctionSources: Array<{
+    bookingId: string;
+    transactionCorrections?: import("../models/booking").TransactionCorrection[];
+  }> = [];
+
+  if (!hasEmptyExportDimension(filters)) {
+    if (reportMode === "checkIn") {
+      const normalStatuses = filters.bookingStatuses.filter((status) => status !== "voided");
+      const query: Record<string, unknown> = {
+        checkIn: { $gte: bounds.start, $lt: bounds.end },
+        $and: [
+          {
+            $or: [
+              ...(filters.bookingStatuses.includes("voided") ? [{ voided: true }] : []),
+              { voided: { $ne: true }, status: { $in: normalStatuses } },
+            ],
+          },
+          {
+            $or: [
+              { platformId: { $in: filters.bookingChannels } },
+              { "commercialSegments.platformId": { $in: filters.bookingChannels } },
+              { "transactions.platformId": { $in: filters.bookingChannels } },
+            ],
+          },
+        ],
+      };
+      const records = await Booking.find(query).sort({ checkIn: 1, name: 1 });
+      rows = buildOperationalCheckInExportRows(records, bounds, filters);
+      correctionSources = records.map(({ bookingId, transactionCorrections }) => ({
+        bookingId,
+        transactionCorrections,
+      }));
+    } else {
+      const bookingQueries: Promise<booking[]>[] = [
+        Booking.find(canonicalRevenueBookingQuery(bounds.start, bounds.end)).lean<booking[]>(),
+      ];
+      if (filters.bookingStatuses.includes("voided")) {
+        bookingQueries.push(
+          Booking.find({
+            voided: true,
+            checkIn: { $gte: bounds.start, $lt: bounds.end },
+          }).lean<booking[]>(),
+        );
+      }
+      const [bookingResults, standaloneSales] = await Promise.all([
+        Promise.all(bookingQueries),
+        StandaloneSale.find(
+          canonicalRevenueStandaloneSaleQuery(bounds.start, bounds.end),
+        ).lean(),
+      ]);
+
+      const bookingMap = new Map<string, booking>();
+      for (const batch of bookingResults) {
+        for (const record of batch) {
+          bookingMap.set(record.bookingId || String(record._id), record);
+        }
+      }
+      const bookings = Array.from(bookingMap.values());
+      const standaloneViews = standaloneSales.map(
+        (sale) =>
+          ({
+            bookingId: sale.saleId,
+            name: sale.customerName || "ลูกค้าทั่วไป (ขายหน้าร้าน)",
+            platformId: "WALK",
+            checkIn: new Date(0),
+            checkOut: new Date(0),
+            status: "checkedOut",
+            transactions: sale.transactions || [],
+            transactionCorrections: sale.transactionCorrections || [],
+            staffUsername: sale.createdBy,
+            sourceType: "standaloneSale",
+            saleId: sale.saleId,
+          }) as unknown as booking,
+      );
+
+      rows = buildBookingExportRows([...bookings, ...standaloneViews], bounds, filters);
+      correctionSources = [
+        ...bookings.map(({ bookingId, transactionCorrections }) => ({
+          bookingId,
+          transactionCorrections,
+        })),
+        ...standaloneSales.map((sale) => ({
+          bookingId: sale.saleId,
+          transactionCorrections: sale.transactionCorrections,
+        })),
+      ];
+    }
+  }
+
+  const staffUsernames = [
+    ...new Set(rows.map((row) => row.createdBy).filter((username): username is string => Boolean(username))),
+  ];
   const staff = await User.find({ username: { $in: staffUsernames } }).select("username name").lean();
   const staffNames = new Map(staff.map((member) => [member.username, member.name]));
-  const workbook = createFilteredBookingWorkbook(rows, filters, month,
-    (username) => (username && staffNames.get(username)) || "ไม่ทราบชื่อพนักงาน");
+  const workbook = createFilteredBookingWorkbook(
+    rows,
+    filters,
+    bounds.periodLabel,
+    (username) => (username && staffNames.get(username)) || "ไม่ทราบชื่อพนักงาน",
+    reportMode,
+  );
   const exportedTransactions = new Map<string, Set<string>>();
   for (const row of rows) {
     const bookingId = row.booking.bookingId;
@@ -629,271 +824,31 @@ const getFilteredBookingsReport = async (req: Request, res: Response) => {
     row.transactionIds.forEach((id) => ids.add(id));
     exportedTransactions.set(bookingId, ids);
   }
-  appendCorrectionWorksheet(workbook, records.map(({ bookingId, transactionCorrections }) => ({
-    bookingId,
-    transactionCorrections: transactionCorrections?.filter((correction) =>
-      exportedTransactions.get(bookingId)?.has(correction.targetTransactionId),
-    ),
-  })));
+  appendCorrectionWorksheet(
+    workbook,
+    correctionSources.map(({ bookingId, transactionCorrections }) => ({
+      bookingId,
+      transactionCorrections: transactionCorrections?.filter((correction) =>
+        exportedTransactions.get(bookingId)?.has(correction.targetTransactionId),
+      ),
+    })),
+  );
   setSensitiveDownloadHeaders(res);
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", `attachment; filename=bookings-${month}.xlsx`);
+  res.setHeader("Content-Disposition", `attachment; filename=bookings-${bounds.filenameSlug}.xlsx`);
   await workbook.xlsx.write(res);
   res.end();
 };
 
 export const getBookingsReport = async (req: Request, res: Response) => {
+  if (!req.user?.admin) {
+    return res.status(403).json({
+      message: "เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถส่งออกรายงานการจองได้",
+    });
+  }
+
   try {
-    if (usesMultiExportFilters(req.query)) return await getFilteredBookingsReport(req, res);
-    const month = req.query.month as string;
-    const bookingChannel = req.query.bookingChannel as string | undefined;
-    const bookingStatus = req.query.bookingStatus as string | undefined;
-    const paymentMethod = req.query.paymentMethod as string | undefined;
-
-    const monthBounds = bookingsReportCheckInMonthBounds(month);
-    if (!monthBounds) {
-      return res.status(400).json({ message: "Invalid month format" });
-    }
-
-    const firstDayOfMonth = monthBounds.start;
-    const firstDayOfNextMonth = monthBounds.end;
-
-    const query: Record<string, unknown> = {
-      checkIn: {
-        $gte: firstDayOfMonth,
-        $lt: firstDayOfNextMonth,
-      },
-    };
-
-    if (bookingChannel) {
-      query.$or = [
-        { platformId: bookingChannel },
-        { "commercialSegments.platformId": bookingChannel },
-      ];
-    }
-
-    if (bookingStatus && bookingStatus !== "all") {
-      query.status = bookingStatus;
-    }
-
-    const bookingRecords = await Booking.find(query).sort({
-      checkIn: 1,
-      name: 1,
-    });
-    const bookings = bookingRecords.filter(
-      (booking) =>
-        !paymentMethod ||
-        paymentMethod === "all" ||
-        effectiveBookingTransactions(booking).some(
-          (transaction) => transaction.paymentMethod === paymentMethod,
-        ),
-    );
-
-    if (!bookings) return res.status(400).json({ message: "ไมพบการจอง" });
-
-    const staffUsernames = [
-      ...new Set(
-        bookings.flatMap((booking) => [
-          booking.staffUsername,
-          ...(booking.commercialSegments || []).map(
-            (segment) => segment.createdBy,
-          ),
-          ...(booking.transactions || []).map(
-            (transaction) => transaction.createdBy,
-          ),
-        ]),
-      ),
-    ].filter((username): username is string => Boolean(username));
-    const staff = await User.find({ username: { $in: staffUsernames } })
-      .select("username name")
-      .lean();
-    const staffNames = new Map(
-      staff.map((member) => [member.username, member.name]),
-    );
-    const displayStaffName = (username?: string) =>
-      (username && staffNames.get(username)) || "ไม่ทราบชื่อพนักงาน";
-
-    const workbook = new ExcelJs.Workbook();
-    const sheet = workbook.addWorksheet("Bookings");
-
-    appendCorrectionWorksheet(workbook, bookings);
-    sheet.columns = bookingReportColumns;
-
-    sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-    sheet.getRow(1).fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF51D1DC" },
-    };
-    sheet.getRow(1).alignment = { vertical: "middle", horizontal: "center" };
-    sheet.getRow(1).height = 26;
-    sheet.getRow(1).eachCell((cell) => {
-      cell.border = cellBorder;
-    });
-
-    bookings.forEach((booking) => {
-      const transactions = effectiveBookingTransactions(booking);
-      const { adjustments: cancellationAdjustments, needsReview: cancellationNeedsReview } = bookingsReportUnpaidCancellationAdjustments(booking, transactions);
-      const financialBooking = { ...booking.toObject(), transactions };
-      const roomSlices = commercialRoomSlices(financialBooking);
-      effectiveCommercialSegments(financialBooking)
-        .filter(
-          (segment) =>
-            new Date(segment.from) < firstDayOfNextMonth &&
-            new Date(segment.to) > firstDayOfMonth &&
-            (!bookingChannel || segment.platformId === bookingChannel),
-        )
-        .forEach((segment) => {
-          const platform = platformMap[segment.platformId] || {
-            label: segment.platformId,
-            color: "94A3B8",
-          };
-          const linkedTransaction = transactions.find(
-            (transaction) => String(transaction._id) === segment.transactionId,
-          );
-          const rooms = Array.from(
-            new Set(
-              roomSlices
-                .filter(
-                  (slice) =>
-                    new Date(slice.from) < new Date(segment.to) &&
-                    new Date(slice.to) > new Date(segment.from),
-                )
-                .flatMap((slice) => slice.roomIds),
-            ),
-          ).join(", ");
-          const nights = Math.round(
-            (new Date(segment.to).getTime() -
-              new Date(segment.from).getTime()) /
-              86400000,
-          );
-          const row = sheet.addRow({
-            bookingId: segment.channelBookingId || booking.bookingId,
-            checkIn: formatInputDate(new Date(segment.from)),
-            checkOut: formatInputDate(new Date(segment.to)),
-            nights,
-            name: booking.name,
-            platformId: platform.label,
-            status: booking.status,
-            rooms,
-            amount: linkedTransaction?.amount ?? segment.amount,
-            depositCollected:
-              segment.kind === "original"
-                ? bookingsReportDepositCollectedTotal(transactions)
-                : "",
-            paymentMethods: linkedTransaction?.paymentMethod || "",
-            staffName: displayStaffName(
-              segment.createdBy || booking.staffUsername,
-            ),
-            note: [segment.note || booking.note || "", cancellationNeedsReview ? "ตรวจสอบยอดยกเลิก: รายการชำระหรือปิดยอดไม่ระบุค่าห้องที่เกี่ยวข้อง" : ""].filter(Boolean).join(" · "),
-          });
-
-          const platformCell = row.getCell("platformId");
-          applyRowSpacing(row);
-          applyImportantCellStyle(row);
-          applyStatusCellStyle(row, booking.status);
-          platformCell.font = {
-            color: { argb: `FF${platform.color}` },
-            bold: true,
-          };
-          platformCell.alignment = {
-            vertical: "middle",
-            horizontal: "center",
-          };
-          const cancellationAdjustment = cancellationAdjustments.get(segment.transactionId);
-          if (cancellationAdjustment !== undefined) {
-            const reversal = sheet.addRow({
-              bookingId: segment.channelBookingId || booking.bookingId,
-              checkIn: formatInputDate(new Date(segment.from)),
-              checkOut: formatInputDate(new Date(segment.to)),
-              name: booking.name,
-              platformId: platform.label,
-              status: booking.status,
-              rooms: transactionMap.cancelledUnpaidBalance,
-              amount: cancellationAdjustment,
-              paymentMethods: "Unpaid",
-              staffName: displayStaffName(booking.cancellation?.cancelledByStaffUsername || booking.staffUsername),
-              note: "ยอดค้างรับที่ยกเลิก (คำนวณสำหรับรายงาน ไม่ใช่การคืนเงินจริง)",
-            });
-            applyRowSpacing(reversal);
-            applyImportantCellStyle(reversal);
-            applyStatusCellStyle(reversal, booking.status);
-          }
-        });
-
-      transactions
-        .map((transaction) => ({
-          transaction,
-          amount: bookingsReportTransactionAmount(transaction),
-        }))
-        .filter(
-          ({ transaction, amount }) =>
-            transaction.type !== "roomCharge" && amount !== 0,
-        )
-        .forEach(({ transaction, amount }) => {
-          const transactionLabel =
-            transactionMap[transaction.type] || transaction.type;
-          const transactionRow = sheet.addRow({
-            bookingId: booking.bookingId,
-            checkIn: formatInputDate(booking.checkIn),
-            checkOut: formatInputDate(booking.checkOut),
-            nights: booking.nights,
-            name: booking.name,
-            platformId:
-              platformMap[transactionPlatformId(financialBooking, transaction)]
-                ?.label || transactionPlatformId(financialBooking, transaction),
-            status: booking.status,
-            rooms: transactionLabel,
-            amount,
-            depositCollected: "",
-            paymentMethods: transaction.paymentMethod,
-            staffName: displayStaffName(
-              transaction.createdBy || booking.staffUsername,
-            ),
-            note: "",
-          });
-
-          transactionRow.eachCell((cell, colNumber) => {
-            cell.font = { color: { argb: "FF000000" } };
-
-            if (colNumber !== 6 && colNumber !== 9) {
-              cell.fill = {
-                type: "pattern",
-                pattern: "solid",
-                fgColor: { argb: "FFF3F4F6" },
-              };
-            }
-          });
-
-          applyRowSpacing(transactionRow);
-          applyImportantCellStyle(transactionRow);
-          applyStatusCellStyle(transactionRow, booking.status);
-          transactionRow.getCell("platformId").font = {
-            color: { argb: "FF94A3B8" },
-            bold: true,
-          };
-          transactionRow.getCell("platformId").alignment = {
-            vertical: "middle",
-            horizontal: "center",
-          };
-        });
-    });
-
-    sheet.getColumn("amount").numFmt = '#,##0 "บาท"';
-    sheet.getColumn("depositCollected").numFmt = '#,##0 "บาท"';
-    sheet.views = [{ state: "frozen", ySplit: 1 }];
-
-    res.setHeader(
-      "Content-Type",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    );
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename=bookings-${month}.xlsx`,
-    );
-
-    await workbook.xlsx.write(res);
-    res.end();
+    return await getCanonicalBookingsReport(req, res);
   } catch (err) {
     if (err instanceof ExportFilterError) return res.status(400).json({ message: err.message });
     console.error(err);

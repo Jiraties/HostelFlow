@@ -66,7 +66,7 @@ const AnalyticsDetails = ({ data, onOpenRevenueBreakdown }: { data: AnalyticsRes
 
     <section className="analytics__detailPanel" aria-labelledby="analytics-inventory-title">
       <div className="analytics__detailHeader">
-        <h2 className="analytics__title" id="analytics-inventory-title">Inventory Performance <AnalyticsInfo description="Occupancy คิดตามความจุที่จองไว้ต่อคืน · รายได้ค่าห้องสุทธิใช้ฐานเดียวกับ Stay Revenue · การจองที่มีหลายประเภทห้องแบ่งรายได้ตามความจุ × จำนวนคืน เนื่องจากไม่มีราคาต่อห้อง · RevPAB / RevPAR ใช้รายได้ค่าห้องสุทธิ ÷ เตียง / ห้องพร้อมขาย ÷ จำนวนวัน" /></h2>
+        <h2 className="analytics__title" id="analytics-inventory-title">Inventory Performance <AnalyticsInfo description="Occupancy คิดตามความจุที่จองไว้ต่อคืน · รายได้ค่าห้องสุทธิใช้ฐานค่าที่พักของ Total Revenue (ไม่รวมบริการ ค่าธรรมเนียม No-Show/ยกเลิก และค่าบัตร) · การจองที่มีหลายประเภทห้องแบ่งรายได้ตามความจุ × จำนวนคืน เนื่องจากไม่มีราคาต่อห้อง · RevPAB / RevPAR ใช้รายได้ค่าห้องสุทธิ ÷ เตียง / ห้องพร้อมขาย ÷ จำนวนวัน" /></h2>
         <span className="analytics__periodLabel">vs {analyticsMonthLabel(data.previousMonth)}</span>
       </div>
       <div className="analytics__inventoryGrid">
@@ -74,7 +74,7 @@ const AnalyticsDetails = ({ data, onOpenRevenueBreakdown }: { data: AnalyticsRes
           <article className="analytics__inventoryCard" key={item.id}>
             <div className="analytics__inventoryIdentity">
               <span className="analytics__channelIcon analytics__channelIcon--direct"><i className={`bx ${(item.id === "private" ? "bx-home" : "bx-bed")}`} aria-hidden="true" /></span>
-              <h3 className="analytics__title">{item.name} <AnalyticsInfo description={item.id === "private" ? "ห้องส่วนตัว" : "ห้องรวม (เตียง)"} /></h3>
+              <h3 className="analytics__title">{item.name} <AnalyticsInfo description={item.id === "private" ? "ห้องส่วนตัว" : "ห้องดอร์ม"} /></h3>
             </div>
             <dl className="analytics__inventoryMetrics">
               {[{ label: "Occupancy", value: `${item.occupancy.toFixed(1)}%` }, { label: "Revenue", value: money(item.revenue) }, { label: item.rateLabel, value: money(item.rate) }].map((metric, index) => (

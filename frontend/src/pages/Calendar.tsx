@@ -18,6 +18,18 @@ import toast from "react-hot-toast";
 import type { booking, PlatformId } from "../types/bookingTypes";
 import { platformMap } from "../helpers/maps.ts";
 import { getApiErrorMessage } from "../helpers/apiErrorMessage";
+import {
+  calendarQueryKey,
+  fetchCachedQuery,
+  invalidateCalendarQueries,
+  invalidateOperationalCaches,
+  peekCachedQuery,
+  prefetchCachedQuery,
+} from "../helpers/queryCache";
+import {
+  SquircleLoader,
+  ZoomiesLoader,
+} from "../components/loading/LoadingPrimitives";
 import { calendarAnnotationLabel } from "../helpers/calendarAnnotations";
 import {
   calendarMonthBoundaries,
@@ -36,21 +48,14 @@ import {
   useState,
   useRef,
 } from "react";
-import Modal from "../components/MotionModal";
+import { ModalRoot } from "../components/modal/AppModal";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import {
-  calculateNights,
-  roomChargeDisplayPaymentMethod,
-} from "../helpers/bookingHelpers";
+import { calculateNights } from "../helpers/bookingHelpers";
 import { useLocation, useSearchParams } from "react-router";
-import { formatBookingDates } from "../helpers/bookingHelpers";
 import { API_URL } from "../config/api.ts";
 import { requestUnsavedModalClose } from "../helpers/modalGuards";
-import { formatLocalDate, isSameDay } from "../helpers/bookingHelpers";
-import {
-  formatShortRoomName,
-  getRoomStayRoomIds,
-} from "../helpers/roomStayHelpers";
+import { formatLocalDate } from "../helpers/bookingHelpers";
+import { formatShortRoomName } from "../helpers/roomStayHelpers";
 import usePageTitle from "../hooks/useTitle";
 import { useAuth } from "../context/AuthContext";
 import { platformOptions } from "../helpers/options";
@@ -175,6 +180,20 @@ const sourceLegendItems: CalendarLegendItem[] = platformOptions.map(
     color: platform.color,
   }),
 );
+
+const weekdayFormatter = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  calendar: "gregory",
+});
+const dayNumberFormatter = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  calendar: "gregory",
+});
+const monthLabelFormatter = new Intl.DateTimeFormat("en-GB", {
+  month: "long",
+  year: "numeric",
+  calendar: "gregory",
+});
 
 const getDateInMonth = (year: number, month: number) =>
   new Date(year, month + 1, 0).getDate();
@@ -439,8 +458,9 @@ const Calendar = () => {
   ) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    const wasDragged = drag.dragged;
     if (
-      !drag.dragged &&
+      !wasDragged &&
       !calendarDragHasMoved(drag.startX, drag.startY, event.clientX, event.clientY)
     ) return;
     drag.dragged = true;
@@ -473,6 +493,13 @@ const Calendar = () => {
       drag.anchorIndex,
       requestedIndex,
     );
+    if (
+      wasDragged &&
+      drag.currentIndex === currentIndex &&
+      drag.currentRoomIndex === currentRoomIndex
+    ) {
+      return;
+    }
     drag.currentIndex = currentIndex;
     drag.currentRoomIndex = currentRoomIndex;
     setDragSelection(
@@ -520,269 +547,415 @@ const Calendar = () => {
     setDragSelection(null);
   };
 
-  const selectionContainsNight = (roomId: string, dayIndex: number) => {
-    if (!dragSelection) return false;
-    const roomIndex = rooms.findIndex((room) => room.roomId === roomId);
-    const startRoomIndex = Math.min(
-      dragSelection.startRoomIndex,
-      dragSelection.endRoomIndex,
-    );
-    const endRoomIndex = Math.max(
-      dragSelection.startRoomIndex,
-      dragSelection.endRoomIndex,
-    );
-    if (roomIndex < startRoomIndex || roomIndex > endRoomIndex) return false;
-    const start = Math.min(dragSelection.startIndex, dragSelection.endIndex);
-    const end = Math.max(dragSelection.startIndex, dragSelection.endIndex);
-    return dayIndex >= start && dayIndex < end;
-  };
+  const renderedDayHeaders = useMemo(
+    () =>
+      calendarDays.map((day, i) => {
+        const weekday = weekdayFormatter.format(day);
+        const dateLabel = dayNumberFormatter.format(day);
 
-  const roomRows: ReactNode[] = [];
-  const mergedBookingBlocks: ReactNode[] = [];
-  const roomBlockElements: ReactNode[] = [];
-  const extraSaleAnnotationElements: ReactNode[] = [];
-  const selectionGhostElements: ReactNode[] = [];
-  const timelineGridRows: string[] = [roomRowHeight];
-  const roomGridRows: number[] = [];
-  let roomTypeSeparatorCount = 0;
-
-  const renderedDayHeaders = calendarDays.map((day, i) => {
-    const weekday = new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      calendar: "gregory",
-    }).format(day);
-    const dateLabel = new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      calendar: "gregory",
-    }).format(day);
-
-    return (
-      <div
-        className="timeline__item timeline__dateItem"
-        key={i}
-        data-day={i}
-        style={{ gridRow: 1 }}
-      >
-        <p style={i === todayIndex ? { color: "red" } : {}}>{dateLabel}</p>
-        {calendarDensity !== "compact" && (
-          <p
-            style={
-              i === todayIndex
-                ? { color: "red", fontWeight: 600 }
-                : { fontWeight: 600 }
-            }
+        return (
+          <div
+            className="timeline__item timeline__dateItem"
+            key={i}
+            data-day={i}
+            style={{ gridRow: 1 }}
           >
-            {weekday}
+            <p style={i === todayIndex ? { color: "red" } : undefined}>
+              {dateLabel}
+            </p>
+            {calendarDensity !== "compact" && (
+              <p
+                style={
+                  i === todayIndex
+                    ? { color: "red", fontWeight: 600 }
+                    : { fontWeight: 600 }
+                }
+              >
+                {weekday}
+              </p>
+            )}
+          </div>
+        );
+      }),
+    [calendarDays, calendarDensity, todayIndex],
+  );
+
+  const calendarDayMeta = useMemo(
+    () =>
+      calendarDays.map((day, dayIndex) => ({
+        day,
+        dayIndex,
+        dateKey: formatLocalDate(day),
+        titleDate: day.toDateString(),
+        isToday: dayIndex === todayIndex,
+      })),
+    [calendarDays, todayIndex],
+  );
+
+  const {
+    roomLabelsAndSeparators,
+    mergedBookingBlocks,
+    roomBlockElements,
+    extraSaleAnnotationElements,
+    timelineGridRows,
+    roomGridRows,
+  } = useMemo(() => {
+    const nextRoomLabelsAndSeparators: ReactNode[] = [];
+    const nextMergedBookingBlocks: ReactNode[] = [];
+    const nextRoomBlockElements: ReactNode[] = [];
+    const nextExtraSaleAnnotationElements: ReactNode[] = [];
+    const nextTimelineGridRows: string[] = [roomRowHeight];
+    const nextRoomGridRows: number[] = [];
+    let roomTypeSeparatorCount = 0;
+
+    const monthStart = startOfCalendarDay(new Date(year, month, 1));
+    const monthEnd = startOfCalendarDay(new Date(year, month + 1, 1));
+
+    const getVisibleRangePosition = (
+      fromValue: string | Date,
+      toValue: string | Date,
+    ) => {
+      const from = startOfCalendarDay(new Date(fromValue));
+      const to = startOfCalendarDay(new Date(toValue));
+      if (to <= monthStart || from >= monthEnd) return null;
+
+      const visibleStart = from < monthStart ? monthStart : from;
+      const visibleEnd = to > monthEnd ? monthEnd : to;
+      const startingDate = visibleStart.getDate() - 1;
+      const span = calculateNights(visibleStart, visibleEnd);
+      if (span <= 0) return null;
+
+      return {
+        from,
+        to,
+        startingDate,
+        span,
+        continuesBefore: from < monthStart,
+        continuesAfter: to > monthEnd,
+      };
+    };
+
+    type VisibleRangePosition = NonNullable<
+      ReturnType<typeof getVisibleRangePosition>
+    >;
+
+    const roomBlocksById = new Map<
+      string,
+      { block: CalendarRoomBlock; roomIndex: number; position: VisibleRangePosition }[]
+    >();
+    const bookingBlocksBySegment = new Map<
+      string,
+      { booking: CalendarBooking; roomIndex: number; position: VisibleRangePosition }[]
+    >();
+
+    rooms.forEach((room, roomIndex) => {
+      const startsNewRoomType =
+        roomIndex > 0 &&
+        getRoomTypeKey(room.roomId) !==
+          getRoomTypeKey(rooms[roomIndex - 1].roomId);
+
+      if (startsNewRoomType) {
+        roomTypeSeparatorCount += 1;
+        nextTimelineGridRows.push("1.1rem");
+        nextRoomLabelsAndSeparators.push(
+          <div
+            className="timeline__roomTypeSeparator"
+            key={`room-type-separator-${room.roomId}`}
+            style={{
+              gridColumn: "1 / -1",
+              gridRow: roomIndex + 1 + roomTypeSeparatorCount,
+            }}
+            aria-hidden="true"
+          />,
+        );
+      }
+
+      nextTimelineGridRows.push(roomRowHeight);
+      const gridRow = roomIndex + 2 + roomTypeSeparatorCount;
+      nextRoomGridRows.push(gridRow);
+
+      nextRoomLabelsAndSeparators.push(
+        <div
+          className="timeline__item timeline__roomIdItem"
+          data-selection-room-index={roomIndex}
+          style={{
+            gridColumn: "1",
+            gridRow,
+            backgroundColor: getRoomTypeTint(room.roomId),
+          }}
+          key={room.roomId}
+        >
+          <span
+            aria-hidden="true"
+            className="timeline__roomColorTab"
+            style={{ backgroundColor: getRoomTypeColor(room.roomId) }}
+          />
+          <p aria-label={room.roomId}>
+            <span className="timeline__roomNameFull" aria-hidden="true">
+              {room.roomId}
+            </span>
+            <span className="timeline__roomNameShort" aria-hidden="true">
+              {formatShortRoomName(room.roomId)}
+            </span>
           </p>
-        )}
-      </div>
-    );
-  });
+        </div>,
+      );
 
-  const monthStart = startOfCalendarDay(new Date(year, month, 1));
-  const monthEnd = startOfCalendarDay(new Date(year, month + 1, 1));
+      room.bookings.forEach((booking: CalendarBooking) => {
+        const position = getVisibleRangePosition(booking.from, booking.to);
+        if (!position) return;
 
-  const getVisibleRangePosition = (
-    fromValue: string | Date,
-    toValue: string | Date,
-  ) => {
-    const from = startOfCalendarDay(new Date(fromValue));
-    const to = startOfCalendarDay(new Date(toValue));
-    const overlaps = to > monthStart && from < monthEnd;
-    if (!overlaps) return null;
+        const segmentKey = [
+          booking.bookingId,
+          position.from.getTime(),
+          position.to.getTime(),
+        ].join("::");
 
-    const visibleStart = from < monthStart ? monthStart : from;
-    const visibleEnd = to > monthEnd ? monthEnd : to;
-    const startingDate = calendarDays.findIndex(
-      (day) =>
-        day.getFullYear() === visibleStart.getFullYear() &&
-        day.getMonth() === visibleStart.getMonth() &&
-        day.getDate() === visibleStart.getDate(),
-    );
-    if (startingDate === -1) return null;
+        const existing = bookingBlocksBySegment.get(segmentKey);
+        if (existing) {
+          existing.push({ booking, roomIndex, position });
+        } else {
+          bookingBlocksBySegment.set(segmentKey, [
+            { booking, roomIndex, position },
+          ]);
+        }
+      });
 
-    const span = calculateNights(visibleStart, visibleEnd);
-    if (span <= 0) return null;
+      (room.blocks || []).forEach((block) => {
+        const position = getVisibleRangePosition(block.from, block.to);
+        if (!position) return;
+
+        const existing = roomBlocksById.get(block.blockId);
+        if (existing) {
+          existing.push({ block, roomIndex, position });
+        } else {
+          roomBlocksById.set(block.blockId, [{ block, roomIndex, position }]);
+        }
+      });
+
+      (room.extraSaleAnnotations || []).forEach((annotation) => {
+        const position = getVisibleRangePosition(annotation.from, annotation.to);
+        if (!position) return;
+        const label = calendarAnnotationLabel(
+          annotation.kind,
+          annotation.customReason,
+        );
+        nextExtraSaleAnnotationElements.push(
+          <button
+            type="button"
+            className="timeline__item timeline__extraSaleAnnotation"
+            style={{
+              gridColumn: `${position.startingDate + 2} / span ${position.span}`,
+              gridRow,
+              borderTopLeftRadius: position.continuesBefore ? 0 : undefined,
+              borderBottomLeftRadius: position.continuesBefore ? 0 : undefined,
+              borderTopRightRadius: position.continuesAfter ? 0 : undefined,
+              borderBottomRightRadius: position.continuesAfter ? 0 : undefined,
+            }}
+            key={`${annotation.annotationId}-${room.roomId}`}
+            title={`${label} · ${room.roomId}${annotation.note ? ` · ${annotation.note}` : ""}`}
+            aria-label={`${label} ห้อง ${room.roomId} ช่วง ${formatDisplayDate(annotation.from, dateFormat)} ถึง ${formatDisplayDate(annotation.to, dateFormat)}`}
+            onClick={() => setViewExtraSaleAnnotation(annotation)}
+          >
+            <span>{label}</span>
+          </button>,
+        );
+      });
+    });
+
+    roomBlocksById.forEach((items, blockId) => {
+      const sortedItems = [...items].sort((a, b) => a.roomIndex - b.roomIndex);
+      const rowGroups: {
+        block: CalendarRoomBlock;
+        position: VisibleRangePosition;
+        roomIndexes: number[];
+      }[] = [];
+
+      sortedItems.forEach((item) => {
+        const currentGroup = rowGroups[rowGroups.length - 1];
+        const previousRoomIndex =
+          currentGroup?.roomIndexes[currentGroup.roomIndexes.length - 1];
+        if (
+          currentGroup &&
+          previousRoomIndex !== undefined &&
+          nextRoomGridRows[item.roomIndex] ===
+            nextRoomGridRows[previousRoomIndex] + 1
+        ) {
+          currentGroup.roomIndexes.push(item.roomIndex);
+        } else {
+          rowGroups.push({
+            block: item.block,
+            position: item.position,
+            roomIndexes: [item.roomIndex],
+          });
+        }
+      });
+
+      rowGroups.forEach((group, groupIndex) => {
+        const { position } = group;
+        nextRoomBlockElements.push(
+          <button
+            type="button"
+            className="timeline__item timeline__roomBlockItem"
+            style={{
+              gridColumn: `${position.startingDate + 2} / span ${position.span}`,
+              gridRow: `${nextRoomGridRows[group.roomIndexes[0]]} / span ${group.roomIndexes.length}`,
+              borderTopLeftRadius: position.continuesBefore ? 0 : "0.5rem",
+              borderBottomLeftRadius: position.continuesBefore ? 0 : "0.5rem",
+              borderTopRightRadius: position.continuesAfter ? 0 : "0.5rem",
+              borderBottomRightRadius: position.continuesAfter ? 0 : "0.5rem",
+            }}
+            key={`${blockId}-${groupIndex}`}
+            title={`บล็อก: ${group.block.reason}`}
+            onClick={() => setViewRoomBlock(group.block)}
+          >
+            <i className="bx bx-block" aria-hidden="true" />
+            <span>
+              บล็อก
+              {group.block.roomIds && group.block.roomIds.length > 1
+                ? ` · ${group.block.roomIds.length} เตียง`
+                : ""}
+            </span>
+          </button>,
+        );
+      });
+    });
+
+    bookingBlocksBySegment.forEach((items, segmentKey) => {
+      const sortedItems = [...items].sort((a, b) => a.roomIndex - b.roomIndex);
+      const rowGroups: {
+        booking: CalendarBooking;
+        position: VisibleRangePosition;
+        roomIndexes: number[];
+      }[] = [];
+
+      sortedItems.forEach((item) => {
+        const currentGroup = rowGroups[rowGroups.length - 1];
+        const previousRoomIndex =
+          currentGroup?.roomIndexes[currentGroup.roomIndexes.length - 1];
+
+        if (
+          currentGroup &&
+          previousRoomIndex !== undefined &&
+          nextRoomGridRows[item.roomIndex] ===
+            nextRoomGridRows[previousRoomIndex] + 1
+        ) {
+          currentGroup.roomIndexes.push(item.roomIndex);
+          return;
+        }
+
+        rowGroups.push({
+          booking: item.booking,
+          position: item.position,
+          roomIndexes: [item.roomIndex],
+        });
+      });
+
+      rowGroups.forEach((group, groupIndex) => {
+        const { booking, position } = group;
+        const nights = calculateNights(position.from, position.to);
+        const gridRow = `${nextRoomGridRows[group.roomIndexes[0]]} / span ${
+          group.roomIndexes.length
+        }`;
+        const minNightsPillSpan = calendarDensity === "compact" ? 4 : 3;
+        const minStatusChipSpan = calendarDensity === "compact" ? 5 : 4;
+        const showStatusChip = position.span >= minStatusChipSpan;
+        const showNightsPill = position.span >= minNightsPillSpan;
+
+        nextMergedBookingBlocks.push(
+          <div
+            className={`timeline__item timeline__bookedRoomItem${
+              booking.isUnpaid ? " timeline__bookedRoomItem--unpaid" : ""
+            }`}
+            data-booking-id={booking.bookingId}
+            title={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน)`}
+            style={{
+              gridColumn: `${position.startingDate + 2} / span ${position.span}`,
+              gridRow,
+              backgroundColor:
+                calendarColorMode === "source"
+                  ? platformMap[booking.platformId].color
+                  : statusColorMap[booking.status],
+              borderTopLeftRadius: position.continuesBefore ? 0 : "0.5rem",
+              borderBottomLeftRadius: position.continuesBefore ? 0 : "0.5rem",
+              borderTopRightRadius: position.continuesAfter ? 0 : "0.5rem",
+              borderBottomRightRadius: position.continuesAfter ? 0 : "0.5rem",
+            }}
+            key={`${segmentKey}-${groupIndex}`}
+          >
+            <p className="timeline__itemText">
+              <span className="timeline__bookingName">{booking.name}</span>
+              {showStatusChip && (
+                <span className="timeline__statusChip">
+                  {statusLabelMap[booking.status]}
+                </span>
+              )}
+              {showNightsPill && (
+                <span className="timeline__itemNights">{nights} คืน</span>
+              )}
+            </p>
+          </div>,
+        );
+      });
+    });
 
     return {
-      from,
-      to,
-      startingDate,
-      span,
-      continuesBefore: from < monthStart,
-      continuesAfter: to > monthEnd,
+      roomLabelsAndSeparators: nextRoomLabelsAndSeparators,
+      mergedBookingBlocks: nextMergedBookingBlocks,
+      roomBlockElements: nextRoomBlockElements,
+      extraSaleAnnotationElements: nextExtraSaleAnnotationElements,
+      timelineGridRows: nextTimelineGridRows,
+      roomGridRows: nextRoomGridRows,
     };
-  };
+  }, [
+    calendarColorMode,
+    calendarDensity,
+    dateFormat,
+    month,
+    roomRowHeight,
+    rooms,
+    setViewExtraSaleAnnotation,
+    setViewRoomBlock,
+    year,
+  ]);
 
-  const getVisibleBookingPosition = (booking: CalendarBooking) =>
-    getVisibleRangePosition(booking.from, booking.to);
+  const emptyCellElements = useMemo(() => {
+    const cells: ReactNode[] = [];
+    rooms.forEach((room, roomIndex) => {
+      const gridRow = roomGridRows[roomIndex];
+      calendarDayMeta.forEach(({ dayIndex, dateKey, isToday, titleDate }) => {
+        const roomDateKey = `${room.roomId}::${dateKey}`;
+        const isHighlighted = highlightedRoomDate === roomDateKey;
 
-  const roomBlocksById = new Map<
-    string,
-    { block: CalendarRoomBlock; roomIndex: number }[]
-  >();
-  const bookingBlocksBySegment = new Map<
-    string,
-    { booking: CalendarBooking; roomIndex: number }[]
-  >();
-
-  rooms.forEach((room, roomIndex) => {
-    const startsNewRoomType =
-      roomIndex > 0 &&
-      getRoomTypeKey(room.roomId) !==
-        getRoomTypeKey(rooms[roomIndex - 1].roomId);
-
-    if (startsNewRoomType) {
-      roomTypeSeparatorCount += 1;
-      timelineGridRows.push("1.1rem");
-      roomRows.push(
-        <div
-          className="timeline__roomTypeSeparator"
-          key={`room-type-separator-${room.roomId}`}
-          style={{
-            gridColumn: "1 / -1",
-            gridRow: roomIndex + 1 + roomTypeSeparatorCount,
-          }}
-          aria-hidden="true"
-        />,
-      );
-    }
-
-    timelineGridRows.push(roomRowHeight);
-    const gridRow = roomIndex + 2 + roomTypeSeparatorCount; // row 1 = header, rooms start at 2
-    roomGridRows.push(gridRow);
-    const roomRow: ReactNode[] = [];
-
-    // Room label
-    roomRow.push(
-      <div
-        className="timeline__item timeline__roomIdItem"
-        data-selection-room-index={roomIndex}
-        style={{
-          gridColumn: "1",
-          gridRow,
-          backgroundColor: getRoomTypeTint(room.roomId),
-        }}
-        key={room.roomId}
-      >
-        <span
-          aria-hidden="true"
-          className="timeline__roomColorTab"
-          style={{ backgroundColor: getRoomTypeColor(room.roomId) }}
-        />
-        <p aria-label={room.roomId}>
-          <span className="timeline__roomNameFull" aria-hidden="true">
-            {room.roomId}
-          </span>
-          <span className="timeline__roomNameShort" aria-hidden="true">
-            {formatShortRoomName(room.roomId)}
-          </span>
-        </p>
-      </div>,
-    );
-
-    // Empty clickable cells
-    calendarDays.forEach((day, dayIndex) => {
-      const isToday = isSameDay(day, today);
-      const dateKey = formatLocalDate(day);
-      const roomDateKey = `${room.roomId}::${dateKey}`;
-
-      roomRow.push(
-        <div
-          key={`empty-${room.roomId}-${dayIndex}`}
-          className={`timeline__item timeline__emptyCell${
-            highlightedRoomDate === roomDateKey
-              ? " timeline__emptyCell--searchHighlight"
-              : ""
-          }${
-            selectionContainsNight(room.roomId, dayIndex)
-              ? " timeline__emptyCell--dragSelected"
-              : ""
-          }`}
-          data-search-room-id={room.roomId}
-          data-search-date={dateKey}
-          aria-current={
-            highlightedRoomDate === roomDateKey ? "true" : undefined
-          }
-          style={{
-            gridColumn: `${dayIndex + 2}`,
-            gridRow,
-            backgroundColor: isToday ? "#0000000a" : undefined, // subtle grey
-          }}
-          onPointerDown={(event) =>
-            handleSelectionPointerDown(event, roomIndex, dayIndex)
-          }
-          onClick={() => {
-            if (suppressNextClickRef.current) {
-              suppressNextClickRef.current = false;
-              return;
+        cells.push(
+          <div
+            key={`empty-${room.roomId}-${dayIndex}`}
+            className={
+              isHighlighted
+                ? "timeline__item timeline__emptyCell timeline__emptyCell--searchHighlight"
+                : "timeline__item timeline__emptyCell"
             }
-            handleAddBooking(room.roomId, day);
-          }}
-          title={`Add booking: ${room.roomId} — ${day.toDateString()}`}
-        />,
-      );
+            data-room-index={roomIndex}
+            data-day-index={dayIndex}
+            data-search-room-id={room.roomId}
+            data-search-date={dateKey}
+            aria-current={isHighlighted ? "true" : undefined}
+            style={{
+              gridColumn: `${dayIndex + 2}`,
+              gridRow,
+              backgroundColor: isToday ? "#0000000a" : undefined,
+            }}
+            title={`Add booking: ${room.roomId} — ${titleDate}`}
+          />,
+        );
+      });
     });
+    return cells;
+  }, [calendarDayMeta, highlightedRoomDate, roomGridRows, rooms]);
 
-    room.bookings.forEach((booking: CalendarBooking) => {
-      const position = getVisibleBookingPosition(booking);
-      if (!position) return;
-
-      const segmentKey = [
-        booking.bookingId,
-        position.from.getTime(),
-        position.to.getTime(),
-      ].join("::");
-
-      bookingBlocksBySegment.set(segmentKey, [
-        ...(bookingBlocksBySegment.get(segmentKey) || []),
-        { booking, roomIndex },
-      ]);
-    });
-
-    (room.blocks || []).forEach((block) => {
-      const position = getVisibleRangePosition(block.from, block.to);
-      if (!position) return;
-
-      roomBlocksById.set(block.blockId, [
-        ...(roomBlocksById.get(block.blockId) || []),
-        { block, roomIndex },
-      ]);
-    });
-
-    (room.extraSaleAnnotations || []).forEach((annotation) => {
-      const position = getVisibleRangePosition(annotation.from, annotation.to);
-      if (!position) return;
-      const label = calendarAnnotationLabel(
-        annotation.kind,
-        annotation.customReason,
-      );
-      extraSaleAnnotationElements.push(
-        <button
-          type="button"
-          className="timeline__item timeline__extraSaleAnnotation"
-          style={{
-            gridColumn: `${position.startingDate + 2} / span ${position.span}`,
-            gridRow,
-            borderTopLeftRadius: position.continuesBefore ? 0 : undefined,
-            borderBottomLeftRadius: position.continuesBefore ? 0 : undefined,
-            borderTopRightRadius: position.continuesAfter ? 0 : undefined,
-            borderBottomRightRadius: position.continuesAfter ? 0 : undefined,
-          }}
-          key={`${annotation.annotationId}-${room.roomId}`}
-          title={`${label} · ${room.roomId}${annotation.note ? ` · ${annotation.note}` : ""}`}
-          aria-label={`${label} ห้อง ${room.roomId} ช่วง ${formatDisplayDate(annotation.from, dateFormat)} ถึง ${formatDisplayDate(annotation.to, dateFormat)}`}
-          onClick={() => setViewExtraSaleAnnotation(annotation)}
-        >
-          <span>{label}</span>
-        </button>,
-      );
-    });
-
-    roomRows.push(roomRow);
-  });
-
-  if (dragSelection) {
+  const selectionGhostElements = useMemo(() => {
+    if (!dragSelection) return [];
+    const ghosts: ReactNode[] = [];
     const startIndex = Math.min(
       dragSelection.startIndex,
       dragSelection.endIndex,
@@ -820,7 +993,7 @@ const Calendar = () => {
 
     if (selectedNights > 0) {
       rowGroups.forEach((roomIndexes, groupIndex) => {
-        selectionGhostElements.push(
+        ghosts.push(
           <div
             className="timeline__item timeline__selectionGhost"
             style={{
@@ -842,132 +1015,46 @@ const Calendar = () => {
         );
       });
     }
-  }
+    return ghosts;
+  }, [dragSelection, roomGridRows]);
 
-  roomBlocksById.forEach((items, blockId) => {
-    const sortedItems = [...items].sort((a, b) => a.roomIndex - b.roomIndex);
-    const rowGroups: { block: CalendarRoomBlock; roomIndexes: number[] }[] = [];
+  const handleTimelinePointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const emptyCell = (event.target as HTMLElement).closest<HTMLElement>(
+      ".timeline__emptyCell",
+    );
+    if (!emptyCell) return;
+    const roomIndex = Number(emptyCell.dataset.roomIndex);
+    const dayIndex = Number(emptyCell.dataset.dayIndex);
+    if (Number.isNaN(roomIndex) || Number.isNaN(dayIndex)) return;
+    handleSelectionPointerDown(event, roomIndex, dayIndex);
+  };
 
-    sortedItems.forEach((item) => {
-      const currentGroup = rowGroups[rowGroups.length - 1];
-      const previousRoomIndex =
-        currentGroup?.roomIndexes[currentGroup.roomIndexes.length - 1];
-      if (
-        currentGroup &&
-        previousRoomIndex !== undefined &&
-        roomGridRows[item.roomIndex] === roomGridRows[previousRoomIndex] + 1
-      ) {
-        currentGroup.roomIndexes.push(item.roomIndex);
-      } else {
-        rowGroups.push({ block: item.block, roomIndexes: [item.roomIndex] });
-      }
-    });
+  const handleTimelineClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const bookingEl = target.closest<HTMLElement>("[data-booking-id]");
+    if (bookingEl?.dataset.bookingId) {
+      setViewBookingBooking({
+        bookingId: bookingEl.dataset.bookingId,
+      } as booking);
+      return;
+    }
 
-    rowGroups.forEach((group, groupIndex) => {
-      const position = getVisibleRangePosition(
-        group.block.from,
-        group.block.to,
-      );
-      if (!position) return;
-      roomBlockElements.push(
-        <button
-          type="button"
-          className="timeline__item timeline__roomBlockItem"
-          style={{
-            gridColumn: `${position.startingDate + 2} / span ${position.span}`,
-            gridRow: `${roomGridRows[group.roomIndexes[0]]} / span ${group.roomIndexes.length}`,
-            borderTopLeftRadius: position.continuesBefore ? 0 : "0.5rem",
-            borderBottomLeftRadius: position.continuesBefore ? 0 : "0.5rem",
-            borderTopRightRadius: position.continuesAfter ? 0 : "0.5rem",
-            borderBottomRightRadius: position.continuesAfter ? 0 : "0.5rem",
-          }}
-          key={`${blockId}-${groupIndex}`}
-          title={`บล็อก: ${group.block.reason}`}
-          onClick={() => setViewRoomBlock(group.block)}
-        >
-          <i className="bx bx-block" aria-hidden="true" />
-          <span>
-            บล็อก
-            {group.block.roomIds && group.block.roomIds.length > 1
-              ? ` · ${group.block.roomIds.length} เตียง`
-              : ""}
-          </span>
-        </button>,
-      );
-    });
-  });
-
-  bookingBlocksBySegment.forEach((items, segmentKey) => {
-    const sortedItems = [...items].sort((a, b) => a.roomIndex - b.roomIndex);
-    const rowGroups: { booking: CalendarBooking; roomIndexes: number[] }[] = [];
-
-    sortedItems.forEach((item) => {
-      const currentGroup = rowGroups[rowGroups.length - 1];
-      const previousRoomIndex =
-        currentGroup?.roomIndexes[currentGroup.roomIndexes.length - 1];
-
-      if (
-        currentGroup &&
-        previousRoomIndex !== undefined &&
-        roomGridRows[item.roomIndex] === roomGridRows[previousRoomIndex] + 1
-      ) {
-        currentGroup.roomIndexes.push(item.roomIndex);
-        return;
-      }
-
-      rowGroups.push({ booking: item.booking, roomIndexes: [item.roomIndex] });
-    });
-
-    rowGroups.forEach((group, groupIndex) => {
-      const booking = group.booking;
-      const position = getVisibleBookingPosition(booking);
-      if (!position) return;
-
-      const gridRow = `${roomGridRows[group.roomIndexes[0]]} / span ${
-        group.roomIndexes.length
-      }`;
-
-      mergedBookingBlocks.push(
-        <div
-          className={`timeline__item timeline__bookedRoomItem${
-            booking.isUnpaid ? " timeline__bookedRoomItem--unpaid" : ""
-          }`}
-          title={
-            booking.name +
-            " (" +
-            calculateNights(position.from, position.to) +
-            " คืน)"
-          }
-          style={{
-            gridColumn: `${position.startingDate + 2} / span ${position.span}`,
-            gridRow,
-            backgroundColor:
-              calendarColorMode === "source"
-                ? platformMap[booking.platformId].color
-                : statusColorMap[booking.status],
-            borderTopLeftRadius: position.continuesBefore ? 0 : "0.5rem",
-            borderBottomLeftRadius: position.continuesBefore ? 0 : "0.5rem",
-            borderTopRightRadius: position.continuesAfter ? 0 : "0.5rem",
-            borderBottomRightRadius: position.continuesAfter ? 0 : "0.5rem",
-          }}
-          key={`${segmentKey}-${groupIndex}`}
-          onClick={() =>
-            setViewBookingBooking({ bookingId: booking.bookingId } as booking)
-          }
-        >
-          <p className="timeline__itemText">
-            <span className="timeline__bookingName">{booking.name}</span>{" "}
-            <span className="timeline__statusChip">
-              {statusLabelMap[booking.status]}
-            </span>
-            <span className="timeline__itemNights">
-              {calculateNights(position.from, position.to)} คืน
-            </span>
-          </p>
-        </div>,
-      );
-    });
-  });
+    const emptyCell = target.closest<HTMLElement>(".timeline__emptyCell");
+    if (!emptyCell) return;
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    const roomIndex = Number(emptyCell.dataset.roomIndex);
+    const dayIndex = Number(emptyCell.dataset.dayIndex);
+    const room = rooms[roomIndex];
+    const day = calendarDays[dayIndex];
+    if (room && day) {
+      handleAddBooking(room.roomId, day);
+    }
+  };
 
   const handleAddBooking = (roomId: string, checkIn: Date) => {
     setAddBookingIsOpen(true);
@@ -1004,41 +1091,6 @@ const Calendar = () => {
     setSelectionChooser(null);
     setDragSelection(null);
     setNewExtraSaleAnnotation(selectionDates(selection));
-  };
-
-  const appendToBookings = (booking: booking) => {
-    const formattedBooking = formatBookingDates(booking);
-
-    setRooms((prevRooms) =>
-      prevRooms.map((room) => {
-        const firstStay = formattedBooking.roomStays[0];
-        if (
-          !firstStay ||
-          !getRoomStayRoomIds(firstStay).includes(room.roomId)
-        ) {
-          return room;
-        }
-
-        return {
-          ...room,
-          bookings: [
-            ...room.bookings,
-            {
-              name: formattedBooking.name,
-              from: new Date(formattedBooking.roomStays[0].from),
-              to: new Date(formattedBooking.roomStays[0].to),
-              bookingId: formattedBooking.bookingId,
-              platformId: formattedBooking.platformId,
-              status: formattedBooking.status,
-              isUnpaid:
-                roomChargeDisplayPaymentMethod(formattedBooking) === "Unpaid",
-            },
-          ],
-        };
-      }),
-    );
-
-    setAddBookingIsOpen(false);
   };
 
   const nextMonth = () => {
@@ -1190,17 +1242,85 @@ const Calendar = () => {
     );
   }, [selectionChooser]);
 
-  const getRooms = useCallback(async () => {
-    const fetchedRooms = await axios.get(
-      `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
-      {
-        withCredentials: true,
-      },
-    );
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [loadedMonthKey, setLoadedMonthKey] = useState("");
+  const calendarRequestIdRef = useRef(0);
+  const activeMonthKey = calendarQueryKey(year, month);
+  const activeMonthLabel = useMemo(
+    () => monthLabelFormatter.format(new Date(year, month, 1)),
+    [month, year],
+  );
 
-    setRooms(fetchedRooms.data);
-    setLastUpdated(new Date());
-  }, [month, setLastUpdated, setRooms, year]);
+  const prefetchCalendarMonth = useCallback((targetYear: number, targetMonth: number) => {
+    const cacheKey = calendarQueryKey(targetYear, targetMonth);
+    prefetchCachedQuery(
+      cacheKey,
+      async () => {
+        const response = await axios.get(
+          `${API_URL}/bookings/getMonthCalendar?month=${targetMonth}&year=${targetYear}`,
+          { withCredentials: true },
+        );
+        return response.data;
+      },
+      { ttlMs: 30_000 },
+    );
+  }, []);
+
+  const getRooms = useCallback(
+    async (options: { force?: boolean } = {}) => {
+      const { force = false } = options;
+      const cacheKey = activeMonthKey;
+      const requestId = ++calendarRequestIdRef.current;
+
+      if (!force) {
+        const cached = peekCachedQuery<typeof rooms>(cacheKey, 30_000);
+        if (cached) {
+          setRooms(cached.data);
+          setLoadedMonthKey(cacheKey);
+          setLastUpdated(new Date(cached.fetchedAt));
+          if (cached.isFresh) {
+            setCalendarLoading(false);
+            return;
+          }
+        }
+      }
+
+      setCalendarLoading(true);
+      try {
+        const data = await fetchCachedQuery(
+          cacheKey,
+          async () => {
+            const response = await axios.get(
+              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
+              { withCredentials: true },
+            );
+            return response.data;
+          },
+          { ttlMs: 30_000, force },
+        );
+
+        if (requestId !== calendarRequestIdRef.current) {
+          return;
+        }
+        setRooms(data);
+        setLoadedMonthKey(cacheKey);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (axios.isCancel(err) || requestId !== calendarRequestIdRef.current) return;
+        throw err;
+      } finally {
+        if (requestId === calendarRequestIdRef.current) {
+          setCalendarLoading(false);
+        }
+      }
+    },
+    [activeMonthKey, month, setLastUpdated, setRooms, year],
+  );
+
+  const refreshRooms = useCallback(() => {
+    invalidateOperationalCaches();
+    return getRooms({ force: true });
+  }, [getRooms]);
 
   const showCalendarLoadError = useCallback((err: unknown) => {
     toast.error(
@@ -1208,12 +1328,20 @@ const Calendar = () => {
     );
   }, []);
 
+  const refreshAfterCalendarMutation = (range?: { from: Date | string; to: Date | string } | null) => {
+    invalidateCalendarQueries(range);
+    getRooms({ force: true }).catch(showCalendarLoadError);
+  };
+
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       getRooms().catch(showCalendarLoadError);
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+      calendarRequestIdRef.current += 1;
+    };
   }, [getRooms, location, showCalendarLoadError]);
 
   const isfirstRun = useRef(true);
@@ -1303,7 +1431,7 @@ const Calendar = () => {
   const closeAllModals = () => {
     setViewBookingBooking(null);
     setConfirmationModalIsOpen({ isOpen: false, booking: null });
-    getRooms().catch(showCalendarLoadError);
+    refreshAfterCalendarMutation();
   };
 
   const removeBookingHandler = (booking: booking) => {
@@ -1323,25 +1451,23 @@ const Calendar = () => {
       <p className="calendar__searchAnnouncement" aria-live="polite">
         {searchAnnouncement}
       </p>
-      <Modal
+      <ModalRoot
         open={!!viewBookingBooking}
         onClose={() => setViewBookingBooking(null)}
-        className="home__modalCenter"
       >
         <ViewBooking
           booking={null}
           bookingId={viewBookingBooking?.bookingId}
           onClose={() => setViewBookingBooking(null)}
-          onUpdated={() => getRooms().catch(showCalendarLoadError)}
+          onUpdated={() => refreshAfterCalendarMutation()}
           removeBookingHandler={removeBookingHandler}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={confirmationModalIsOpen.isOpen}
         onClose={() =>
           setConfirmationModalIsOpen((prev) => ({ ...prev, isOpen: false }))
         }
-        className="home__modalCenter"
       >
         <ConfirmationModal
           booking={confirmationModalIsOpen.booking}
@@ -1350,44 +1476,43 @@ const Calendar = () => {
           }
           closeAllModals={closeAllModals}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={addBookingIsOpen}
-        className="home__modalCenter"
         onClose={closeAddBookingModal}
       >
         <AddBooking
-          appendToBookings={appendToBookings}
+          appendToBookings={(created) => {
+            setAddBookingIsOpen(false);
+            refreshAfterCalendarMutation({ from: created.checkIn, to: created.checkOut });
+          }}
           clickInfo={addBookingClickInfo}
           onClose={closeAddBookingModal}
           onDirtyChange={setAddBookingIsDirty}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!newRoomBlock}
-        className="home__modalCenter"
         onClose={() => setNewRoomBlock(null)}
       >
         <RoomBlockModal
           selection={newRoomBlock}
           onClose={() => setNewRoomBlock(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(newRoomBlock)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!viewRoomBlock}
-        className="home__modalCenter"
         onClose={() => setViewRoomBlock(null)}
       >
         <RoomBlockModal
           block={viewRoomBlock}
           onClose={() => setViewRoomBlock(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(viewRoomBlock)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!newExtraSaleAnnotation}
-        className="home__modalCenter"
         onClose={() => setNewExtraSaleAnnotation(null)}
       >
         <ExtraSaleAnnotationModal
@@ -1398,24 +1523,22 @@ const Calendar = () => {
           }
           selection={newExtraSaleAnnotation}
           onClose={() => setNewExtraSaleAnnotation(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(newExtraSaleAnnotation)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!viewExtraSaleAnnotation}
-        className="home__modalCenter"
         onClose={() => setViewExtraSaleAnnotation(null)}
       >
         <ExtraSaleAnnotationModal
           key={viewExtraSaleAnnotation?.annotationId || "closed"}
           annotation={viewExtraSaleAnnotation}
           onClose={() => setViewExtraSaleAnnotation(null)}
-          onChanged={() => getRooms().catch(showCalendarLoadError)}
+          onChanged={() => refreshAfterCalendarMutation(viewExtraSaleAnnotation)}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -1425,7 +1548,7 @@ const Calendar = () => {
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
+      </ModalRoot>
       <PageHeader
         className="calendar__pageHeader"
         title={
@@ -1435,6 +1558,16 @@ const Calendar = () => {
               type="button"
               aria-label="Previous month"
               onClick={previousMonth}
+              onMouseEnter={() => {
+                const prevMonth = month === 0 ? 11 : month - 1;
+                const prevYear = month === 0 ? year - 1 : year;
+                prefetchCalendarMonth(prevYear, prevMonth);
+              }}
+              onFocus={() => {
+                const prevMonth = month === 0 ? 11 : month - 1;
+                const prevYear = month === 0 ? year - 1 : year;
+                prefetchCalendarMonth(prevYear, prevMonth);
+              }}
             >
               <i className="bx bx-caret-left" aria-hidden="true" />
             </button>
@@ -1446,11 +1579,7 @@ const Calendar = () => {
                 aria-haspopup="dialog"
                 onClick={() => setIsMonthPickerOpen((isOpen) => !isOpen)}
               >
-                {new Intl.DateTimeFormat("en-GB", {
-                  month: "long",
-                  year: "numeric",
-                  calendar: "gregory",
-                }).format(new Date(year, month, 1))}
+                {activeMonthLabel}
                 <i className="bx bx-chevron-down" aria-hidden="true" />
               </button>
               <MotionDropdown open={isMonthPickerOpen} origin="top-center">
@@ -1469,6 +1598,16 @@ const Calendar = () => {
               type="button"
               aria-label="Next month"
               onClick={nextMonth}
+              onMouseEnter={() => {
+                const nextM = month === 11 ? 0 : month + 1;
+                const nextY = month === 11 ? year + 1 : year;
+                prefetchCalendarMonth(nextY, nextM);
+              }}
+              onFocus={() => {
+                const nextM = month === 11 ? 0 : month + 1;
+                const nextY = month === 11 ? year + 1 : year;
+                prefetchCalendarMonth(nextY, nextM);
+              }}
             >
               <i className="bx bx-caret-right" aria-hidden="true" />
             </button>
@@ -1488,7 +1627,7 @@ const Calendar = () => {
           </span>
         }
         lastUpdated={lastUpdated}
-        onRefresh={getRooms}
+        onRefresh={refreshRooms}
       />
 
       <div className="calendar__legend" aria-label="คำอธิบายสถานะในปฏิทิน">
@@ -1507,6 +1646,19 @@ const Calendar = () => {
           <span className="calendar__legendExtraSale" aria-hidden="true" />
           <p>หมายเหตุ</p>
         </div>
+        {calendarLoading && rooms.length > 0 && (
+          <ZoomiesLoader
+            active={calendarLoading}
+            width="md"
+            delayMs={130}
+            label={
+              loadedMonthKey !== activeMonthKey
+                ? `กำลังโหลด ${activeMonthLabel}...`
+                : "กำลังอัปเดตปฏิทิน..."
+            }
+            className="calendar__refreshIndicator"
+          />
+        )}
       </div>
 
       {selectionChooser && (
@@ -1579,31 +1731,50 @@ const Calendar = () => {
       <div
         className="timeline__wrapper"
         ref={timelineRef}
+        aria-busy={calendarLoading || undefined}
         onPointerMove={handleSelectionPointerMove}
         onPointerUp={finishSelection}
         onPointerCancel={cancelSelection}
       >
-        <div
-          className="timeline"
-          style={{
-            gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
-            gridTemplateRows: timelineGridRows.join(" "),
-          }}
-        >
+        {calendarLoading && rooms.length === 0 ? (
           <div
-            style={{ gridRow: 1, gridColumn: 1 }}
-            className="timeline__item timeline__roomIdItem"
+            className="calendar__initialLoading"
+            role="status"
+            aria-live="polite"
           >
-            ห้อง / วัน
+            <SquircleLoader
+              size="lg"
+              label="กำลังโหลดปฏิทินห้องพัก..."
+              showLabel
+              layout="centered"
+            />
           </div>
-          {renderedDayHeaders}
+        ) : (
+          <div
+            className={`timeline ${calendarLoading && loadedMonthKey !== activeMonthKey ? "timeline--stale" : ""}`.trim()}
+            style={{
+              gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
+              gridTemplateRows: timelineGridRows.join(" "),
+            }}
+            onPointerDown={handleTimelinePointerDown}
+            onClick={handleTimelineClick}
+          >
+            <div
+              style={{ gridRow: 1, gridColumn: 1 }}
+              className="timeline__item timeline__roomIdItem"
+            >
+              ห้อง / วัน
+            </div>
+            {renderedDayHeaders}
 
-          {roomRows}
-          {extraSaleAnnotationElements}
-          {mergedBookingBlocks}
-          {roomBlockElements}
-          {selectionGhostElements}
-        </div>
+            {roomLabelsAndSeparators}
+            {emptyCellElements}
+            {extraSaleAnnotationElements}
+            {mergedBookingBlocks}
+            {roomBlockElements}
+            {selectionGhostElements}
+          </div>
+        )}
       </div>
     </main>
   );

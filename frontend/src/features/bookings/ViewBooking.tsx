@@ -1,3 +1,4 @@
+import { ModalRoot, ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { bangkokStayDate } from "../../helpers/checkoutNights";
 import { CorrectionRequestDialog } from "../finance/CorrectionRequests";
 import {
@@ -7,6 +8,7 @@ import {
 } from "../finance/useCorrectionRequests";
 import ActionButton from "../../components/ActionButton";
 import ModalCloseButton from "../../components/ModalCloseButton";
+import { BouncyLoader } from "../../components/loading/LoadingPrimitives";
 import UnsavedChangesModal from "../../components/UnsavedChangesModal";
 import Tooltip from "../../components/Tooltip";
 import axios from "axios";
@@ -27,7 +29,7 @@ import CorrectBookingStatus from "./CorrectBookingStatus.tsx";
 import ClosedRoomAvailability from "./ClosedRoomAvailability.tsx";
 import ReceiveRoomPayment from "./ReceiveRoomPayment.tsx";
 
-import { Fragment, useCallback, useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import { API_URL } from "../../config/api.ts";
 import { platformMap } from "../../helpers/maps.ts";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
@@ -56,7 +58,6 @@ import {
   formatRoomStayRooms,
   getRoomStayRoomIds,
 } from "../../helpers/roomStayHelpers.ts";
-import Modal from "../../components/MotionModal";
 import MotionDropdown from "../../components/MotionDropdown";
 import { useMediaQuery } from "@mui/material";
 import { useAuth } from "../../context/AuthContext.tsx";
@@ -244,14 +245,8 @@ const ViewBooking = ({
   >(null);
   const [loading, setLoading] = useState(!booking);
   const [moreActionsIsOpen, setMoreActionsIsOpen] = useState(false);
-  const [showTransactionOverflowAlert, setShowTransactionOverflowAlert] =
-    useState(false);
   const [highlightedTransactionId, setHighlightedTransactionId] = useState("");
   const [searchAnnouncement, setSearchAnnouncement] = useState("");
-  const [
-    transactionOverflowAlertDismissed,
-    setTransactionOverflowAlertDismissed,
-  ] = useState(false);
   const priceListRef = useRef<HTMLDivElement | null>(null);
   const handledHighlightRef = useRef("");
   const handledInitialActionRef = useRef("");
@@ -274,44 +269,6 @@ const ViewBooking = ({
   const statusCorrectionBookingId = statusCorrectionType
     ? data?.bookingId || null
     : null;
-
-  const updateTransactionOverflowAlert = useCallback(() => {
-    const priceList = priceListRef.current;
-    if (!priceList) return;
-
-    const hasHiddenTransactions =
-      priceList.scrollHeight > priceList.clientHeight + 1;
-    const isAtTop = priceList.scrollTop < 4;
-
-    setShowTransactionOverflowAlert(
-      hasHiddenTransactions && isAtTop && !transactionOverflowAlertDismissed,
-    );
-  }, [transactionOverflowAlertDismissed]);
-
-  const scrollToHiddenTransactions = () => {
-    const priceList = priceListRef.current;
-    if (!priceList) return;
-
-    setTransactionOverflowAlertDismissed(true);
-    setShowTransactionOverflowAlert(false);
-    priceList.scrollBy({
-      top: priceList.clientHeight * 0.8,
-      behavior: "smooth",
-    });
-  };
-
-  const handleTransactionListScroll = () => {
-    const priceList = priceListRef.current;
-    if (!priceList) return;
-
-    if (priceList.scrollTop >= 4) {
-      setTransactionOverflowAlertDismissed(true);
-      setShowTransactionOverflowAlert(false);
-      return;
-    }
-
-    updateTransactionOverflowAlert();
-  };
 
   useEffect(() => {
     if (!booking) return;
@@ -477,6 +434,7 @@ const ViewBooking = ({
 
   useEffect(() => {
     if (data) return;
+    const controller = new AbortController();
 
     const fetchBooking = async () => {
       try {
@@ -485,13 +443,15 @@ const ViewBooking = ({
 
         const res = await axios.get(
           `${API_URL}/bookings/getBookingById/` + bookingId,
-          { withCredentials: true },
+          { withCredentials: true, signal: controller.signal },
         );
 
+        if (controller.signal.aborted) return;
         const formattedBooking = formatBookingDates(res.data);
         setData(formattedBooking);
         setNoteDraft(formattedBooking.note || "");
       } catch (err) {
+        if (controller.signal.aborted || axios.isCancel(err)) return;
         setLoadError(
           getApiErrorMessage(
             err,
@@ -499,25 +459,13 @@ const ViewBooking = ({
           ),
         );
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
-    fetchBooking();
+    void fetchBooking();
+    return () => controller.abort();
   }, [bookingId, data, loadRetryKey]);
-
-  useEffect(() => {
-    const animationFrame = requestAnimationFrame(
-      updateTransactionOverflowAlert,
-    );
-
-    return () => cancelAnimationFrame(animationFrame);
-  }, [
-    data?.transactions.length,
-    correctionRequests,
-    correctionRequestError,
-    updateTransactionOverflowAlert,
-  ]);
 
   useEffect(() => {
     if (!data) return;
@@ -577,10 +525,9 @@ const ViewBooking = ({
 
   if (!loading && loadError && !data) {
     return (
-      <div className="viewBooking__wrapper viewBooking__loadError">
-        {onClose && <ModalCloseButton onClick={onClose} />}
+      <ModalSurface layout="block" onClose={onClose} className="viewBooking__loadError">
         <i className="bx bx-alert-circle" />
-        <h1>โหลดข้อมูลการจองไม่สำเร็จ</h1>
+        <ModalHeading>โหลดข้อมูลการจองไม่สำเร็จ</ModalHeading>
         <p>{loadError}</p>
         <ActionButton
           text="ลองโหลดอีกครั้ง"
@@ -588,19 +535,19 @@ const ViewBooking = ({
           highlight
           onClick={() => setLoadRetryKey((key) => key + 1)}
         />
-      </div>
+      </ModalSurface>
     );
   }
 
   if (loading || !data) {
     return (
-      <div className="viewBooking__wrapper">
+      <ModalSurface layout="block" className="viewBooking">
         <div className="viewBooking__top">
           {onClose && <ModalCloseButton onClick={onClose} />}
-          <h1 className="viewBooking__name">
+          <ModalHeading className="viewBooking__name">
             <Skeleton height={28} width={180} />
             <Skeleton height={28} width={120} />
-          </h1>
+          </ModalHeading>
 
           <div className="viewBooking__roomAndIsCheckedIn">
             <h1>
@@ -666,7 +613,7 @@ const ViewBooking = ({
           </div>
         </div>
 
-        <div className="viewBooking__actions">
+        <ModalFooter className="viewBooking__actions">
           <div className="viewBooking__actionsLeft">
             <Skeleton width={120} height={36} />
             <Skeleton width={120} height={36} />
@@ -674,8 +621,8 @@ const ViewBooking = ({
           </div>
 
           <Skeleton width={140} height={36} />
-        </div>
-      </div>
+        </ModalFooter>
+      </ModalSurface>
     );
   }
 
@@ -1533,12 +1480,14 @@ const ViewBooking = ({
 
     setPdfExporting(true);
     try {
-      const response = await axios.get<booking>(
-        `${API_URL}/bookings/getBookingById/${data.bookingId}`,
-        { withCredentials: true },
-      );
+      const [response, { printBookingSummaryPdf }] = await Promise.all([
+        axios.get<booking>(
+          `${API_URL}/bookings/getBookingById/${data.bookingId}`,
+          { withCredentials: true },
+        ),
+        import("./bookingSummaryPdf.ts"),
+      ]);
       const latestBooking = formatBookingDates(response.data);
-      const { printBookingSummaryPdf } = await import("./bookingSummaryPdf.ts");
 
       await printBookingSummaryPdf({
         booking: latestBooking,
@@ -1588,9 +1537,8 @@ const ViewBooking = ({
           decideCorrectionRequest(action, reason, updateBooking)
         }
       />
-      <Modal
+      <ModalRoot
         open={Boolean(roomPaymentTransaction)}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             roomPaymentIsDirty,
@@ -1633,10 +1581,9 @@ const ViewBooking = ({
         ) : (
           <span />
         )}
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={Boolean(transactionToCorrect)}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             correctTransactionIsDirty,
@@ -1661,10 +1608,9 @@ const ViewBooking = ({
         ) : (
           <span />
         )}
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={Boolean(correctionHistoryTransactionId)}
-        className="home__modalCenter"
         onClose={() => setCorrectionHistoryTransactionId(null)}
       >
         {correctionHistoryTransactionId ? (
@@ -1676,10 +1622,9 @@ const ViewBooking = ({
         ) : (
           <span />
         )}
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={extendBookingIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             extendBookingIsDirty,
@@ -1698,10 +1643,9 @@ const ViewBooking = ({
             setExtendBookingIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={cancellationIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             cancellationIsDirty,
@@ -1720,10 +1664,9 @@ const ViewBooking = ({
             setCancellationIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={checkInIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             checkInIsDirty,
@@ -1755,10 +1698,9 @@ const ViewBooking = ({
             setAdminHistoricalCheckIn(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={correctCheckInIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             correctCheckInIsDirty,
@@ -1780,10 +1722,9 @@ const ViewBooking = ({
             setCorrectCheckInIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={correctBookingStatusIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             correctBookingStatusIsDirty,
@@ -1809,10 +1750,9 @@ const ViewBooking = ({
         ) : (
           <></>
         )}
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={checkOutIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             checkOutIsDirty,
@@ -1841,10 +1781,9 @@ const ViewBooking = ({
             setCheckOutIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={resolveBookingIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             resolveBookingIsDirty,
@@ -1866,8 +1805,8 @@ const ViewBooking = ({
             setResolveBookingIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={addTransactionIsOpen}
         onClose={() =>
           requestUnsavedModalClose(
@@ -1879,7 +1818,6 @@ const ViewBooking = ({
               ),
           )
         }
-        className="home__modalCenter"
       >
         <AddTransaction
           booking={data}
@@ -1890,10 +1828,9 @@ const ViewBooking = ({
             setAddTransactionIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={closedRoomAvailabilityIsOpen}
-        className="home__modalCenter"
         onClose={() =>
           requestUnsavedModalClose(
             closedRoomAvailabilityIsDirty,
@@ -1914,8 +1851,8 @@ const ViewBooking = ({
             setClosedRoomAvailabilityIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={manageRoomStaysIsOpen}
         onClose={() =>
           requestUnsavedModalClose(
@@ -1927,7 +1864,6 @@ const ViewBooking = ({
               ),
           )
         }
-        className="home__modalCenter"
       >
         <ManageRoomStays
           initialRoomStays={data.roomStays}
@@ -1944,8 +1880,8 @@ const ViewBooking = ({
             setManageRoomStaysIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={editBookingIsOpen}
         onClose={() =>
           requestUnsavedModalClose(
@@ -1955,7 +1891,6 @@ const ViewBooking = ({
               setPendingUnsavedClose(() => () => setEditBookingIsOpen(false)),
           )
         }
-        className="home__modalCenter"
       >
         <AddBooking
           mode="edit"
@@ -1967,10 +1902,9 @@ const ViewBooking = ({
             setEditBookingIsOpen(false);
           }}
         />
-      </Modal>
-      <Modal
+      </ModalRoot>
+      <ModalRoot
         open={!!pendingUnsavedClose}
-        className="home__modalCenter"
         onClose={() => setPendingUnsavedClose(null)}
       >
         <UnsavedChangesModal
@@ -1980,25 +1914,21 @@ const ViewBooking = ({
             setPendingUnsavedClose(null);
           }}
         />
-      </Modal>
-      <div
-        className={`viewBooking__wrapper${
-          booking ? "" : " viewBooking__wrapper--replacedSkeleton"
-        }`}
-      >
+      </ModalRoot>
+      <ModalSurface layout="block" className="viewBooking">
         <p className="viewBooking__searchAnnouncement" aria-live="polite">
           {searchAnnouncement}
         </p>
         <div className="viewBooking__top">
           {onClose && <ModalCloseButton onClick={onClose} />}
-          <h1 className="viewBooking__name">
+          <ModalHeading className="viewBooking__name">
             {guestNameLines(data.name).map((line, index) => (
               <span key={`${line}-${index}`}>
                 {line}
                 {index < guestNameLines(data.name).length - 1 && <br />}
               </span>
             ))}
-          </h1>
+          </ModalHeading>
           <div className="viewBooking__roomAndIsCheckedIn">
             <h1>
               {compactRoomsName} <br />
@@ -2298,7 +2228,6 @@ const ViewBooking = ({
                       : ""
                   }`}
                   ref={priceListRef}
-                  onScroll={handleTransactionListScroll}
                 >
                   {groupsWithRequests.map(
                     ({ transaction, children, requests }, index) => (
@@ -2442,18 +2371,6 @@ const ViewBooking = ({
                     </div>
                   )}
                 </div>
-                {showTransactionOverflowAlert && (
-                  <div className="viewBooking__transactionsOverayAlert">
-                    <button
-                      className="viewBooking__transactionsOverflowButton"
-                      type="button"
-                      onClick={scrollToHiddenTransactions}
-                    >
-                      <span>ยังมีรายการเพิ่มเติม</span>
-                      <i className="bx bx-chevron-down" />
-                    </button>
-                  </div>
-                )}
               </div>
               {!data.voided && (
                 <div
@@ -2535,7 +2452,7 @@ const ViewBooking = ({
             {identitySection}
           </section>
         )}
-        <div className="viewBooking__actions">
+        <ModalFooter className="viewBooking__actions">
           <div className="viewBooking__secondaryActions">
             <div className="viewBooking__moreActions">
               <ActionButton
@@ -2867,9 +2784,10 @@ const ViewBooking = ({
               mobileText="ปริ้น Booking Summary"
               tooltip="ปริ้น Booking Summary"
               ariaLabel="ปริ้น Booking Summary"
-              icon={pdfExporting ? "bx-loader-alt bx-spin" : "bx-printer"}
+              icon="bx-printer"
               className="viewBooking__printAction"
-              disabled={pdfExporting}
+              loading={pdfExporting}
+              loadingLabel="กำลังเตรียมเอกสาร PDF..."
               onClick={() => void printBookingSummaryHandler()}
             />
 
@@ -2880,7 +2798,8 @@ const ViewBooking = ({
               icon={data.pinned ? "bxf bx-pin-alt" : "bx-pin-alt"}
               className={data.pinned ? "viewBooking__pinAction" : ""}
               ariaLabel={data.pinned ? "ยกเลิกปัก Booking" : "ปัก Booking"}
-              disabled={pinSaving}
+              loading={pinSaving}
+              loadingLabel={data.pinned ? "กำลังยกเลิกปัก Booking..." : "กำลังปัก Booking..."}
               onClick={() =>
                 toast.promise(togglePinHandler(), {
                   loading: data.pinned
@@ -2895,6 +2814,13 @@ const ViewBooking = ({
                 })
               }
             />
+            {pdfExporting && (
+              <BouncyLoader
+                size="sm"
+                tone="brand"
+                message="กำลังสร้างเอกสาร PDF..."
+              />
+            )}
           </div>
           <div className="viewBooking__actionsRow">
             {!data.voided &&
@@ -2946,8 +2872,8 @@ const ViewBooking = ({
               />
             )}
           </div>{" "}
-        </div>
-      </div>
+        </ModalFooter>
+      </ModalSurface>
     </>
   );
 };

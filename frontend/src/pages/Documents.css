@@ -242,46 +242,9 @@
   }
 }
 
-.documents__missingModal {
-  gap: 1rem;
-}
-
-.documents__missingModal > button:last-child {
-  align-self: flex-end;
-}
-
-.documents__missingList {
-  list-style: none;
-  padding: 0 1.25rem;
-  margin: 0.5rem 0 0;
-  border-radius: 1rem;
-  background: var(--background);
-  box-shadow: var(--main-shadow);
-}
-
-.documents__missingItem {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  text-decoration: none;
-  color: inherit;
-  padding: 1rem 0;
-  overflow-wrap: anywhere;
-}
-
-.documents__missingList li + li {
-  border-top: 1px solid #eee;
-}
-
-.documents__missingItem strong {
-  color: var(--text);
+.documents__missingReason {
+  color: #b45309;
   font-weight: 500;
-}
-
-.documents__missingItem span span {
-  display: block;
-  margin-top: 0.15rem;
-  font-size: 0.85rem;
 }
 
 .documents__actions {
@@ -308,63 +271,29 @@
   min-height: 2.75rem;
 }
 
-:is(.documents, .documentExport, .documents__missingModal)
+:is(.documents, .documentExport)
   :is(button, summary, a, input):focus-visible {
   outline: 2px solid var(--primary-color);
   outline-offset: 3px;
 }
 
-.documentExportModal .motionModal__surface {
-  width: min(50rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-}
-
-.documentExport {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-height: inherit;
-  border-radius: 1rem;
-  background: var(--background);
-  overflow: hidden;
-  outline: none;
-}
-
-.documentExport__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 2rem 2rem 0;
-  flex-shrink: 0;
-}
-
-.documentExport__body {
-  overflow-y: auto;
-  min-height: 0;
-  padding: 2rem 2rem 0;
-  overscroll-behavior: contain;
-}
-
 .documentExport__period {
   display: grid;
-  gap: 0.5rem;
-  margin-bottom: 2rem;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
 }
 
 .documentExport__period label {
-  font-weight: 500;
-}
-
-.documentExport__period .boxInput {
-  min-height: 3.3rem;
-  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--text);
 }
 
 .documentExport__filterCard {
   border-radius: 1rem;
   background: var(--background);
   box-shadow: var(--main-shadow);
+  overflow: hidden;
 }
 
 .documentExport__filterToggle {
@@ -375,12 +304,41 @@
   width: 100%;
   padding: 1rem 1.25rem;
   border: 0;
-  border-radius: 1rem;
   background: transparent;
   color: var(--text);
   text-align: left;
   font: inherit;
   cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.documentExport__filterCard--open .documentExport__filterToggle {
+  border-bottom: 1px solid #eceef0;
+}
+
+.documentExport__filterToggleLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.documentExport__filterIcon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 auto;
+  border-radius: 0.7rem;
+  background: var(--light-background);
+  color: #5c636a;
+  font-size: 1.15rem;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.documentExport__filterCard--open .documentExport__filterIcon {
+  background: color-mix(in srgb, var(--primary-color) 14%, #ffffff);
+  color: var(--primary-color);
 }
 
 .documentExport__filterLabel,
@@ -390,13 +348,13 @@
 
 .documentExport__filterLabel {
   font-weight: 500;
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.15rem;
 }
 
 .documentExport__filterSummary {
   color: #71777c;
-  font-size: 0.9rem;
-  line-height: 1.6;
+  font-size: 0.82rem;
+  line-height: 1.45;
 }
 
 .documentExport__filterAction {
@@ -407,16 +365,21 @@
 
 .documentFilters {
   display: grid;
-  padding: 0.25rem 0 0.75rem;
+  padding: 0;
   animation: documentFiltersReveal 160ms var(--motion-easing, ease);
 }
 
 .documentFilters__group {
   min-width: 0;
+  transition: background-color 0.15s ease;
 }
 
 .documentFilters__group + .documentFilters__group {
-  border-top: 1px solid #eee;
+  border-top: 1px solid #eceef0;
+}
+
+.documentFilters__group--open {
+  background: #f9fafb;
 }
 
 .documentFilters__heading {
@@ -430,26 +393,65 @@
   align-items: center;
   gap: 1rem;
   width: 100%;
-  min-height: 2.75rem;
   padding: 0.9rem 1.25rem;
   border: 0;
-  border-radius: 0.5rem;
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
-.documentFilters__trigger > i {
+.documentFilters__triggerLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.documentFilters__icon {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: 0 0 auto;
+  border-radius: 0.65rem;
+  background: var(--light-background);
+  color: #6b7280;
+  font-size: 1.1rem;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.documentFilters__group--open .documentFilters__icon {
+  background: color-mix(in srgb, var(--primary-color) 14%, #ffffff);
+  color: var(--primary-color);
+}
+
+.documentFilters__triggerCopy {
+  min-width: 0;
+}
+
+.documentFilters__label {
+  display: block;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.documentFilters__group--open .documentFilters__label {
+  font-weight: 500;
+}
+
+.documentFilters__chevron {
   color: #71777c;
   font-size: 1.25rem;
+  flex-shrink: 0;
 }
 
 .documentFilters__summary {
   display: block;
-  margin-top: 0.15rem;
-  font-size: 0.88rem;
+  margin-top: 0.12rem;
+  font-size: 0.82rem;
   color: #71777c;
 }
 
@@ -460,7 +462,7 @@
 .documentFilters__options {
   min-width: 0;
   margin: 0;
-  padding: 0 1.25rem 0.75rem;
+  padding: 0.15rem 1.25rem 1rem 4.2rem;
   border: 0;
   animation: documentFiltersReveal 160ms var(--motion-easing, ease);
 }
@@ -475,44 +477,27 @@
   white-space: nowrap;
 }
 
-.documentFilters__bulk {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 0.25rem;
-}
-
-.documentFilters__bulk button {
-  padding: 0.3rem 0.65rem;
-  border: 0;
-  border-radius: 0.5rem;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-  min-height: 2.75rem;
-}
-
-.documentFilters__bulk button:disabled {
-  color: #9b9fa3;
-  cursor: default;
-}
-
 .documentFilters__choices {
   display: grid;
-  gap: 0.15rem;
+  gap: 0.1rem;
 }
 
 .documentFilters__choice {
-  border-radius: 0.6rem;
-  min-height: 2.75rem;
-  padding: 0.5rem;
-  font-size: 1rem;
-  transition: background 160ms var(--motion-easing, ease);
+  border-radius: 0.55rem;
+  min-height: 2.55rem;
+  padding: 0.4rem 0.6rem;
+  margin-left: -0.6rem;
+  font-size: 0.96rem;
+  transition: background 140ms var(--motion-easing, ease);
 }
 
-:is(.documentFilters__choice, .documentFilters__trigger):hover {
-  background: var(--light-background);
+.documentFilters__choice:hover {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.documentFilters__trigger:hover,
+.documentExport__filterToggle:hover {
+  background: rgba(15, 23, 42, 0.025);
 }
 
 .documentFilters__choice span:last-child {
@@ -575,22 +560,6 @@
 .documentExport__info:focus-visible {
   outline: 2px solid var(--primary-color);
   outline-offset: 3px;
-}
-
-.documentExport__footer {
-  padding: 2rem;
-  background: var(--background);
-  flex-shrink: 0;
-}
-
-.documentExport__buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.75rem;
-}
-
-.documentExport__feedback:has(p) {
-  margin-bottom: 0.75rem;
 }
 
 @keyframes documentFiltersReveal {
@@ -661,32 +630,8 @@
   .documents__download {
     justify-content: center;
   }
-  .documentExportModal .motionModal__surface {
-    width: 100%;
-    max-height: calc(100dvh - 0.5rem);
-  }
-  .documentExport {
-    border-radius: 1rem 1rem 0 0;
-  }
-  .documentExport__header,
-  .documentExport__body {
-    padding: 1.25rem;
-  }
-  .documentExport__header {
-    padding-bottom: 0;
-  }
-  .documentExport__body {
-    padding-bottom: 0;
-  }
   .documentExport__period {
     margin-bottom: 1.25rem;
-  }
-  .documentExport__footer {
-    padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
-  }
-  .documentExport__buttons > button {
-    flex: 1;
-    justify-content: center;
   }
 }
 
@@ -726,4 +671,14 @@
   :is(.documents, .documentExport) .bx-spin {
     animation: none;
   }
+}
+
+.documents__exportProgress {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.35rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: 2rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
 }

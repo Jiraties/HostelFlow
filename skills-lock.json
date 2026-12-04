@@ -1,17 +1,31 @@
 {
-  "version": 1,
   "skills": {
+    "loading-states-and-perceived-performance": {
+      "commit": "c63dae965f4ab69bcb7369b806a10ecc75b4324f",
+      "computedHash": "9c07e041955b91cde44d9267e4f435d5ae5f224c59a41475ca976a753d715ff0",
+      "skillPath": "skills/loading-states-and-perceived-performance/SKILL.md",
+      "source": "dembrandt/dembrandt-skills",
+      "sourceType": "github"
+    },
     "transitions-dev": {
-      "source": "Jakubantalik/transitions.dev",
-      "sourceType": "github",
+      "computedHash": "f75564ecc6728f068fa3d58879c27275b742e89c277fdf4660a355150eb60e69",
       "skillPath": "skills/transitions-dev/SKILL.md",
-      "computedHash": "c7f9b40c6676ecc6d890db4ffecafa1ddebdb4ebaed3098521928e5115bd871f"
+      "source": "Jakubantalik/transitions.dev",
+      "sourceType": "github"
     },
     "transitions-polish": {
-      "source": "Jakubantalik/transitions.dev",
-      "sourceType": "github",
+      "computedHash": "37a0842bfb0d9778b9a01fdd83947749476a9549addc60b31c9b8bfe2b2d9aae",
       "skillPath": "skills/transitions-polish/SKILL.md",
-      "computedHash": "3f0630020cdfd0ea3d582ac45201c1ad4bced2ef7d0a0145d4cc81ad25f57ec3"
+      "source": "Jakubantalik/transitions.dev",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

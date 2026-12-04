@@ -9,6 +9,7 @@ import Booking from "../src/models/booking";
 import StandaloneSale from "../src/models/standaloneSale";
 import RoomBlock from "../src/models/roomBlock";
 import User from "../src/models/user";
+import { businessDateKey, businessMonthDateRange, shiftBusinessDateKey, shiftBusinessMonth } from "../src/helpers/businessDateHelpers";
 import { syntheticAnalyticsBooking, syntheticDate as date } from "./fixtures/analyticsFixtures";
 
 let database: MongoMemoryServer;
@@ -19,7 +20,6 @@ let staffCookie: string;
 
 before(async () => {
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_ANALYTICS = "true";
   process.env.JWT_SECRET = randomBytes(32).toString("hex");
   process.env.CRYPTO_SECRET = randomBytes(32).toString("hex");
   database = await MongoMemoryServer.create();
@@ -49,18 +49,14 @@ after(async () => {
 
 const get = (path: string, cookie = adminCookie) => fetch(`${url}${path}`, { headers: cookie ? { Cookie: cookie } : {} });
 
-test("unfinished analytics is unavailable by default and in production, even for admins", async () => {
+test("analytics is available to admins across environments without preview env flags", async () => {
   const originalEnvironment = process.env.NODE_ENV;
-  const originalFlag = process.env.ENABLE_ANALYTICS;
   try {
-    delete process.env.ENABLE_ANALYTICS;
-    assert.equal((await get("/bookings/analytics?month=2026-09")).status, 404);
-    process.env.ENABLE_ANALYTICS = "true";
     process.env.NODE_ENV = "production";
-    assert.equal((await get("/bookings/analytics?month=2026-09")).status, 404);
+    assert.equal((await get("/bookings/analytics?month=2026-09")).status, 200);
+    assert.equal((await get("/bookings/analytics?month=2026-09", staffCookie)).status, 403);
   } finally {
     process.env.NODE_ENV = originalEnvironment;
-    process.env.ENABLE_ANALYTICS = originalFlag;
   }
 });
 
@@ -101,6 +97,34 @@ test("database analytics, chart and revenue drilldown reconcile including standa
   for (const excluded of [record.name, record.bookingId, record.staffUsername, "synthetic-charge", "transactions", "passport"]) assert.equal(json.includes(excluded), false);
 });
 
+test("the canonical adjustment group reconciles to its positive and negative details", async () => {
+  const record = syntheticAnalyticsBooking();
+  record.transactions.push(
+    { _id: "synthetic-refund", type: "roomRefund", paymentMethod: "Unpaid", amount: 100, createdAt: date("2026-10-01") },
+    { _id: "synthetic-rounding", type: "adjustment", reasonOfAdjustment: "rounding", paymentMethod: "Cash", amount: 0.29, createdAt: date("2026-09-30") },
+    { _id: "synthetic-surcharge", type: "cardSurcharge", paymentMethod: "Card", amount: 1.25, createdAt: date("2026-09-30") },
+  );
+  await Booking.collection.insertOne(record as any);
+
+  const [analyticsResponse, detailResponse] = await Promise.all([
+    get("/bookings/analytics?month=2026-09"),
+    get("/finance/expected-stay-revenue-breakdown?startDate=2026-09-01&endDate=2026-10-01"),
+  ]);
+  assert.equal(analyticsResponse.status, 200);
+  assert.equal(detailResponse.status, 200);
+  const analytics = await analyticsResponse.json() as any;
+  const detail = await detailResponse.json() as any;
+  const adjustmentCategories = (categories: { canonicalGroup?: string; type: string; total: number }[]) =>
+    categories.filter((category) => category.canonicalGroup === "adjustments").map(({ type, total }) => ({ type, total }));
+  const positive = adjustmentCategories(detail.categories);
+  const negative = adjustmentCategories(detail.reductions);
+
+  assert.deepEqual(positive, [{ type: "adjustment", total: 0.29 }]);
+  assert.deepEqual(negative, [{ type: "roomRefund", total: 100 }]);
+  assert.equal(detail.totals.adjustmentsRevenue, -99.71);
+  assert.equal(analytics.revenueGroups.find((group: { groupKey: string }) => group.groupKey === "adjustment")?.amount, -99.71);
+});
+
 test("queries exclude historical house use and include full 90-day forward reservations", async () => {
   await RoomBlock.collection.insertMany([
     { roomIds: ["Balcony"], from: date("2026-09-01"), to: date("2026-09-10"), reason: "Synthetic house use", reasonType: "house_use", releasedAt: new Date("2026-09-03T18:00:00Z") },
@@ -133,6 +157,66 @@ test("previous-month comparisons and month switching come from database records"
   assert.equal(september.dailyTrend.length, 30);
 });
 
+test("open-month summary reads the full comparison month and matches its finance drilldown", async () => {
+  const today = businessDateKey(new Date());
+  const month = today.slice(0, 7);
+  const priorMonth = shiftBusinessMonth(month, -1);
+  const priorDay = businessMonthDateRange(priorMonth)!.endDate;
+  const priorCheckout = shiftBusinessDateKey(priorDay, 1);
+  const checkout = shiftBusinessDateKey(today, 1);
+  const current = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-OPEN-MONTH-BOOKING",
+    checkIn: date(today),
+    checkOut: date(checkout),
+    roomStays: [{ from: date(today), to: date(checkout), roomIds: ["Siesta 1"] }],
+  });
+  current.commercialSegments[0].from = current.checkIn;
+  current.commercialSegments[0].to = current.checkOut;
+  current.transactions.push({
+    _id: "synthetic-open-month-prepayment",
+    type: "settlementCharge",
+    paymentMethod: "Card",
+    amount: 300,
+    relatedTransactionId: "synthetic-charge",
+    createdAt: date(shiftBusinessDateKey(today, -1)),
+  });
+  await Booking.collection.insertOne(current);
+  await StandaloneSale.collection.insertOne({
+    saleId: "SYNTHETIC-PRIOR-MONTH-END",
+    transactions: [{ type: "laundry", paymentMethod: "Cash", amount: 110, createdAt: date(priorDay) }],
+  });
+  const prior = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-PRIOR-MONTH-END-STAY",
+    checkIn: date(priorDay),
+    checkOut: date(priorCheckout),
+    roomStays: [{ from: date(priorDay), to: date(priorCheckout), roomIds: ["Siesta 1"] }],
+  });
+  prior.commercialSegments[0].from = prior.checkIn;
+  prior.commercialSegments[0].to = prior.checkOut;
+  await Booking.collection.insertOne(prior);
+
+  const response = await get("/bookings/analytics?preset=this_month");
+  assert.equal(response.status, 200);
+  const analytics = await response.json() as ReturnType<typeof import("../src/services/analytics").buildRangeAnalytics>;
+  assert.equal(analytics.period.isCurrentMonth, true);
+  assert.equal(analytics.onTheBooks, null);
+  assert.equal(analytics.period.previousStartDate?.slice(0, 7), priorMonth);
+  assert.equal(analytics.stats.previous?.stayRevenue, 1010);
+  assert.equal(analytics.stats.previous?.adr, 900);
+
+  const nextStart = shiftBusinessMonth(month, 1) + "-01";
+  const drilldown = await get(`/finance/expected-stay-revenue-breakdown?startDate=${month}-01&endDate=${nextStart}`);
+  assert.equal(drilldown.status, 200);
+  const { totals } = await drilldown.json() as {
+    totals: { expectedStayRevenue: number; collectedRevenue: number; unpaidRevenue: number };
+  };
+  assert.equal(analytics.stats.totalRevenue, totals.expectedStayRevenue);
+  assert.equal(analytics.stats.collectedRevenue, totals.collectedRevenue);
+  assert.equal(analytics.stats.outstandingBalance, totals.unpaidRevenue);
+  assert.equal(analytics.stats.collectedRevenue, 300);
+  assert.equal(analytics.stats.outstandingBalance, 600);
+});
+
 test("approved standalone corrections reconcile analytics with operational drilldown", async () => {
   const id = new mongoose.Types.ObjectId();
   const before = { type: "slowBoat", paymentMethod: "Transfer", amount: 250 };
@@ -142,4 +226,106 @@ test("approved standalone corrections reconcile analytics with operational drill
   const detail = await (await get("/finance/expected-stay-revenue-breakdown?startDate=2026-09-01&endDate=2026-09-30")).json() as any;
   assert.equal(analytics.stats.stayRevenue, 350);
   assert.equal(detail.totals.expectedStayRevenue, 350);
+});
+
+test("flexible date ranges, YoY comparison, and validation work end-to-end without leaking PII", async () => {
+  for (const invalid of [
+    "startDate=2026-09-10&endDate=2026-09-01",
+    "startDate=2025-01-01&endDate=2026-06-01",
+    "startDate=2026-09-01&endDate=2026-09-30&compare=invalid",
+    "startDate=2026-09-01&endDate=2026-09-30&preset=unknown",
+    "startDate=2026-02-30&endDate=2026-03-01",
+  ]) {
+    assert.equal((await get(`/bookings/analytics?${invalid}`)).status, 400);
+  }
+
+  const current = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-CUR",
+    checkIn: date("2026-09-02"),
+    checkOut: date("2026-09-04"),
+    passport: { nationality: "JP" },
+  } as any);
+  const lastYear = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-YOY",
+    checkIn: date("2025-09-02"),
+    checkOut: date("2025-09-04"),
+    roomStays: [{ from: date("2025-09-02"), to: date("2025-09-04"), roomIds: ["Siesta 1"] }],
+  });
+  lastYear.commercialSegments[0].from = date("2025-09-02");
+  lastYear.commercialSegments[0].to = date("2025-09-04");
+  lastYear.transactions[0].amount = 450;
+
+  await Booking.collection.insertMany([current, lastYear] as any[]);
+
+  const response = await get("/bookings/analytics?startDate=2026-07-01&endDate=2026-09-30&compare=yoy&preset=3m");
+  assert.equal(response.status, 200);
+  const body = await response.json() as any;
+  assert.equal(body.period.compare, "yoy");
+  assert.equal(body.period.preset, "3m");
+  assert.equal(body.monthlyTrend.length, 3);
+  assert.equal(body.stats.stayRevenue, 900);
+  assert.equal(body.stats.changes.stayRevenue, 100);
+  assert.equal(body.guestOrigins.topCountries[0].countryCode, "JP");
+  const json = JSON.stringify(body);
+  for (const excluded of [current.name, current.bookingId, "passport", "transactions"]) {
+    assert.equal(json.includes(excluded), false);
+  }
+});
+
+test("flexible date ranges, YoY comparison, room blocks, and validation work end to end", async () => {
+  for (const invalid of [
+    "startDate=2026-09-10&endDate=2026-09-01",
+    "startDate=2025-01-01&endDate=2026-01-10",
+    "startDate=2026-09-01",
+    "startDate=2026-02-30&endDate=2026-03-01",
+    "month=2026-09&compare=invalid",
+    "month=2026-09&preset=bogus",
+  ]) {
+    assert.equal((await get(`/bookings/analytics?${invalid}`)).status, 400);
+  }
+
+  const current = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-2026",
+    checkIn: date("2026-08-10"),
+    checkOut: date("2026-08-12"),
+    roomStays: [{ from: date("2026-08-10"), to: date("2026-08-12"), roomIds: ["Siesta 1"] }],
+    passport: { nationality: "GB" } as any,
+  });
+  current.commercialSegments[0].from = current.checkIn;
+  current.commercialSegments[0].to = current.checkOut;
+  current.transactions[0].amount = 1000;
+  current.transactions[0].paymentMethod = "Card";
+
+  const priorYear = syntheticAnalyticsBooking({
+    bookingId: "SYNTHETIC-RANGE-2025",
+    checkIn: date("2025-08-10"),
+    checkOut: date("2025-08-12"),
+    roomStays: [{ from: date("2025-08-10"), to: date("2025-08-12"), roomIds: ["Siesta 1"] }],
+  });
+  priorYear.commercialSegments[0].from = priorYear.checkIn;
+  priorYear.commercialSegments[0].to = priorYear.checkOut;
+  priorYear.transactions[0].amount = 500;
+  priorYear.transactions[0].paymentMethod = "Card";
+
+  await Booking.collection.insertMany([current, priorYear] as any[]);
+  await RoomBlock.collection.insertOne({
+    roomIds: ["Window"],
+    from: date("2026-08-01"),
+    to: date("2026-08-03"),
+    reason: "Synthetic maintenance",
+    reasonType: "maintenance",
+    createdBy: "synthetic-admin",
+    createdAt: date("2026-08-01"),
+  });
+
+  const res = await get("/bookings/analytics?startDate=2026-07-01&endDate=2026-09-30&compare=yoy&preset=3m");
+  assert.equal(res.status, 200);
+  const body = await res.json() as any;
+  assert.equal(body.period.compare, "yoy");
+  assert.equal(body.monthlyTrend.length, 3);
+  assert.equal(body.stats.stayRevenue, 1000);
+  assert.equal(body.stats.changes.stayRevenue, 100);
+  assert.equal(body.roomBlocksSummary.totalBlockedBedNights, 4);
+  assert.equal(body.guestOrigins.topCountries[0].countryCode, "GB");
+  assert.equal(JSON.stringify(body).includes("passport"), false);
 });
