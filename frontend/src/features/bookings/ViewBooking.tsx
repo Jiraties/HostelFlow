@@ -31,6 +31,7 @@ import ReceiveRoomPayment from "./ReceiveRoomPayment.tsx";
 
 import { Fragment, useState, useEffect, useRef } from "react";
 import { API_URL } from "../../config/api.ts";
+import { bookingDetailsPath } from "../../helpers/bookingDetailsPath.ts";
 import { platformMap } from "../../helpers/maps.ts";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import {
@@ -442,7 +443,7 @@ const ViewBooking = ({
         setLoadError("");
 
         const res = await axios.get(
-          `${API_URL}/bookings/getBookingById/` + bookingId,
+          `${API_URL}${bookingDetailsPath(bookingId)}`,
           { withCredentials: true, signal: controller.signal },
         );
 
@@ -1482,7 +1483,7 @@ const ViewBooking = ({
     try {
       const [response, { printBookingSummaryPdf }] = await Promise.all([
         axios.get<booking>(
-          `${API_URL}/bookings/getBookingById/${data.bookingId}`,
+          `${API_URL}${bookingDetailsPath(data.bookingId)}`,
           { withCredentials: true },
         ),
         import("./bookingSummaryPdf.ts"),

@@ -11,11 +11,11 @@ test("ViewBooking exposes a standalone Booking Summary print action backed by fr
   const viewBooking = source("features/bookings/ViewBooking.tsx");
 
   assert.match(viewBooking, /ปริ้น Booking Summary/);
-  assert.match(viewBooking, /icon=\{pdfExporting \? "bx-loader-alt bx-spin" : "bx-printer"\}/);
-  assert.match(viewBooking, /getBookingById\/\$\{data\.bookingId\}/);
+  assert.match(viewBooking, /icon="bx-printer"/);
+  assert.match(viewBooking, /bookingDetailsPath\(data\.bookingId\)/);
   assert.match(viewBooking, /import\(\s*"\.\/bookingSummaryPdf\.ts"\s*\)/);
   assert.match(viewBooking, /printBookingSummaryPdf\(\{/);
-  assert.match(viewBooking, /disabled=\{pdfExporting\}/);
+  assert.match(viewBooking, /loading=\{pdfExporting\}/);
   assert.doesNotMatch(viewBooking, /ดาวน์โหลด PDF|bx-arrow-to-bottom/);
 });
 
@@ -155,4 +155,9 @@ test("booking summary defaults to English and retains Thai as a supported fallba
   assert.match(pdf, /financialSummary: "สรุปการเงิน"/);
   assert.match(pdf, /roomPayment: "รับชำระค่าห้อง"/);
   assert.match(pdf, /language\?: BookingSummaryLanguage/);
+});
+
+test("ViewBooking uses the booking detail path builder for the modal lookup", () => {
+  const viewBooking = source("features/bookings/ViewBooking.tsx");
+  assert.match(viewBooking, /bookingDetailsPath\(bookingId\)/);
 });
