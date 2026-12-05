@@ -110,9 +110,10 @@
 }
 
 .bookingDateRangePicker__day {
+  --day-radius: 0.55rem;
   background: transparent;
   border: 0;
-  border-radius: 0.55rem;
+  border-radius: var(--day-radius);
   color: var(--text);
   cursor: pointer;
   font: inherit;
@@ -122,42 +123,71 @@
   position: relative;
 }
 
-.bookingDateRangePicker__day:hover:not(:disabled),
-.bookingDateRangePicker__day:focus-visible {
+.bookingDateRangePicker__day:where(:hover:not(:disabled), :focus-visible) {
   background: #00000008;
-  outline: none;
+}
+
+.bookingDateRangePicker__day:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
 }
 
 .bookingDateRangePicker__day--adjacent {
   color: #c4c4c7;
 }
 
-.bookingDateRangePicker__day--adjacent:hover,
-.bookingDateRangePicker__day--adjacent:focus-visible {
+.bookingDateRangePicker__day--adjacent:where(:hover, :focus-visible) {
   color: #8f8f94;
 }
 
-.bookingDateRangePicker__day--today {
-  background: color-mix(in srgb, var(--primary-color) 30%, transparent);
-}
-
 .bookingDateRangePicker__day--inRange {
-  background: #51d1dc2b;
+  background: color-mix(in srgb, var(--primary-color) 18%, var(--background));
   border-radius: 0;
   color: var(--text);
+  margin-inline: 0;
 }
 
 .bookingDateRangePicker__day--start,
 .bookingDateRangePicker__day--end {
   background: var(--primary-color);
-  border-radius: 0.55rem;
   color: #fff;
   font-weight: 600;
+}
+
+.bookingDateRangePicker__day--today {
+  color: color-mix(in srgb, var(--calendar-today-color) 65%, var(--text));
+  font-weight: 600;
+}
+
+/* Join only within a week. Each row keeps rounded outer edges. */
+.bookingDateRangePicker__days--range .bookingDateRangePicker__day--start:not(:nth-child(7n)) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  margin-inline-end: 0;
+}
+
+.bookingDateRangePicker__days--range .bookingDateRangePicker__day--end:not(:nth-child(7n + 1)) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  margin-inline-start: 0;
+}
+
+.bookingDateRangePicker__day--inRange:nth-child(7n + 1) {
+  border-start-start-radius: var(--day-radius);
+  border-end-start-radius: var(--day-radius);
+  margin-inline-start: 0.05rem;
+}
+
+.bookingDateRangePicker__day--inRange:nth-child(7n) {
+  border-start-end-radius: var(--day-radius);
+  border-end-end-radius: var(--day-radius);
+  margin-inline-end: 0.05rem;
 }
 
 @media (max-width: 480px) {
   .bookingDateRangePicker__popover {
     left: 50%;
-    transform: translateX(-50%);
+    translate: -50% 0;
+    transform-origin: top center;
   }
 }

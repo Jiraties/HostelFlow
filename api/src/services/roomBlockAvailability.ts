@@ -1,6 +1,7 @@
 import type { ClientSession } from "mongoose";
 import RoomBlock from "../models/roomBlock";
 import { getRoomStayRoomIds } from "../helpers/roomStayHelpers";
+import { assignmentOverlapCandidates, assignmentRangesOverlap } from "../helpers/businessDateHelpers";
 
 export type RoomRange = {
   roomId?: string;
@@ -21,10 +22,7 @@ const activeRoomBlockQuery = (ranges: RoomRange[]) => ({
             { roomId: { $in: roomIds } },
           ],
         },
-        {
-          from: { $lt: new Date(range.to) },
-          to: { $gt: new Date(range.from) },
-        },
+        assignmentOverlapCandidates(range),
       ],
     };
   }),
@@ -35,21 +33,28 @@ export const findActiveRoomBlockConflict = async (
   session?: ClientSession,
 ) => {
   if (!ranges.length) return null;
-  const query = RoomBlock.findOne(activeRoomBlockQuery(ranges));
+  const query = RoomBlock.find(activeRoomBlockQuery(ranges)).lean();
   if (session) query.session(session);
-  return query.lean();
+  const blocks = await query;
+  return blocks.find((block) =>
+    ranges.some((range) =>
+      assignmentRangesOverlap(block, range) &&
+      getRoomStayRoomIds(block).some((id) => getRoomStayRoomIds(range).includes(id)),
+    ),
+  ) ?? null;
 };
 
 export const getActiveBlockedRoomIds = async (from: Date, to: Date) => {
   const blocks = await RoomBlock.find({
     releasedAt: { $exists: false },
-    from: { $lt: to },
-    to: { $gt: from },
+    ...assignmentOverlapCandidates({ from, to }),
   })
-    .select("roomId roomIds")
+    .select("roomId roomIds from to")
     .lean();
 
   return Array.from(
-    new Set(blocks.flatMap((block) => getRoomStayRoomIds(block))),
+    new Set(blocks
+      .filter((block) => assignmentRangesOverlap(block, { from, to }))
+      .flatMap(getRoomStayRoomIds)),
   );
 };

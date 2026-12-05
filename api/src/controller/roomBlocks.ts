@@ -7,12 +7,17 @@ import RoomBlock, {
 } from "../models/roomBlock";
 import { invalidRoomIds } from "../config/roomInventory";
 import {
+  assignmentOverlapCandidates,
+  assignmentRangesOverlap,
+} from "../helpers/businessDateHelpers";
+import { toInputDate } from "../helpers/dateHelpers";
+import { getRoomStayRoomIds } from "../helpers/roomStayHelpers";
+import {
   RoomMutationConflictError,
   withRoomMutationLocks,
 } from "../services/roomMutationLocks";
 import { findActiveRoomBlockConflict } from "../services/roomBlockAvailability";
 import { logActivity } from "../services/activityServices";
-import { getRoomStayRoomIds } from "../helpers/roomStayHelpers";
 
 const ROOM_BLOCKING_BOOKING_FILTER = {
   voided: { $ne: true },
@@ -41,8 +46,10 @@ const parseDateKey = (value: unknown) => {
   return date;
 };
 
-const overlappingBooking = (roomIds: string[], from: Date, to: Date) =>
-  Booking.findOne({
+const hasOverlappingBooking = async (range: { roomIds: string[]; from: string; to: string }) => {
+  const { roomIds } = range;
+  const candidateDates = assignmentOverlapCandidates(range);
+  const candidates = await Booking.find({
     $and: [
       ROOM_BLOCKING_BOOKING_FILTER,
       {
@@ -51,8 +58,7 @@ const overlappingBooking = (roomIds: string[], from: Date, to: Date) =>
             roomStays: {
               $elemMatch: {
                 roomIds: { $in: roomIds },
-                from: { $lt: to },
-                to: { $gt: from },
+                ...candidateDates,
               },
             },
           },
@@ -60,15 +66,24 @@ const overlappingBooking = (roomIds: string[], from: Date, to: Date) =>
             roomStays: {
               $elemMatch: {
                 roomId: { $in: roomIds },
-                from: { $lt: to },
-                to: { $gt: from },
+                ...candidateDates,
               },
             },
           },
         ],
       },
     ],
-  }).lean();
+  })
+    .select("roomStays")
+    .lean();
+
+  return candidates.some((booking) =>
+    booking.roomStays.some((stay) =>
+      getRoomStayRoomIds(stay).some((roomId) => roomIds.includes(roomId)) &&
+      assignmentRangesOverlap(stay, range),
+    ),
+  );
+};
 
 export const createRoomBlock = async (req: Request, res: Response) => {
   try {
@@ -126,16 +141,17 @@ export const createRoomBlock = async (req: Request, res: Response) => {
       });
     }
 
+    const range = { roomIds, from: toInputDate(from), to: toInputDate(to) };
     const result: {
       conflict?: "booking" | "block";
       block?: InstanceType<typeof RoomBlock>;
     } = await withRoomMutationLocks(
-      [{ roomIds, from, to }],
+      [range],
       async () => {
-        if (await overlappingBooking(roomIds, from, to)) {
+        if (await hasOverlappingBooking(range)) {
           return { conflict: "booking" as const };
         }
-        if (await findActiveRoomBlockConflict([{ roomIds, from, to }])) {
+        if (await findActiveRoomBlockConflict([range])) {
           return { conflict: "block" as const };
         }
 

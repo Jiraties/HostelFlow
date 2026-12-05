@@ -136,6 +136,49 @@ test("room blocks validate input and reject booking overlaps", async () => {
   assert.equal(await RoomBlock.countDocuments(), 0);
 });
 
+test("room block saves match availability next to bookings stored at either midnight", async () => {
+  const [previousNight, checkIn, checkOut, nextNight] = [4, 5, 6, 7].map(localDate);
+  for (const [roomId, offset] of [["Pottery 1", "Z"], ["Pottery 2", "+07:00"]]) {
+    const from = new Date(`${checkIn}T00:00:00${offset}`);
+    const to = new Date(`${checkOut}T00:00:00${offset}`);
+    await Booking.create({
+      revision: 0,
+      name: "Synthetic block boundary test",
+      bookingId: `SYNTHETIC-BLOCK-BOUNDARY-${offset}`,
+      status: "booked",
+      platformId: "WALK",
+      staffUsername: "frontdesk",
+      checkIn: from,
+      checkOut: to,
+      nights: 1,
+      roomStays: [{ roomIds: [roomId], from, to }],
+    });
+
+    for (const [rangeStart, rangeEnd, expectedAvailable] of [
+      [previousNight, checkIn, true],
+      [checkIn, checkOut, false],
+      [checkOut, nextNight, true],
+    ] as const) {
+      const availability = response();
+      await bookingController.getRoomAvailability(
+        request({ query: { checkIn: rangeStart, checkOut: rangeEnd } }),
+        availability,
+      );
+      assert.equal(availability.statusCode, 200);
+      assert.equal(!availability.body.occupiedRoomIds.includes(roomId), expectedAvailable);
+
+      const block = response();
+      await createRoomBlock(
+        request({ body: { roomId, from: rangeStart, to: rangeEnd, reason: "Synthetic boundary test" } }),
+        block,
+      );
+      assert.equal(block.statusCode, expectedAvailable ? 201 : 409, `${roomId}: ${rangeStart}–${rangeEnd}`);
+      if (!expectedAvailable) assert.equal(block.body.error, "ROOM_CONFLICT");
+    }
+  }
+  assert.equal(await RoomBlock.countDocuments(), 4);
+});
+
 for (const [year, month, lastNight, nextMonth] of [
   [2026, 8, "2026-09-30", "2026-10-01"],
   [2026, 11, "2026-12-31", "2027-01-01"],
@@ -212,6 +255,83 @@ test("active blocks feed calendar and availability while preserving half-open bo
     (() => undefined) as any,
   );
   assert.equal(boundary.statusCode, 201, JSON.stringify(boundary.body));
+});
+
+test("checked-in room moves allow adjacent stays and blocks with mixed midnight storage", async () => {
+  const [start, moveDay, end] = [localDate(5), localDate(6), localDate(7)];
+  const utcMidnight = (day: string) => new Date(`${day}T00:00:00Z`);
+  const bangkokMidnight = (day: string) => new Date(`${day}T00:00:00+07:00`);
+  const fixture = {
+    revision: 0,
+    name: "Synthetic room move",
+    status: "checkedIn" as const,
+    platformId: "WALK" as const,
+    staffUsername: "frontdesk",
+    transactions: [{ type: "roomCharge" as const, paymentMethod: "Unpaid" as const, amount: 500 }],
+  };
+  await Booking.create([
+    {
+      ...fixture,
+      bookingId: "ADJACENT-ROOM-STAY",
+      checkIn: utcMidnight(localDate(4)),
+      checkOut: utcMidnight(start),
+      nights: 1,
+      roomStays: [{ roomIds: ["Pottery 2"], from: utcMidnight(localDate(4)), to: utcMidnight(start) }],
+    },
+    {
+      ...fixture,
+      bookingId: "SYNTHETIC-SPLIT-STAY",
+      checkIn: bangkokMidnight(start),
+      checkOut: bangkokMidnight(end),
+      nights: 2,
+      roomStays: [{ roomIds: ["Pottery 2"], from: bangkokMidnight(start), to: bangkokMidnight(end) }],
+    },
+  ]);
+  await RoomBlock.create({
+    roomId: "Siesta 2",
+    from: bangkokMidnight(end),
+    to: bangkokMidnight(localDate(8)),
+    createdBy: "frontdesk",
+    reason: "Synthetic adjacent room block",
+  });
+
+  for (const [roomId, checkIn, checkOut] of [
+    ["Pottery 2", start, moveDay],
+    ["Siesta 2", moveDay, end],
+  ]) {
+    const availability = response();
+    await bookingController.getRoomAvailability(
+      request({ query: { checkIn, checkOut, excludeBookingId: "SYNTHETIC-SPLIT-STAY" } }),
+      availability,
+    );
+    assert.equal(availability.statusCode, 200);
+    assert.ok(!availability.body.occupiedRoomIds.includes(roomId), `${roomId} is available`);
+  }
+
+  const moved = response();
+  await bookingController.manageRoomStays(
+    request({
+      params: { bookingId: "SYNTHETIC-SPLIT-STAY" },
+      method: "PATCH",
+      url: "/bookings/manageRoomStays/SYNTHETIC-SPLIT-STAY",
+      body: {
+        expectedRevision: 0,
+        roomStays: [
+          { roomIds: ["Pottery 2"], from: start, to: moveDay },
+          { roomIds: ["Siesta 2"], from: moveDay, to: end },
+        ],
+      },
+    }),
+    moved,
+  );
+  assert.equal(moved.statusCode, 200, JSON.stringify(moved.body));
+
+  const actualConflict = response();
+  await bookingController.getRoomAvailability(
+    request({ query: { checkIn: moveDay, checkOut: localDate(8), excludeBookingId: "SYNTHETIC-SPLIT-STAY" } }),
+    actualConflict,
+  );
+  assert.ok(actualConflict.body.occupiedRoomIds.includes("Siesta 2"));
 });
 
 test("one grouped block covers multiple rooms and appears on every calendar row", async () => {

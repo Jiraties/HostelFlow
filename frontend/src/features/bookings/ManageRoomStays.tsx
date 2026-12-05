@@ -12,10 +12,8 @@ import Tooltip from "../../components/Tooltip";
 import toast from "react-hot-toast";
 import axios from "axios";
 import { API_URL } from "../../config/api";
-import {
-  formatBookingDates,
-  formatLocalDate,
-} from "../../helpers/bookingHelpers";
+import { formatBookingDates } from "../../helpers/bookingHelpers";
+import { bangkokStayDate } from "../../helpers/checkoutNights";
 import type { booking } from "../../types/bookingTypes";
 import { getRoomStayRoomIds } from "../../helpers/roomStayHelpers";
 
@@ -25,19 +23,6 @@ interface roomStay {
   from: string;
   to: string;
 }
-
-const bangkokDateKey = () => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value;
-
-  return `${value("year")}-${value("month")}-${value("day")}`;
-};
 
 const ManageRoomStays = ({
   initialRoomStays,
@@ -62,15 +47,9 @@ const ManageRoomStays = ({
   onUpdated?: (booking: booking) => void;
   onDirtyChange?: (isDirty: boolean) => void;
 }) => {
-  const normalizeDate = (date: string) => {
-    if (!date) return "";
-    if (!date.includes("T")) return date;
-    return formatLocalDate(new Date(date));
-  };
-
-  const bookingCheckIn = normalizeDate(String(checkIn));
-  const bookingCheckOut = normalizeDate(String(checkOut));
-  const businessDate = bangkokDateKey();
+  const bookingCheckIn = bangkokStayDate(checkIn);
+  const bookingCheckOut = bangkokStayDate(checkOut);
+  const businessDate = bangkokStayDate(new Date());
   const closedHistoryIsReadOnly =
     bookingStatus === "checkedOut" && !canEditHistoricalRoomStays;
   const requiresHistoricalCorrectionReason =
@@ -96,23 +75,20 @@ const ManageRoomStays = ({
   );
 
   const initialManagedRoomStays = useMemo(() => {
-    const normalizedCheckIn = normalizeDate(String(checkIn));
-    const normalizedCheckOut = normalizeDate(String(checkOut));
-
     const normalizedStays = initialRoomStays.map((stay, index) => ({
       ...stay,
       roomIds: getRoomStayRoomIds(stay),
       from:
         index === 0
-          ? normalizedCheckIn
+          ? bookingCheckIn
           : stay.from
-            ? normalizeDate(stay.from)
+            ? bangkokStayDate(stay.from)
             : "",
       to:
         index === initialRoomStays.length - 1
-          ? normalizedCheckOut
+          ? bookingCheckOut
           : stay.to
-            ? normalizeDate(stay.to)
+            ? bangkokStayDate(stay.to)
             : "",
     }));
 
@@ -129,8 +105,8 @@ const ManageRoomStays = ({
     });
   }, [
     initialRoomStays,
-    checkIn,
-    checkOut,
+    bookingCheckIn,
+    bookingCheckOut,
     restrictHistoricalStays,
     businessDate,
   ]);
@@ -138,9 +114,11 @@ const ManageRoomStays = ({
   const [roomStays, setRoomStays] = useState<roomStay[]>(
     initialManagedRoomStays,
   );
-  const [occupiedRoomIdsByStay, setOccupiedRoomIdsByStay] = useState<
-    Record<number, string[]>
-  >({});
+  const [availability, setAvailability] = useState<{
+    bookingId: string;
+    rangeKey: string;
+    occupiedRoomIdsByStay: string[][];
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const [reasonTouched, setReasonTouched] = useState(false);
@@ -148,135 +126,106 @@ const ManageRoomStays = ({
   const [historicalCorrectionReason, setHistoricalCorrectionReason] =
     useState("");
 
-  const roomStayAvailabilityKey = useMemo(
-    () =>
-      applyBookingBoundaries(roomStays)
-        .map(
-          (stay) =>
-            `${stay.from || ""}:${stay.to || ""}:${
-              isHistoricalStay(stay) ? "locked" : "editable"
-            }`,
-        )
-        .join("|"),
-    [roomStays, applyBookingBoundaries, isHistoricalStay],
-  );
+  const boundedRoomStays = applyBookingBoundaries(roomStays);
+  const hasRoomStayChanges =
+    boundedRoomStays.length !== initialManagedRoomStays.length ||
+    boundedRoomStays.some((stay, index) => {
+      const original = initialManagedRoomStays[index];
+      const roomIds = getRoomStayRoomIds(stay);
+      const originalRoomIds = getRoomStayRoomIds(original);
+      return stay.from !== original.from || stay.to !== original.to ||
+        roomIds.length !== originalRoomIds.length ||
+        roomIds.some((id) => !originalRoomIds.includes(id));
+    });
+  const roomStayAvailabilityKey = boundedRoomStays
+    .map((stay) =>
+      !closedHistoryIsReadOnly && !isHistoricalStay(stay) &&
+      stay.from && stay.to && stay.from < stay.to
+        ? `${stay.from}:${stay.to}`
+        : "",
+    )
+    .join("|");
 
   useEffect(() => {
     onDirtyChange?.(
-      JSON.stringify(roomStays) !== JSON.stringify(initialManagedRoomStays) ||
+      hasRoomStayChanges ||
         Boolean(historicalCorrectionReason.trim()),
     );
 
     return () => onDirtyChange?.(false);
   }, [
     historicalCorrectionReason,
-    initialManagedRoomStays,
+    hasRoomStayChanges,
     onDirtyChange,
-    roomStays,
   ]);
 
   useEffect(() => {
-    const boundedRoomStays = applyBookingBoundaries(roomStays);
-    const availabilityRequests = boundedRoomStays.map((stay, index) => ({
-      index,
-      from: stay.from,
-      to: stay.to,
-      valid:
-        !closedHistoryIsReadOnly &&
-        !isHistoricalStay(stay) &&
-        Boolean(stay.from && stay.to) &&
-        new Date(stay.from) < new Date(stay.to),
-    }));
-
-    if (!availabilityRequests.some((request) => request.valid)) {
-      return;
-    }
+    const ranges = roomStayAvailabilityKey.split("|");
+    if (!ranges.some(Boolean)) return;
 
     const controller = new AbortController();
 
     Promise.all(
-      availabilityRequests.map(async (request) => {
-        if (!request.valid)
-          return { index: request.index, occupiedRoomIds: [] };
+      ranges.map(async (range): Promise<string[]> => {
+        if (!range) return [];
 
-        const response = await axios.get(
+        const [checkIn, checkOut] = range.split(":");
+        const response = await axios.get<{ occupiedRoomIds: string[] }>(
           `${API_URL}/bookings/getRoomAvailability`,
           {
-            params: {
-              checkIn: request.from,
-              checkOut: request.to,
-              excludeBookingId: bookingId,
-            },
+            params: { checkIn, checkOut, excludeBookingId: bookingId },
             signal: controller.signal,
             withCredentials: true,
           },
         );
 
-        return {
-          index: request.index,
-          occupiedRoomIds: Array.isArray(response.data?.occupiedRoomIds)
-            ? response.data.occupiedRoomIds
-            : [],
-        };
+        return Array.isArray(response.data?.occupiedRoomIds)
+          ? response.data.occupiedRoomIds
+          : [];
       }),
     )
-      .then((availabilityResults) => {
-        const nextOccupiedRoomIdsByStay = availabilityResults.reduce<
-          Record<number, string[]>
-        >((result, availability) => {
-          result[availability.index] = availability.occupiedRoomIds;
-          return result;
-        }, {});
-
-        setOccupiedRoomIdsByStay(nextOccupiedRoomIdsByStay);
-        setRoomStays((prevRoomStays) => {
-          let changed = false;
-          const nextRoomStays = prevRoomStays.map((stay, index) => {
-            const currentRoomIds = getRoomStayRoomIds(stay);
-            const nextRoomIds = isHistoricalStay(stay)
-              ? currentRoomIds
-              : currentRoomIds.filter(
-                  (roomId) =>
-                    !nextOccupiedRoomIdsByStay[index]?.includes(roomId),
-                );
-            if (
-              nextRoomIds.length !== currentRoomIds.length ||
-              nextRoomIds.some(
-                (roomId, roomIndex) => roomId !== currentRoomIds[roomIndex],
-              )
-            ) {
-              changed = true;
-            }
-            return changed ? { ...stay, roomIds: nextRoomIds } : stay;
+      .then((occupiedRoomIdsByStay) => {
+        if (!controller.signal.aborted) {
+          setAvailability({
+            bookingId,
+            rangeKey: roomStayAvailabilityKey,
+            occupiedRoomIdsByStay,
           });
-
-          return changed ? nextRoomStays : prevRoomStays;
-        });
+        }
       })
-      .catch((err) => {
-        if (axios.isCancel(err) || err.name === "CanceledError") return;
-        setOccupiedRoomIdsByStay({});
+      .catch(() => {
+        if (!controller.signal.aborted) setAvailability(null);
       });
 
     return () => controller.abort();
-  }, [
-    bookingId,
-    roomStayAvailabilityKey,
-    roomStays,
-    applyBookingBoundaries,
-    isHistoricalStay,
-    closedHistoryIsReadOnly,
-  ]);
+  }, [bookingId, roomStayAvailabilityKey]);
 
+  const occupiedRoomIdsByStay =
+    availability?.bookingId === bookingId &&
+    availability.rangeKey === roomStayAvailabilityKey
+      ? availability.occupiedRoomIdsByStay
+      : undefined;
+  const conflictingRoomIdsByStay = roomStays.map((stay, index) =>
+    getRoomStayRoomIds(stay).filter((id) => occupiedRoomIdsByStay?.[index]?.includes(id)),
+  );
+  const roomErrors = roomStays.map((stay, index) => {
+    const conflictingRoomIds = conflictingRoomIdsByStay[index];
+    if (hasRoomStayChanges && conflictingRoomIds.length) {
+      return `ห้อง ${conflictingRoomIds.join(", ")} ไม่ว่างในช่วงวันที่นี้ กรุณาเลือกห้องอื่น`;
+    }
+    return validationAttempted && !getRoomStayRoomIds(stay).length
+      ? "กรุณาเลือกห้องพัก"
+      : "";
+  });
   const roomOptionsByStay = useMemo(
     () =>
-      roomStays.map((_, index) =>
+      occupiedRoomIdsByStay?.map((occupiedRoomIds) =>
         roomIdOptions.map((option) => ({
           ...option,
-          isDisabled: occupiedRoomIdsByStay[index]?.includes(option.value),
+          isDisabled: occupiedRoomIds.includes(option.value),
         })),
       ),
-    [occupiedRoomIdsByStay, roomStays],
+    [occupiedRoomIdsByStay],
   );
 
   const addEmptyRoomStay = () => {
@@ -383,7 +332,7 @@ const ManageRoomStays = ({
       </div>
 
       <div className="manageRoomStays__list">
-        {applyBookingBoundaries(roomStays).map((roomStay, index) => (
+        {boundedRoomStays.map((roomStay, index) => (
           <div
             className={`manageRoomStays__listItem${
               isHistoricalStay(roomStay)
@@ -422,18 +371,18 @@ const ManageRoomStays = ({
                 isMulti
                 styles={customStyles<OptionType, true>()}
                 classNamePrefix="rs"
-                className={validationAttempted && !getRoomStayRoomIds(roomStay).length ? "formField--error" : undefined}
-                aria-invalid={validationAttempted && !getRoomStayRoomIds(roomStay).length}
+                className={roomErrors[index] ? "formField--error" : undefined}
+                aria-invalid={Boolean(roomErrors[index])}
                 aria-label={`ห้องพักช่วงพักที่ ${index + 1}`}
-                aria-errormessage={validationAttempted && !getRoomStayRoomIds(roomStay).length ? `${fieldId}-room-${index}-error` : undefined}
-                options={roomOptionsByStay[index] || roomIdOptions}
+                aria-errormessage={roomErrors[index] ? `${fieldId}-room-${index}-error` : undefined}
+                options={roomOptionsByStay?.[index] || roomIdOptions}
                 placeholder="เช่น Veranda 1"
                 isDisabled={
                   submitting ||
                   closedHistoryIsReadOnly ||
                   isHistoricalStay(roomStay)
                 }
-                value={(roomOptionsByStay[index] || roomIdOptions).filter(
+                value={(roomOptionsByStay?.[index] || roomIdOptions).filter(
                   (option) =>
                     getRoomStayRoomIds(roomStay).includes(option.value),
                 )}
@@ -449,7 +398,11 @@ const ManageRoomStays = ({
                   });
                 }}
               />
-              {validationAttempted && !getRoomStayRoomIds(roomStay).length && <p id={`${fieldId}-room-${index}-error`} className="formField__error">กรุณาเลือกห้องพัก</p>}
+              {roomErrors[index] && (
+                <p id={`${fieldId}-room-${index}-error`} className="formField__error" role="alert">
+                  {roomErrors[index]}
+                </p>
+              )}
             </div>
 
             <div>
@@ -609,6 +562,8 @@ const ManageRoomStays = ({
           disabled={
             closedHistoryIsReadOnly ||
             !canEditCurrentOrFuture ||
+            !hasRoomStayChanges ||
+            conflictingRoomIdsByStay.some((ids) => ids.length > 0) ||
             (requiresHistoricalCorrectionReason &&
               !historicalCorrectionReason.trim())
           }

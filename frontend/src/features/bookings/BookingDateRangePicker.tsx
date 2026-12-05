@@ -1,5 +1,5 @@
 import dayjs, { type Dayjs } from "dayjs";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   dateFormatPlaceholder,
   formatDateInputValue,
@@ -7,6 +7,7 @@ import {
   parseDateInputValue,
 } from "../../helpers/displayDate";
 import type { DateFormatPreference } from "../../types/userSettings";
+import MotionDropdown from "../../components/MotionDropdown";
 import "./BookingDateRangePicker.css";
 
 type BookingDateRangePickerProps = {
@@ -56,6 +57,13 @@ export function BookingDateRangePicker({
     null,
   );
 
+  const closePicker = useCallback(() => {
+    setIsOpen(false);
+    setPendingCheckIn(null);
+    setCalendarFocusDate(null);
+    keyboardOpenerRef.current = null;
+  }, []);
+
   const calendarDays = useMemo(() => {
     const firstVisibleDay = displayMonth.startOf("month").startOf("week");
     return Array.from({ length: 42 }, (_, index) => firstVisibleDay.add(index, "day"));
@@ -78,27 +86,13 @@ export function BookingDateRangePicker({
 
     const closeOnOutsideClick = (event: MouseEvent) => {
       if (!pickerRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-        setPendingCheckIn(null);
-        setCalendarFocusDate(null);
-        keyboardOpenerRef.current = null;
+        closePicker();
       }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setIsOpen(false);
-      setPendingCheckIn(null);
-      setCalendarFocusDate(null);
-      keyboardOpenerRef.current?.focus({ preventScroll: true });
     };
 
     document.addEventListener("mousedown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("mousedown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [isOpen]);
+    return () => document.removeEventListener("mousedown", closeOnOutsideClick);
+  }, [isOpen, closePicker]);
 
   useEffect(() => {
     if (!isOpen || !calendarFocusDate) return;
@@ -148,13 +142,9 @@ export function BookingDateRangePicker({
     }
 
     onChange(pendingCheckIn, selectedDate);
-    setPendingCheckIn(null);
-    setIsOpen(false);
-    setCalendarFocusDate(null);
+    closePicker();
     if (keyboardSelection) {
-      window.requestAnimationFrame(() =>
-        checkOutInputRef.current?.focus({ preventScroll: true }),
-      );
+      checkOutInputRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -162,9 +152,7 @@ export function BookingDateRangePicker({
     event: React.KeyboardEvent<HTMLInputElement>,
   ) => {
     if (event.key === "Tab") {
-      setIsOpen(false);
-      setPendingCheckIn(null);
-      setCalendarFocusDate(null);
+      closePicker();
       return;
     }
 
@@ -207,6 +195,7 @@ export function BookingDateRangePicker({
 
   const rangeStart = pendingCheckIn || checkIn;
   const rangeEnd = pendingCheckIn ? "" : checkOut;
+  const hasRange = Boolean(rangeStart && rangeEnd && rangeStart < rangeEnd);
 
   const commitTypedDate = (
     value: string,
@@ -228,7 +217,18 @@ export function BookingDateRangePicker({
   };
 
   return (
-    <div className="bookingDateRangePicker" ref={pickerRef}>
+    <div
+      className="bookingDateRangePicker"
+      ref={pickerRef}
+      onKeyDownCapture={(event) => {
+        if (!isOpen || event.key !== "Escape") return;
+
+        event.stopPropagation();
+        const opener = keyboardOpenerRef.current;
+        closePicker();
+        opener?.focus({ preventScroll: true });
+      }}
+    >
       <div
         className={`bookingDateRangePicker__trigger${
           hasError ? " bookingDateRangePicker__trigger--error" : ""
@@ -294,7 +294,7 @@ export function BookingDateRangePicker({
         />
       </div>
 
-      {isOpen && (
+      <MotionDropdown open={isOpen}>
         <section
           id={calendarId}
           className="bookingDateRangePicker__popover"
@@ -327,17 +327,14 @@ export function BookingDateRangePicker({
               <span key={weekday}>{weekday}</span>
             ))}
           </div>
-          <div className="bookingDateRangePicker__days">
+          <div className={`bookingDateRangePicker__days${hasRange ? " bookingDateRangePicker__days--range" : ""}`}>
             {calendarDays.map((date) => {
               const dateKey = toDateKey(date);
               const isCurrentMonth = date.month() === displayMonth.month();
               const isToday = date.isSame(dayjs(), "day");
               const isRangeStart = dateKey === rangeStart;
               const isRangeEnd = dateKey === rangeEnd;
-              const isInRange =
-                Boolean(rangeStart && rangeEnd) &&
-                dateKey > rangeStart &&
-                dateKey < rangeEnd;
+              const isInRange = hasRange && dateKey > rangeStart && dateKey < rangeEnd;
               const keyboardFocusDate =
                 calendarFocusDate ||
                 rangeStart ||
@@ -358,6 +355,7 @@ export function BookingDateRangePicker({
                   data-date-key={dateKey}
                   tabIndex={dateKey === keyboardFocusDate ? 0 : -1}
                   aria-label={date.format("D MMMM YYYY")}
+                  aria-current={isToday ? "date" : undefined}
                   aria-pressed={isRangeStart || isRangeEnd}
                   onClick={(event) => selectDay(date, event.detail === 0)}
                   onKeyDown={(event) => handleCalendarKeyDown(event, date)}
@@ -368,7 +366,7 @@ export function BookingDateRangePicker({
             })}
           </div>
         </section>
-      )}
+      </MotionDropdown>
     </div>
   );
 }

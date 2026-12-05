@@ -40,6 +40,12 @@ import type {
 } from "../models/booking";
 import { dateRangeText, toInputDate } from "../helpers/dateHelpers";
 import {
+  assignmentOverlapCandidates,
+  assignmentRangesOverlap,
+  businessDateKey,
+  isValidBusinessDateKey,
+} from "../helpers/businessDateHelpers";
+import {
   formatRoomStayRooms,
   getPrimaryRoomId,
   getRoomStayRoomIds,
@@ -234,6 +240,8 @@ const getBusinessDateKey = (date = new Date()) => {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 
+const roomAssignmentDateKey = (date: string | Date) => businessDateKey(new Date(date));
+
 const nextDateKey = (dateKey: string) => {
   const [year, month, day] = dateKey.split("-").map(Number);
   const next = new Date(Date.UTC(year, month - 1, day + 1));
@@ -250,18 +258,18 @@ const completedRoomAssignments = (
   cutoffDateKey: string,
 ) => {
   const normalizedStays = roomStays.map((stay) => ({
-    from: toInputDate(stay.from),
-    to: toInputDate(stay.to),
+    from: roomAssignmentDateKey(stay.from),
+    to: roomAssignmentDateKey(stay.to),
     roomIds: [...getRoomStayRoomIds(stay)].sort(),
   }));
   const assignments = new Map<string, string>();
   const finalDateKey =
-    toInputDate(checkOut) < cutoffDateKey
-      ? toInputDate(checkOut)
+    roomAssignmentDateKey(checkOut) < cutoffDateKey
+      ? roomAssignmentDateKey(checkOut)
       : cutoffDateKey;
 
   for (
-    let dateKey = toInputDate(checkIn);
+    let dateKey = roomAssignmentDateKey(checkIn);
     dateKey < finalDateKey;
     dateKey = nextDateKey(dateKey)
   ) {
@@ -491,17 +499,15 @@ const roomStaysConflict = (
     getRoomStayRoomIds(existing),
     getRoomStayRoomIds(incoming),
   ) &&
-  new Date(existing.from) < new Date(incoming.to) &&
-  new Date(existing.to) > new Date(incoming.from);
+  assignmentRangesOverlap(existing, incoming);
 
-const buildRoomConflictQuery = (roomIds: string[], from: Date, to: Date) => ({
+const buildRoomConflictQuery = (roomIds: string[], from: string | Date, to: string | Date) => ({
   $or: [
     {
       roomStays: {
         $elemMatch: {
           roomIds: { $in: roomIds },
-          from: { $lt: to },
-          to: { $gt: from },
+          ...assignmentOverlapCandidates({ from, to }),
         },
       },
     },
@@ -509,8 +515,7 @@ const buildRoomConflictQuery = (roomIds: string[], from: Date, to: Date) => ({
       roomStays: {
         $elemMatch: {
           roomId: { $in: roomIds },
-          from: { $lt: to },
-          to: { $gt: from },
+          ...assignmentOverlapCandidates({ from, to }),
         },
       },
     },
@@ -519,8 +524,8 @@ const buildRoomConflictQuery = (roomIds: string[], from: Date, to: Date) => ({
 
 const buildBlockingRoomConflictQuery = (
   roomIds: string[],
-  from: Date,
-  to: Date,
+  from: string | Date,
+  to: string | Date,
 ) => ({
   $and: [
     ROOM_BLOCKING_BOOKING_FILTER,
@@ -531,8 +536,7 @@ const buildBlockingRoomConflictQuery = (
 const buildAnyRoomConflictQuery = (from: Date, to: Date) => ({
   roomStays: {
     $elemMatch: {
-      from: { $lt: to },
-      to: { $gt: from },
+      ...assignmentOverlapCandidates({ from, to }),
     },
   },
 });
@@ -797,24 +801,29 @@ export const newBooking = async (
         },
       ],
       async () => {
-        const overlappingRoomBlock = await findActiveRoomBlockConflict([
-          { roomIds: requestedRoomIds, from: newCheckIn, to: newCheckOut },
-        ]);
+        const requestedStay = {
+          roomIds: requestedRoomIds,
+          from: booking.checkIn,
+          to: booking.checkOut,
+        };
+        const overlappingRoomBlock = await findActiveRoomBlockConflict([requestedStay]);
         if (overlappingRoomBlock) {
           return { overlappingRoomBlock };
         }
 
-        // find bookings that have same room && checkout greater than new checkin && checkin less than new checkout
-        const overlappingBooking = await Booking.findOne(
+        const overlappingBookings = await Booking.find(
           buildBlockingRoomConflictQuery(
             requestedRoomIds,
-            newCheckIn,
-            newCheckOut,
+            requestedStay.from,
+            requestedStay.to,
           ),
-        );
+        ).select("roomStays").lean();
+        const overlappingStay = overlappingBookings
+          .flatMap((record) => record.roomStays)
+          .find((stay) => roomStaysConflict(stay, requestedStay));
 
-        if (overlappingBooking) {
-          return { overlappingBooking };
+        if (overlappingStay) {
+          return { overlappingStay };
         }
 
         const commercialSegmentId = new mongoose.Types.ObjectId();
@@ -931,9 +940,9 @@ export const newBooking = async (
       },
     );
 
-    if (createResult.overlappingBooking) {
+    if (createResult.overlappingStay) {
       return res.status(409).json({
-        message: `ห้องนี้ถูกจองแล้วระหว่างวันที่ ${dateRangeText(createResult.overlappingBooking.roomStays[0].from, createResult.overlappingBooking.roomStays[0].to)} กรุณาเลือกช่วงเวลาอื่น`,
+        message: `ห้องนี้ถูกจองแล้วระหว่างวันที่ ${dateRangeText(createResult.overlappingStay.from, createResult.overlappingStay.to)} กรุณาเลือกช่วงเวลาอื่น`,
       });
     }
     if (createResult.overlappingRoomBlock) {
@@ -1000,21 +1009,20 @@ export const getRoomAvailability = async (req: Request, res: Response) => {
       });
     }
 
-    const from = new Date(`${checkIn}T00:00:00`);
-    const to = new Date(`${checkOut}T00:00:00`);
-
-    if (!isValidDate(from) || !isValidDate(to)) {
+    if (!isValidBusinessDateKey(checkIn) || !isValidBusinessDateKey(checkOut)) {
       return res.status(400).json({
         message: "วันที่เช็คอินหรือเช็คเอาท์ไม่ถูกต้อง",
       });
     }
 
-    if (from >= to) {
+    if (checkIn >= checkOut) {
       return res.status(400).json({
         message: "วันที่เช็คอินต้องไม่อยู่หลังวันที่เช็คเอาท์",
       });
     }
 
+    const from = new Date(`${checkIn}T00:00:00+07:00`);
+    const to = new Date(`${checkOut}T00:00:00+07:00`);
     const query = {
       ...ROOM_BLOCKING_BOOKING_FILTER,
       ...buildAnyRoomConflictQuery(from, to),
@@ -1035,10 +1043,9 @@ export const getRoomAvailability = async (req: Request, res: Response) => {
           ...blockedRoomIds,
           ...overlappingBookings.flatMap((booking) =>
             booking.roomStays.flatMap((roomStay) => {
-              const overlaps =
-                new Date(roomStay.from) < to && new Date(roomStay.to) > from;
-
-              return overlaps ? getRoomStayRoomIds(roomStay) : [];
+              return assignmentRangesOverlap(roomStay, { from, to })
+                ? getRoomStayRoomIds(roomStay)
+                : [];
             }),
           ),
         ],
@@ -1197,8 +1204,8 @@ export const editBooking = async (
           bookingId: { $ne: bookingId },
           ...buildBlockingRoomConflictQuery(
             roomIds,
-            newCheckIn,
-            newCheckOut,
+            booking.checkIn,
+            booking.checkOut,
           ),
         });
 
@@ -2961,7 +2968,7 @@ export const manageRoomStays = async (req: Request, res: Response) => {
     const originalRoomStays = booking.roomStays;
 
     // 1. Start must match check-in
-    if (sorted[0].from !== toInputDate(booking.checkIn)) {
+    if (sorted[0].from !== roomAssignmentDateKey(booking.checkIn)) {
       return res.status(400).json({
         error: "INVALID_START",
         message: "ช่วงแรกต้องเริ่มตรงกับวันเช็คอิน",
@@ -2969,7 +2976,7 @@ export const manageRoomStays = async (req: Request, res: Response) => {
     }
 
     // 2. End must match check-out
-    if (sorted[sorted.length - 1].to !== toInputDate(booking.checkOut)) {
+    if (sorted[sorted.length - 1].to !== roomAssignmentDateKey(booking.checkOut)) {
       return res.status(400).json({
         error: "INVALID_END",
         message: "ช่วงสุดท้ายต้องตรงกับวันเช็คเอาท์",
@@ -2988,7 +2995,7 @@ export const manageRoomStays = async (req: Request, res: Response) => {
 
     const businessDate = getBusinessDateKey();
     const changesCompletedRoomHistory =
-      toInputDate(booking.checkIn) < businessDate &&
+      roomAssignmentDateKey(booking.checkIn) < businessDate &&
       !preservesCompletedRoomAssignments(
         originalRoomStays,
         sorted,
@@ -3018,7 +3025,7 @@ export const manageRoomStays = async (req: Request, res: Response) => {
     }
 
     const effectiveFrom =
-      !req.user?.admin && toInputDate(booking.checkIn) < businessDate
+      !req.user?.admin && roomAssignmentDateKey(booking.checkIn) < businessDate
         ? businessDate
         : null;
     if (
@@ -3049,11 +3056,11 @@ export const manageRoomStays = async (req: Request, res: Response) => {
     }
     const roomStaysToValidate = effectiveFrom
       ? sorted
-          .filter((stay) => toInputDate(stay.to) > effectiveFrom)
+          .filter((stay) => roomAssignmentDateKey(stay.to) > effectiveFrom)
           .map((stay) => ({
             ...stay,
             from:
-              toInputDate(stay.from) < effectiveFrom
+              roomAssignmentDateKey(stay.from) < effectiveFrom
                 ? effectiveFrom
                 : stay.from,
           }))
@@ -3079,10 +3086,8 @@ export const manageRoomStays = async (req: Request, res: Response) => {
                 bookingId: { $ne: bookingId },
                 ...buildBlockingRoomConflictQuery(
                   roomIdsToValidate,
-                  new Date(roomStaysToValidate[0].from),
-                  new Date(
-                    roomStaysToValidate[roomStaysToValidate.length - 1].to,
-                  ),
+                  roomStaysToValidate[0].from,
+                  roomStaysToValidate[roomStaysToValidate.length - 1].to,
                 ),
               })
             : [];

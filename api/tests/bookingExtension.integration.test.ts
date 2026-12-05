@@ -299,6 +299,58 @@ test("future booking extends in the same room with mixed platform and one paymen
   assert.equal(await Activity.countDocuments({ action: "EXTEND_BOOKING" }), 1);
 });
 
+test("Add Nights availability and save agree across mixed midnight boundaries", async () => {
+  await bookingFixture({ bookingId: "SYNTHETIC-EXTEND-BOUNDARY" });
+  const roomId = "Window";
+  const adjacent = [
+    { id: "SYNTHETIC-EXTEND-PREVIOUS", from: localDate(), to: localDate(1), offset: "Z" },
+    { id: "SYNTHETIC-EXTEND-NEXT", from: localDate(3), to: localDate(4), offset: "+07:00" },
+  ];
+  for (const stay of adjacent) {
+    const from = new Date(`${stay.from}T00:00:00${stay.offset}`);
+    const to = new Date(`${stay.to}T00:00:00${stay.offset}`);
+    await bookingFixture({
+      bookingId: stay.id,
+      roomId,
+      withCommercialSegment: false,
+    });
+    await Booking.updateOne(
+      { bookingId: stay.id },
+      { $set: { checkIn: from, checkOut: to, roomStays: [{ roomIds: [roomId], from, to }] } },
+    );
+  }
+
+  const bookingId = "SYNTHETIC-EXTEND-BOUNDARY";
+  const body = extensionBody({ roomIds: [roomId] });
+  const availability = response();
+  await controller.getRoomAvailability(
+    {
+      query: { checkIn: body.startDate, checkOut: body.newCheckOut, excludeBookingId: bookingId },
+    } as any,
+    availability as any,
+  );
+  assert.equal(availability.statusCode, 200);
+  assert.ok(!availability.body.occupiedRoomIds.includes(roomId));
+
+  await bookingFixture({
+    bookingId: "SYNTHETIC-EXTEND-OVERLAP",
+    roomId,
+    checkInOffset: 2,
+    checkOutOffset: 3,
+  });
+  const conflict = response();
+  await controller.extendBooking(request({ bookingId, body }), conflict as any);
+  assert.equal(conflict.statusCode, 409);
+  assert.equal(conflict.body.error, "ROOM_CONFLICT");
+  await Booking.deleteOne({ bookingId: "SYNTHETIC-EXTEND-OVERLAP" });
+
+  const saved = response();
+  await controller.extendBooking(request({ bookingId, body }), saved as any);
+  assert.equal(saved.statusCode, 200, JSON.stringify(saved.body?.error));
+  const stored = await Booking.findOne({ bookingId }).lean();
+  assert.deepEqual(stored?.roomStays.map((stay) => stay.roomIds), [["Balcony"], [roomId]]);
+});
+
 test("backward addition preserves every anchor source and prepends a WALK segment", async () => {
   for (const platformId of ["HOST", "BOOK", "AGOD", "TRAV", "WALK"] as const) {
     const bookingId = `PREPEND-${platformId}`;

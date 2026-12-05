@@ -213,12 +213,14 @@ export const CalendarInput = ({
                 {days.map((date) => {
                   const key = formatCalendarKey(date, "date");
                   const isSelected = selected?.isSame(date, "day");
+                  const isToday = date.isSame(dayjs(), "day");
                   return <button
                     type="button"
                     key={key}
                     data-date={key}
-                    className={`bookingDateRangePicker__day${date.isSame(picker.viewMonth, "month") ? "" : " bookingDateRangePicker__day--adjacent"}${isSelected ? " bookingDateRangePicker__day--start" : ""}${date.isSame(dayjs(), "day") ? " bookingDateRangePicker__day--today" : ""}`}
+                    className={`bookingDateRangePicker__day${date.isSame(picker.viewMonth, "month") ? "" : " bookingDateRangePicker__day--adjacent"}${isSelected ? " bookingDateRangePicker__day--start" : ""}${isToday ? " bookingDateRangePicker__day--today" : ""}`}
                     aria-label={date.format("D MMMM YYYY")}
+                    aria-current={isToday ? "date" : undefined}
                     aria-pressed={Boolean(isSelected)}
                     disabled={!calendarValueInBounds(date, minimum, maximum, "date")}
                     ref={isSelected || (!selected?.isSame(picker.viewMonth, "month") && date.isSame(picker.viewMonth, "day"))

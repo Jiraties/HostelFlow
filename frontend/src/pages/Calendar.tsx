@@ -431,6 +431,7 @@ const Calendar = () => {
 
   const handleSelectionPointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
+    emptyCell: HTMLDivElement,
     roomIndex: number,
     dayIndex: number,
   ) => {
@@ -450,7 +451,8 @@ const Calendar = () => {
       startX: event.clientX,
       startY: event.clientY,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // Capture on the cell so a stationary click can still be delegated from it.
+    emptyCell.setPointerCapture(event.pointerId);
   };
 
   const handleSelectionPointerMove = (
@@ -560,14 +562,14 @@ const Calendar = () => {
             data-day={i}
             style={{ gridRow: 1 }}
           >
-            <p style={i === todayIndex ? { color: "red" } : undefined}>
+            <p style={i === todayIndex ? { color: "var(--calendar-today-color)" } : undefined}>
               {dateLabel}
             </p>
             {calendarDensity !== "compact" && (
               <p
                 style={
                   i === todayIndex
-                    ? { color: "red", fontWeight: 600 }
+                    ? { color: "var(--calendar-today-color)", fontWeight: 600 }
                     : { fontWeight: 600 }
                 }
               >
@@ -1021,14 +1023,14 @@ const Calendar = () => {
   const handleTimelinePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
   ) => {
-    const emptyCell = (event.target as HTMLElement).closest<HTMLElement>(
+    const emptyCell = (event.target as HTMLElement).closest<HTMLDivElement>(
       ".timeline__emptyCell",
     );
     if (!emptyCell) return;
     const roomIndex = Number(emptyCell.dataset.roomIndex);
     const dayIndex = Number(emptyCell.dataset.dayIndex);
     if (Number.isNaN(roomIndex) || Number.isNaN(dayIndex)) return;
-    handleSelectionPointerDown(event, roomIndex, dayIndex);
+    handleSelectionPointerDown(event, emptyCell, roomIndex, dayIndex);
   };
 
   const handleTimelineClick = (event: React.MouseEvent<HTMLDivElement>) => {

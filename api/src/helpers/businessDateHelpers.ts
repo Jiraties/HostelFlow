@@ -8,6 +8,24 @@ export const businessDateKey = (date: Date) =>
 export const businessDateStart = (date: Date) =>
   new Date(`${businessDateKey(date)}T00:00:00+07:00`);
 
+// Room assignments have been stored at both UTC and Bangkok midnight.
+export const assignmentBoundary = (value: string | Date) => {
+  const date = new Date(value);
+  return date.getTime() % BUSINESS_DAY_MS === 0 ? businessDateStart(date) : date;
+};
+
+type AssignmentRange = { from: string | Date; to: string | Date };
+
+export const assignmentRangesOverlap = (left: AssignmentRange, right: AssignmentRange) =>
+  assignmentBoundary(left.from) < assignmentBoundary(right.to) &&
+  assignmentBoundary(left.to) > assignmentBoundary(right.from);
+
+// Include raw UTC-midnight candidates and check the normalized range after reading.
+export const assignmentOverlapCandidates = ({ from, to }: AssignmentRange) => ({
+  from: { $lt: new Date(assignmentBoundary(to).getTime() + BANGKOK_OFFSET_MS) },
+  to: { $gt: assignmentBoundary(from) },
+});
+
 export const isValidBusinessDateKey = (value: string) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);

@@ -456,53 +456,24 @@ const BreakdownSection = ({
                               </span>
                             )}
                           </strong>
-                          <div className="financialBreakdown__transactionMeta">
-                            <span className="financialBreakdown__transactionMetaText">
-                              {transaction.saleId || transaction.bookingId}
-                              {transaction.label &&
-                                transaction.label !== group.label &&
-                                ` · ${transaction.label}`}
-                              {" · "}
-                              {transaction.createdAt
-                                ? formatDateTime(
-                                    transaction.createdAt,
-                                    dateFormat,
-                                  )
-                                : "หลายรายการรับชำระ"}
-                              {transaction.stayStartDate &&
-                                bangkokDateKey(transaction.createdAt) !==
-                                  transaction.stayStartDate &&
-                                ` · เริ่มพัก ${formatDisplayDate(
-                                  `${transaction.stayStartDate}T00:00:00`,
-                                  dateFormat,
-                                  { includeYear: false },
-                                )}`}
-                            </span>
-                            {transaction.staff && (
-                              <div className="financialBreakdown__transactionStaffNameBadge">
-                                <img
-                                  className="financialBreakdown__staffAvatar"
-                                  src={profilePictureUrl(
-                                    transaction.staff.profilePictureUrl,
-                                  )}
-                                  alt=""
-                                />
-                                <span>
-                                  {transaction.staff.name ||
-                                    "ไม่ทราบชื่อพนักงาน"}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                          {transaction.note?.trim() && (
-                            <p className="financialBreakdown__transactionRemark">
-                              <i
-                                className="bx bx-message-dots"
-                                aria-hidden="true"
-                              />
-                              <span>{transaction.note.trim()}</span>
-                            </p>
-                          )}
+                          <span className="financialBreakdown__transactionMetaText">
+                            {transaction.saleId || transaction.bookingId}
+                            {transaction.label &&
+                              transaction.label !== group.label &&
+                              ` · ${transaction.label}`}
+                            {" · "}
+                            {transaction.createdAt
+                              ? formatDateTime(transaction.createdAt, dateFormat)
+                              : "หลายรายการรับชำระ"}
+                            {transaction.stayStartDate &&
+                              bangkokDateKey(transaction.createdAt) !==
+                                transaction.stayStartDate &&
+                              ` · เริ่มพัก ${formatDisplayDate(
+                                `${transaction.stayStartDate}T00:00:00`,
+                                dateFormat,
+                                { includeYear: false },
+                              )}`}
+                          </span>
                         </div>
                         <div className="financialBreakdown__transactionSide">
                           <strong className="financialBreakdown__transactionAmount">
@@ -523,6 +494,33 @@ const BreakdownSection = ({
                             />
                           </span>
                         </div>
+                        {(transaction.note?.trim() || transaction.staff) && (
+                          <div className="financialBreakdown__transactionFooter">
+                            {transaction.note?.trim() && (
+                              <p className="financialBreakdown__transactionRemark">
+                                <i
+                                  className="bx bx-message-dots"
+                                  aria-hidden="true"
+                                />
+                                <span>{transaction.note.trim()}</span>
+                              </p>
+                            )}
+                            {transaction.staff && (
+                              <div className="financialBreakdown__transactionStaff">
+                                <span>
+                                  {transaction.staff.name || "ไม่ทราบชื่อพนักงาน"}
+                                </span>
+                                <img
+                                  className="financialBreakdown__staffAvatar"
+                                  src={profilePictureUrl(
+                                    transaction.staff.profilePictureUrl,
+                                  )}
+                                  alt=""
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

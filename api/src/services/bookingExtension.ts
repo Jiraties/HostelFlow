@@ -12,6 +12,10 @@ import Booking, {
 import { invalidRoomIds } from "../config/roomInventory";
 import { toInputDate } from "../helpers/dateHelpers";
 import {
+  assignmentOverlapCandidates,
+  assignmentRangesOverlap,
+} from "../helpers/businessDateHelpers";
+import {
   effectiveCommercialSegments,
 } from "../helpers/commercialSegmentHelpers";
 import {
@@ -427,35 +431,43 @@ const hasRoomConflict = async (
     return true;
   }
 
-  return Boolean(
-    await Booking.exists({
-      bookingId: { $ne: bookingId },
-      $and: [
-        ROOM_BLOCKING_BOOKING_FILTER,
-        {
-          $or: [
-            {
-              roomStays: {
-                $elemMatch: {
-                  roomIds: { $in: roomIds },
-                  from: { $lt: to },
-                  to: { $gt: from },
-                },
+  const range = { from, to };
+  const candidateDates = assignmentOverlapCandidates(range);
+  const candidates = await Booking.find({
+    bookingId: { $ne: bookingId },
+    $and: [
+      ROOM_BLOCKING_BOOKING_FILTER,
+      {
+        $or: [
+          {
+            roomStays: {
+              $elemMatch: {
+                roomIds: { $in: roomIds },
+                ...candidateDates,
               },
             },
-            {
-              roomStays: {
-                $elemMatch: {
-                  roomId: { $in: roomIds },
-                  from: { $lt: to },
-                  to: { $gt: from },
-                },
+          },
+          {
+            roomStays: {
+              $elemMatch: {
+                roomId: { $in: roomIds },
+                ...candidateDates,
               },
             },
-          ],
-        },
-      ],
-    }).session(session),
+          },
+        ],
+      },
+    ],
+  })
+    .select("roomStays")
+    .session(session)
+    .lean();
+
+  return candidates.some((candidate) =>
+    candidate.roomStays.some((stay) =>
+      getRoomStayRoomIds(stay).some((roomId) => roomIds.includes(roomId)) &&
+      assignmentRangesOverlap(stay, range),
+    ),
   );
 };
 

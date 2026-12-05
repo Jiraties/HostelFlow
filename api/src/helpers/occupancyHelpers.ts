@@ -2,7 +2,8 @@ import type { booking, roomStay } from "../models/booking";
 import type { roomBlock } from "../models/roomBlock";
 import { activeRoomInventory } from "../config/roomInventory";
 import { getRoomStayRoomIds } from "./roomStayHelpers";
-import { BUSINESS_DAY_MS, businessDateStart as getBookingBusinessDateStart } from "./businessDateHelpers";
+import { assignmentBoundary, businessDateStart as getBookingBusinessDateStart } from "./businessDateHelpers";
+export { assignmentBoundary } from "./businessDateHelpers";
 
 export const bookingKeepsRoomForOccupancy = (booking: booking) => {
   return (
@@ -26,12 +27,6 @@ export const effectiveRoomStayEnd = (currentBooking: booking, roomStay: roomStay
   }
 
   return stayEnd;
-};
-
-// Assignment dates use both UTC-midnight and Bangkok-midnight storage.
-export const assignmentBoundary = (value: Date) => {
-  const date = new Date(value);
-  return date.getTime() % BUSINESS_DAY_MS === 0 ? getBookingBusinessDateStart(date) : date;
 };
 
 export const bookingOccupiedRoomIdsOnDate = (
