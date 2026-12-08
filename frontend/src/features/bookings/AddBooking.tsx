@@ -187,7 +187,7 @@ const AddBooking = ({
   const [advancePaymentCalculationMode, setAdvancePaymentCalculationMode] =
     useState<AdvancePaymentCalculationMode>("percentage");
   const [advancePaymentPercentage, setAdvancePaymentPercentage] =
-    useState("50");
+    useState("100");
   const [advancePaymentAmountInput, setAdvancePaymentAmountInput] =
     useState("");
   const [nights, setNights] = useState(() =>
@@ -789,7 +789,7 @@ const AddBooking = ({
       });
       setAdvancePaymentEnabled(false);
       setAdvancePaymentCalculationMode("percentage");
-      setAdvancePaymentPercentage("50");
+      setAdvancePaymentPercentage("100");
       setAdvancePaymentAmountInput("");
       setNights("");
     } finally {

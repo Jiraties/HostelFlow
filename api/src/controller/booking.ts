@@ -43,6 +43,7 @@ import {
   assignmentOverlapCandidates,
   assignmentRangesOverlap,
   businessDateKey,
+  businessDateRangeBounds,
   isValidBusinessDateKey,
 } from "../helpers/businessDateHelpers";
 import {
@@ -1767,6 +1768,8 @@ export const getMasterBookings = async (req: Request, res: Response) => {
   const {
     from,
     to,
+    checkInFrom,
+    checkInTo,
     anchor,
     direction,
     search,
@@ -1783,6 +1786,11 @@ export const getMasterBookings = async (req: Request, res: Response) => {
   const hasSearch = searchTerm.length >= MIN_GLOBAL_MASTER_SEARCH_LENGTH;
   const hasAnyDate = Boolean(from || to);
   const hasDateRange = Boolean(from && to);
+  const hasCheckInDate = checkInFrom !== undefined || checkInTo !== undefined;
+  const checkInRange =
+    typeof checkInFrom === "string" && typeof checkInTo === "string"
+      ? businessDateRangeBounds(checkInFrom, checkInTo)
+      : null;
   const masterDirection = direction === "backward" ? "backward" : "forward";
 
   if (searchTerm && !hasSearch) {
@@ -1797,12 +1805,18 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     });
   }
 
+  if (hasCheckInDate && !checkInRange) {
+    return res.status(400).json({
+      message: "กรุณาระบุช่วงวันที่เข้าพักให้ถูกต้อง",
+    });
+  }
+
   const fromDate = hasDateRange
     ? new Date(`${from as string}T00:00:00`)
     : null;
   const toDate = hasDateRange ? new Date(`${to as string}T00:00:00`) : null;
   const anchorDate =
-    !hasSearch && !hasDateRange
+    !hasSearch && !hasDateRange && !checkInRange
       ? typeof anchor === "string" && anchor.trim()
         ? new Date(`${anchor.trim()}T00:00:00`)
         : (() => {
@@ -1850,6 +1864,10 @@ export const getMasterBookings = async (req: Request, res: Response) => {
         masterDirection === "backward"
           ? { $lt: anchorDate }
           : { $gte: anchorDate };
+    }
+
+    if (checkInRange) {
+      andFilters.push({ checkIn: { $gte: checkInRange.start, $lt: checkInRange.end } });
     }
 
     if (hasSearch) {
@@ -1927,7 +1945,7 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     if (andFilters.length > 0) query.$and = andFilters;
 
     const sortOrder: Record<string, 1 | -1> =
-      hasSearch && !hasDateRange
+      hasSearch && !hasDateRange && !checkInRange
         ? { checkIn: -1, checkOut: -1, name: 1, _id: -1 }
         : anchorDate && masterDirection === "backward"
           ? { checkIn: -1, checkOut: -1, name: -1, _id: -1 }
@@ -1951,7 +1969,7 @@ export const getMasterBookings = async (req: Request, res: Response) => {
 
     res.status(200).json({
       bookings,
-      scope: hasDateRange ? "range" : anchorDate ? "anchored" : "all_dates",
+      scope: hasDateRange || checkInRange ? "range" : anchorDate ? "anchored" : "all_dates",
       pagination: {
         page: currentPage,
         pageSize,
