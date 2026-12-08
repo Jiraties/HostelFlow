@@ -184,6 +184,7 @@ const AddBooking = ({
     initialFormData.platformId === "WALK" ? initialFormData.bookingId : "",
   );
   const [advancePaymentEnabled, setAdvancePaymentEnabled] = useState(false);
+  const [advancePaymentSize, setAdvancePaymentSize] = useState<"partial" | "full">("partial");
   const [advancePaymentCalculationMode, setAdvancePaymentCalculationMode] =
     useState<AdvancePaymentCalculationMode>("percentage");
   const [advancePaymentPercentage, setAdvancePaymentPercentage] =
@@ -201,8 +202,10 @@ const AddBooking = ({
   const roomChargeAmount = Number(formData.price);
   const parsedAdvancePaymentPercentage = Number(advancePaymentPercentage);
   const parsedAdvancePaymentAmount = Number(advancePaymentAmountInput);
-  const advancePaymentAmount =
-    advancePaymentCalculationMode === "amount"
+  const fullAdvancePayment = advancePaymentSize === "full";
+  const advancePaymentAmount = fullAdvancePayment
+    ? Number(roomChargeAmount.toFixed(2))
+    : advancePaymentCalculationMode === "amount"
       ? parsedAdvancePaymentAmount
       : Number.isFinite(roomChargeAmount) &&
           Number.isFinite(parsedAdvancePaymentPercentage)
@@ -668,6 +671,7 @@ const AddBooking = ({
       }
       if (
         advancePaymentEnabled &&
+        !fullAdvancePayment &&
         advancePaymentCalculationMode === "percentage" &&
         (!Number.isFinite(parsedAdvancePaymentPercentage) ||
           parsedAdvancePaymentPercentage <= 0 ||
@@ -678,6 +682,7 @@ const AddBooking = ({
       }
       if (
         advancePaymentEnabled &&
+        !fullAdvancePayment &&
         advancePaymentCalculationMode === "amount" &&
         (!Number.isFinite(parsedAdvancePaymentAmount) ||
           parsedAdvancePaymentAmount <= 0 ||
@@ -751,10 +756,11 @@ const AddBooking = ({
                     advancePayment: {
                       enabled: true,
                       paymentMethod: formData.paymentMethod,
-                      calculationMode: advancePaymentCalculationMode,
-                      ...(advancePaymentCalculationMode === "amount"
-                        ? { amount: parsedAdvancePaymentAmount }
-                        : { percentage: parsedAdvancePaymentPercentage }),
+                      ...(fullAdvancePayment
+                        ? { calculationMode: "percentage", percentage: 100 }
+                        : advancePaymentCalculationMode === "amount"
+                          ? { calculationMode: "amount", amount: parsedAdvancePaymentAmount }
+                          : { calculationMode: "percentage", percentage: parsedAdvancePaymentPercentage }),
                     },
                   }
                 : {}),
@@ -788,6 +794,7 @@ const AddBooking = ({
         note: "",
       });
       setAdvancePaymentEnabled(false);
+      setAdvancePaymentSize("partial");
       setAdvancePaymentCalculationMode("percentage");
       setAdvancePaymentPercentage("50");
       setAdvancePaymentAmountInput("");
@@ -1037,6 +1044,11 @@ const AddBooking = ({
               )}
               {formData.platformId === "WALK" && (
                 <div className="addBooking__advanceWrap">
+                  {!advancePaymentEnabled && hasCashMovement && (
+                    <p className="appModal__helper">
+                      บันทึกเป็นรับเงินสดเต็มจำนวนเมื่อบันทึกการจอง · เหลือชำระ ฿0
+                    </p>
+                  )}
                   <label className="checkbox addBooking__advanceOption">
                     <input
                       type="checkbox"
@@ -1047,131 +1059,156 @@ const AddBooking = ({
                     />
                     <span className="box" aria-hidden="true" />
                     <span className="addBooking__advanceCopy">
-                      <span>รับค่าห้องล่วงหน้า</span>
-                      <small>ยกเลิกแล้วไม่คืนเงินล่วงหน้า</small>
+                      <span>รับเงินล่วงหน้าแบบไม่คืนเงิน</span>
+                      <small>ใช้เมื่อเก็บค่าห้องล่วงหน้าและจะเก็บเงินไว้หากยกเลิก</small>
                     </span>
                   </label>
 
                   {advancePaymentEnabled && (
                     <>
-                      <div
-                        className="addBooking__advanceMode"
-                        role="group"
-                        aria-label="วิธีระบุค่าห้องล่วงหน้า"
-                      >
-                        <button
-                          type="button"
-                          className={
-                            advancePaymentCalculationMode === "percentage"
-                              ? "addBooking__advanceModeButton addBooking__advanceModeButton--active"
-                              : "addBooking__advanceModeButton"
-                          }
-                          aria-pressed={
-                            advancePaymentCalculationMode === "percentage"
-                          }
-                          onClick={() =>
-                            advancePaymentCalculationModeChangeHandler(
-                              "percentage",
-                            )
-                          }
-                        >
-                          เปอร์เซ็นต์
-                        </button>
-                        <button
-                          type="button"
-                          className={
-                            advancePaymentCalculationMode === "amount"
-                              ? "addBooking__advanceModeButton addBooking__advanceModeButton--active"
-                              : "addBooking__advanceModeButton"
-                          }
-                          aria-pressed={
-                            advancePaymentCalculationMode === "amount"
-                          }
-                          onClick={() =>
-                            advancePaymentCalculationModeChangeHandler("amount")
-                          }
-                        >
-                          จำนวนเงิน
-                        </button>
-                      </div>
-                      <label className="addBooking__advancePercentage">
-                        <span>
-                          {advancePaymentCalculationMode === "amount"
-                            ? "ยอดเงินที่รับล่วงหน้า"
-                            : "เปอร์เซ็นต์ที่รับล่วงหน้า"}
-                        </span>
-                        <span className="addBooking__advancePercentageInput">
-                          <input
-                            className={`boxInput ${
-                              (
-                                advancePaymentCalculationMode === "amount"
-                                  ? formErrors.advancePaymentAmount
-                                  : formErrors.advancePaymentPercentage
-                              )
-                                ? "boxInput--error"
-                                : ""
-                            }`}
-                            type="number"
-                            inputMode="decimal"
-                            min="0.01"
-                            max={
-                              advancePaymentCalculationMode === "amount"
-                                ? formData.price || undefined
-                                : "100"
-                            }
-                            step="0.01"
-                            aria-invalid={Boolean(
-                              advancePaymentCalculationMode === "amount"
-                                ? formErrors.advancePaymentAmount
-                                : formErrors.advancePaymentPercentage,
-                            )}
-                            aria-describedby={
-                              (advancePaymentCalculationMode === "amount"
-                                ? formErrors.advancePaymentAmount
-                                : formErrors.advancePaymentPercentage)
-                                ? `${fieldId}-advance-error`
-                                : undefined
-                            }
-                            value={
-                              advancePaymentCalculationMode === "amount"
-                                ? advancePaymentAmountInput
-                                : advancePaymentPercentage
-                            }
-                            onChange={(event) => {
-                              if (advancePaymentCalculationMode === "amount") {
-                                setAdvancePaymentAmountInput(
-                                  event.target.value,
-                                );
-                              } else {
-                                setAdvancePaymentPercentage(event.target.value);
-                              }
+                      <div className="addBooking__advanceMode" role="group" aria-label="จำนวนค่าห้องที่รับล่วงหน้า">
+                        {(["partial", "full"] as const).map((size) => (
+                          <button
+                            key={size}
+                            type="button"
+                            className={`addBooking__advanceModeButton${advancePaymentSize === size ? " addBooking__advanceModeButton--active" : ""}`}
+                            aria-pressed={advancePaymentSize === size}
+                            onClick={() => {
+                              setAdvancePaymentSize(size);
                               setFormErrors((prev) => ({
                                 ...prev,
                                 advancePaymentPercentage: undefined,
                                 advancePaymentAmount: undefined,
                               }));
                             }}
-                          />
-                          <span>
-                            {advancePaymentCalculationMode === "amount"
-                              ? "฿"
-                              : "%"}
-                          </span>
-                        </span>
-                      </label>
-                      {(advancePaymentCalculationMode === "amount"
-                        ? formErrors.advancePaymentAmount
-                        : formErrors.advancePaymentPercentage) && (
-                        <p id={`${fieldId}-advance-error`} className="formField__error">
-                          {advancePaymentCalculationMode === "amount"
+                          >
+                            {size === "full" ? "เต็มจำนวน" : "บางส่วน"}
+                          </button>
+                        ))}
+                      </div>
+                      {!fullAdvancePayment && (
+                        <>
+                          <div
+                            className="addBooking__advanceMode"
+                            role="group"
+                            aria-label="วิธีระบุค่าห้องล่วงหน้า"
+                          >
+                            <button
+                              type="button"
+                              className={
+                                advancePaymentCalculationMode === "percentage"
+                                  ? "addBooking__advanceModeButton addBooking__advanceModeButton--active"
+                                  : "addBooking__advanceModeButton"
+                              }
+                              aria-pressed={
+                                advancePaymentCalculationMode === "percentage"
+                              }
+                              onClick={() =>
+                                advancePaymentCalculationModeChangeHandler(
+                                  "percentage",
+                                )
+                              }
+                            >
+                              เปอร์เซ็นต์
+                            </button>
+                            <button
+                              type="button"
+                              className={
+                                advancePaymentCalculationMode === "amount"
+                                  ? "addBooking__advanceModeButton addBooking__advanceModeButton--active"
+                                  : "addBooking__advanceModeButton"
+                              }
+                              aria-pressed={
+                                advancePaymentCalculationMode === "amount"
+                              }
+                              onClick={() =>
+                                advancePaymentCalculationModeChangeHandler("amount")
+                              }
+                            >
+                              จำนวนเงิน
+                            </button>
+                          </div>
+                          <label className="addBooking__advancePercentage">
+                            <span>
+                              {advancePaymentCalculationMode === "amount"
+                                ? "ยอดเงินที่รับล่วงหน้า"
+                                : "เปอร์เซ็นต์ที่รับล่วงหน้า"}
+                            </span>
+                            <span className="addBooking__advancePercentageInput">
+                              <input
+                                className={`boxInput ${
+                                  (
+                                    advancePaymentCalculationMode === "amount"
+                                      ? formErrors.advancePaymentAmount
+                                      : formErrors.advancePaymentPercentage
+                                  )
+                                    ? "boxInput--error"
+                                    : ""
+                                }`}
+                                type="number"
+                                inputMode="decimal"
+                                min="0.01"
+                                max={
+                                  advancePaymentCalculationMode === "amount"
+                                    ? formData.price || undefined
+                                    : "100"
+                                }
+                                step="0.01"
+                                aria-invalid={Boolean(
+                                  advancePaymentCalculationMode === "amount"
+                                    ? formErrors.advancePaymentAmount
+                                    : formErrors.advancePaymentPercentage,
+                                )}
+                                aria-describedby={
+                                  (advancePaymentCalculationMode === "amount"
+                                    ? formErrors.advancePaymentAmount
+                                    : formErrors.advancePaymentPercentage)
+                                    ? `${fieldId}-advance-error`
+                                    : undefined
+                                }
+                                value={
+                                  advancePaymentCalculationMode === "amount"
+                                    ? advancePaymentAmountInput
+                                    : advancePaymentPercentage
+                                }
+                                onChange={(event) => {
+                                  if (advancePaymentCalculationMode === "amount") {
+                                    setAdvancePaymentAmountInput(
+                                      event.target.value,
+                                    );
+                                  } else {
+                                    setAdvancePaymentPercentage(event.target.value);
+                                  }
+                                  setFormErrors((prev) => ({
+                                    ...prev,
+                                    advancePaymentPercentage: undefined,
+                                    advancePaymentAmount: undefined,
+                                  }));
+                                }}
+                              />
+                              <span>
+                                {advancePaymentCalculationMode === "amount"
+                                  ? "฿"
+                                  : "%"}
+                              </span>
+                            </span>
+                          </label>
+                          {(advancePaymentCalculationMode === "amount"
                             ? formErrors.advancePaymentAmount
-                            : formErrors.advancePaymentPercentage}
-                        </p>
+                            : formErrors.advancePaymentPercentage) && (
+                            <p id={`${fieldId}-advance-error`} className="formField__error">
+                              {advancePaymentCalculationMode === "amount"
+                                ? formErrors.advancePaymentAmount
+                                : formErrors.advancePaymentPercentage}
+                            </p>
+                          )}
+
+                        </>
                       )}
 
                       {advancePaymentAmount > 0 &&
                         advancePaymentAmount <= roomChargeAmount &&
-                        (advancePaymentCalculationMode === "amount" ||
+                        (fullAdvancePayment || advancePaymentCalculationMode === "amount" ||
                           parsedAdvancePaymentPercentage <= 100) && (
                           <div className="addBooking__advanceSummary">
                             <div>
