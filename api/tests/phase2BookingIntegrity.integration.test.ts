@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 import Activity from "../src/models/activity";
-import Booking from "../src/models/booking";
+import Booking, { type PlatformId } from "../src/models/booking";
 import CashShift from "../src/models/cashShift";
 import MutationIdempotencyKey from "../src/models/mutationIdempotencyKey";
 import RoomMutationLock from "../src/models/roomMutationLock";
@@ -335,6 +335,65 @@ test("master bookings pagination returns stable non-overlapping pages", async ()
   assert.equal(firstPage.body.pagination.hasMore, true);
   assert.equal(secondPage.body.pagination.hasMore, false);
   assert.equal(new Set([...firstPageIds, ...secondPageIds]).size, 3);
+});
+
+test("master check-in range uses Bangkok boundaries and combines filters before paging", async () => {
+  const createBooking = async (
+    bookingId: string,
+    checkIn: string,
+    { platformId = "WALK", name = "Synthetic Filter Guest" }: { platformId?: PlatformId; name?: string } = {},
+  ) => {
+    const start = new Date(checkIn);
+    const end = new Date(start.getTime() + 2 * 86400000);
+    return Booking.create({
+      bookingId, name, platformId, status: "booked",
+      checkIn: start, checkOut: end, nights: 2,
+      roomStays: [{ roomIds: ["Window"], from: start, to: end }],
+      transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 500 }],
+    });
+  };
+  await createBooking("SYNTHETIC-FILTER-OVERLAP", "2026-12-09T23:59:59.999+07:00");
+  await createBooking("SYNTHETIC-FILTER-START", "2026-12-10T00:00:00+07:00");
+  await createBooking("SYNTHETIC-FILTER-LAST", "2026-12-10T23:59:59.999+07:00");
+  await createBooking("SYNTHETIC-FILTER-END", "2026-12-11T00:00:00+07:00");
+  await createBooking("SYNTHETIC-FILTER-CHANNEL", "2026-12-10T12:00:00+07:00", { platformId: "BOOK" });
+  await createBooking("SYNTHETIC-FILTER-NAME", "2026-12-10T12:00:00+07:00", { name: "Different Guest" });
+
+  const search = async (query: Record<string, unknown>) => {
+    const result = response();
+    await controller.getMasterBookings(request({ method: "GET", query }), result as any);
+    assert.equal(result.statusCode, 200);
+    return result.body;
+  };
+  const range = { checkInFrom: "2026-12-10", checkInTo: "2026-12-10" };
+  const criteria = { ...range, search: "filter gue", room: "Window", channel: "WALK", status: "booked", limit: 1 };
+  const first = await search({ ...criteria, page: 1 });
+  const second = await search({ ...criteria, page: 2 });
+  assert.equal(first.scope, "range");
+  assert.equal("hasPrevious" in first.pagination, false);
+  assert.equal(first.pagination.hasMore, true);
+  assert.equal(second.pagination.hasMore, false);
+  assert.deepEqual(first.bookings.map((row: { bookingId: string }) => row.bookingId), ["SYNTHETIC-FILTER-START"]);
+  assert.deepEqual(second.bookings.map((row: { bookingId: string }) => row.bookingId), ["SYNTHETIC-FILTER-LAST"]);
+
+  const byId = await search({ ...range, search: "synthetic-filter-last" });
+  assert.deepEqual(byId.bookings.map((row: { bookingId: string }) => row.bookingId), ["SYNTHETIC-FILTER-LAST"]);
+
+  const overlapping = await search({ from: "2026-12-10", to: "2026-12-10", bookingId: "synthetic-filter-overlap" });
+  assert.deepEqual(overlapping.bookings.map((row: { bookingId: string }) => row.bookingId), ["SYNTHETIC-FILTER-OVERLAP"]);
+});
+
+test("master check-in range rejects missing, reversed, impossible, and repeated dates", async () => {
+  for (const query of [
+    { checkInFrom: "2026-12-10" },
+    { checkInFrom: "2026-12-11", checkInTo: "2026-12-10" },
+    { checkInFrom: "2026-02-30", checkInTo: "2026-03-01" },
+    { checkInFrom: ["2026-12-10", "2026-12-11"], checkInTo: "2026-12-12" },
+  ]) {
+    const result = response();
+    await controller.getMasterBookings(request({ method: "GET", query }), result as any);
+    assert.equal(result.statusCode, 400);
+  }
 });
 
 test("stale edit cannot overwrite check-in or cancellation", async () => {

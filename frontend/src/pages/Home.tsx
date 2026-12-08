@@ -5,6 +5,7 @@ import type { SingleValue } from "react-select";
 
 import ActionButton from "../components/ActionButton";
 import PageHeader from "../components/PageHeader";
+import { PreferredDateInput } from "../components/PreferredDateInput";
 import Spreadsheet from "../features/dashboard/Spreadsheet";
 import AddBooking from "../features/bookings/AddBooking";
 import toast from "react-hot-toast";
@@ -25,7 +26,7 @@ import { customStyles } from "../helpers/selectStyling";
 import { API_URL } from "../config/api";
 import { requestUnsavedModalClose } from "../helpers/modalGuards";
 import usePageTitle from "../hooks/useTitle";
-import { formatHeaderDate } from "../helpers/displayDate";
+import { formatDisplayDate, formatHeaderDate } from "../helpers/displayDate";
 import { useAuth } from "../context/AuthContext";
 import { invalidateOperationalCaches } from "../helpers/queryCache";
 
@@ -41,7 +42,11 @@ type MasterFilters = {
   room: string;
   channel: string;
   status: string;
+  checkInRange: CheckInRange | null;
 };
+
+type CheckInRange = { from: string; to: string };
+const emptyCheckInRange: CheckInRange = { from: "", to: "" };
 
 type CashPositionData = {
   activeShift: {
@@ -68,6 +73,7 @@ const getDefaultMasterFilters = (): MasterFilters => ({
   room: "",
   channel: "",
   status: "",
+  checkInRange: null,
 });
 
 const masterQueryKey = (filters: MasterFilters) => JSON.stringify(filters);
@@ -143,6 +149,8 @@ const Home = ({ status }: { status: HomeStatus }) => {
   const [hasMoreBookings, setHasMoreBookings] = useState(true);
   const [hasPreviousBookings, setHasPreviousBookings] = useState(false);
   const [filtersModalIsOpen, setFiltersModalIsOpen] = useState(false);
+  const [checkInDraft, setCheckInDraft] = useState(emptyCheckInRange);
+  const [checkInRangeError, setCheckInRangeError] = useState("");
   const [confirmationModalIsOpen, setConfirmationModalIsOpen] = useState<{
     isOpen: boolean;
     booking: booking | null;
@@ -381,7 +389,9 @@ const Home = ({ status }: { status: HomeStatus }) => {
       if (append && queryKey !== loadedMasterQueryKeyRef.current) return;
       const normalizedSearch = filters.search.trim();
       const hasGlobalSearch = normalizedSearch.length >= 3;
-      if (append === "backward" && hasGlobalSearch) return;
+      const { checkInRange } = filters;
+      const isAnchored = !hasGlobalSearch && !checkInRange;
+      if (append === "backward" && !isAnchored) return;
       const otherFilters = {
         room: filters.room,
         channel: filters.channel,
@@ -430,12 +440,15 @@ const Home = ({ status }: { status: HomeStatus }) => {
               : masterAbortControllerRef.current?.signal,
             params: {
               ...otherFilters,
-              ...(hasGlobalSearch
-                ? { search: normalizedSearch }
-                : {
-                    anchor: masterAnchorRef.current,
-                    direction: append === "backward" ? "backward" : "forward",
-                  }),
+              ...(hasGlobalSearch ? { search: normalizedSearch } : {}),
+              ...(checkInRange && {
+                checkInFrom: checkInRange.from,
+                checkInTo: checkInRange.to,
+              }),
+              ...(isAnchored && {
+                anchor: masterAnchorRef.current,
+                direction: append === "backward" ? "backward" : "forward",
+              }),
               page: requestedPage,
               limit: MASTER_BOOKINGS_PAGE_SIZE,
             },
@@ -471,7 +484,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
             response.data.pagination?.page || requestedPage;
           setHasMoreBookings(hasMore);
           setHasPreviousBookings(
-            !hasGlobalSearch && response.data.pagination?.hasPrevious === true,
+            isAnchored && response.data.pagination?.hasPrevious === true,
           );
         } else if (append === "forward") {
           masterPageRef.current =
@@ -601,8 +614,32 @@ const Home = ({ status }: { status: HomeStatus }) => {
     loadingPrevious,
   ]);
 
-  const updateMasterFilter = (key: keyof MasterFilters, value: string) => {
+  const updateMasterFilter = (key: Exclude<keyof MasterFilters, "checkInRange">, value: string) => {
     setMasterFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const openMasterFilters = () => {
+    setCheckInDraft(masterFilters.checkInRange ?? emptyCheckInRange);
+    setCheckInRangeError("");
+    setFiltersModalIsOpen(true);
+  };
+
+  const applyCheckInRange = () => {
+    if (!checkInDraft.from || !checkInDraft.to) {
+      setCheckInRangeError("กรุณาเลือกทั้งวันเริ่มต้นและวันสิ้นสุด");
+      return;
+    }
+    if (checkInDraft.from > checkInDraft.to) {
+      setCheckInRangeError("วันเริ่มต้นต้องไม่อยู่หลังวันสิ้นสุด");
+      return;
+    }
+    setMasterFilters((prev) => ({ ...prev, checkInRange: checkInDraft }));
+    setFiltersModalIsOpen(false);
+  };
+
+  const clearCheckInRange = () => {
+    setMasterFilters((prev) => ({ ...prev, checkInRange: null }));
+    setFiltersModalIsOpen(false);
   };
 
   const removeBookingHandler = (booking: booking) => {
@@ -813,6 +850,48 @@ const Home = ({ status }: { status: HomeStatus }) => {
       >
         <ModalHeader title="ตัวกรอง" />
         <ModalBody className="home__mobileFilters">
+          <fieldset className="home__checkInFilter">
+            <legend>วันที่เข้าพัก</legend>
+            <div className="home__checkInDates">
+              <div>
+                <span className="home__filterLabel">ตั้งแต่วันที่</span>
+                <PreferredDateInput
+                  value={checkInDraft.from}
+                  aria-label="เข้าพักตั้งแต่วันที่"
+                  min="1900-01-01"
+                  max="9998-12-31"
+                  allowClear={false}
+                  onChange={(from) => {
+                    setCheckInDraft((prev) => ({ ...prev, from }));
+                    setCheckInRangeError("");
+                  }}
+                />
+              </div>
+              <div>
+                <span className="home__filterLabel">ถึงวันที่</span>
+                <PreferredDateInput
+                  value={checkInDraft.to}
+                  aria-label="เข้าพักถึงวันที่"
+                  min="1900-01-01"
+                  max="9998-12-31"
+                  allowClear={false}
+                  onChange={(to) => {
+                    setCheckInDraft((prev) => ({ ...prev, to }));
+                    setCheckInRangeError("");
+                  }}
+                />
+              </div>
+            </div>
+            {checkInRangeError && (
+              <p className="formField__error" role="alert">{checkInRangeError}</p>
+            )}
+            <div className="home__checkInActions">
+              {masterFilters.checkInRange && (
+                <ActionButton text="ล้างช่วงวันที่" icon="bx-x" onClick={clearCheckInRange} />
+              )}
+              <ActionButton text="ใช้ช่วงวันที่" icon="bx-check" highlight onClick={applyCheckInRange} />
+            </div>
+          </fieldset>
           {renderMasterFilterFields({ includeSearch: false })}
         </ModalBody>
       </AppModal>
@@ -845,7 +924,17 @@ const Home = ({ status }: { status: HomeStatus }) => {
                 text="ตัวกรอง"
                 icon="bx-filter"
                 className="home__mobileFilterAction"
-                onClick={() => setFiltersModalIsOpen(true)}
+                highlight={Boolean(masterFilters.checkInRange)}
+                onClick={openMasterFilters}
+              />
+              <ActionButton
+                text={masterFilters.checkInRange
+                  ? `${formatDisplayDate(masterFilters.checkInRange.from, dateFormat)} – ${formatDisplayDate(masterFilters.checkInRange.to, dateFormat)}`
+                  : "วันที่เข้าพัก"}
+                icon="bx-calendar"
+                className="home__desktopCheckInAction"
+                highlight={Boolean(masterFilters.checkInRange)}
+                onClick={openMasterFilters}
               />
               <ActionButton
                 text="เพิ่มการจองใหม่"
@@ -896,7 +985,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
           onLoadMore={isMaster ? loadMoreMasterBookings : undefined}
           onLoadPrevious={isMaster ? loadPreviousMasterBookings : undefined}
           showMasterTodaySeparator={
-            isMaster && masterFilters.search.trim().length < 3
+            isMaster && !masterFilters.checkInRange && masterFilters.search.trim().length < 3
           }
           status={status}
           setViewBookingBooking={setViewBookingBooking}
