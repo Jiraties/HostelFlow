@@ -145,13 +145,15 @@ const ExtendBooking = ({
     ? Math.max(addedNightsDifference, 0)
     : 0;
   const numericAmount = Number(amount);
+  const amountError = !Number.isFinite(numericAmount) || numericAmount <= 0
+    ? "ค่าห้องของคืนที่เพิ่มต้องมากกว่า 0"
+    : paymentMethod === "Unpaid" && Number(numericAmount.toFixed(2)) !== numericAmount
+      ? "กรุณาระบุค่าห้องไม่เกิน 2 ตำแหน่งทศนิยม"
+      : "";
   const cardSurcharge =
     paymentMethod === "Card" && Number.isFinite(numericAmount)
       ? Number((numericAmount * 0.03).toFixed(2))
       : 0;
-  const paidPaymentOptions = paymentMethodOptions.filter(
-    (option) => option.value !== "Unpaid",
-  );
   const selectedRooms = roomIds;
   const selectedRoomLabels = selectedRooms.map(
     (roomId) =>
@@ -164,7 +166,7 @@ const ExtendBooking = ({
     platformOptions.find((option) => option.value === booking.platformId)
       ?.label || booking.platformId;
   const paymentMethodLabel =
-    paidPaymentOptions.find((option) => option.value === paymentMethod)
+    paymentMethodOptions.find((option) => option.value === paymentMethod)
       ?.label || "ยังไม่ได้เลือก";
   const unavailableSelection = selectedRooms.some((roomId) =>
     occupiedRoomIds.includes(roomId),
@@ -337,9 +339,7 @@ const ExtendBooking = ({
     const referenceError = bookingReferenceError(channelBookingId);
     if (referenceError) throw new Error(referenceError);
     if (!paymentMethod) throw new Error("กรุณาเลือกช่องทางชำระเงิน");
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      throw new Error("ค่าห้องของคืนที่เพิ่มต้องมากกว่า 0");
-    }
+    if (amountError) throw new Error(amountError);
 
     setSubmitting(true);
     try {
@@ -529,8 +529,8 @@ const ExtendBooking = ({
           <input
             placeholder="เช่น 1000"
             className="boxInput"
-            aria-invalid={validationAttempted && (!Number.isFinite(numericAmount) || numericAmount <= 0)}
-            aria-describedby={validationAttempted && (!Number.isFinite(numericAmount) || numericAmount <= 0) ? `${fieldId}-amount-error` : undefined}
+            aria-invalid={validationAttempted && Boolean(amountError)}
+            aria-describedby={validationAttempted && Boolean(amountError) ? `${fieldId}-amount-error` : undefined}
             type="number"
             min="0.01"
             step="0.01"
@@ -538,7 +538,7 @@ const ExtendBooking = ({
             disabled={submitting}
             onChange={(event) => setAmount(event.target.value)}
           />
-          {validationAttempted && (!Number.isFinite(numericAmount) || numericAmount <= 0) && <span id={`${fieldId}-amount-error`} className="formField__error">ค่าห้องต้องมากกว่า 0</span>}
+          {validationAttempted && Boolean(amountError) && <span id={`${fieldId}-amount-error`} className="formField__error">{amountError}</span>}
         </label>
 
         <div className="extendBooking__field">
@@ -550,8 +550,8 @@ const ExtendBooking = ({
             className={validationAttempted && !paymentMethod ? "formField--error" : undefined}
             aria-invalid={validationAttempted && !paymentMethod}
             aria-errormessage={validationAttempted && !paymentMethod ? `${fieldId}-payment-error` : undefined}
-            options={paidPaymentOptions}
-            value={paidPaymentOptions.find(
+            options={paymentMethodOptions}
+            value={paymentMethodOptions.find(
               (option) => option.value === paymentMethod,
             )}
             placeholder="เลือกช่องทางชำระเงิน"
@@ -673,7 +673,7 @@ const ExtendBooking = ({
           <div className="addTransaction__cardPreviewTotal">
             <div className="addTransaction__cardPreviewBreakdown">
               <div className="addTransaction__cardPreviewTotalRow">
-                <p>ยอดที่ต้องเก็บจากลูกค้า</p>
+                <p>{paymentMethod === "Unpaid" ? "ยอดค้างชำระเพิ่ม" : "ยอดที่ต้องเก็บจากลูกค้า"}</p>
                 <p className="addTransaction__cardPreviewTotalText">
                   {currency((numericAmount || 0) + cardSurcharge)}
                 </p>

@@ -49,14 +49,14 @@ test("booking summary PDF mirrors ViewBooking room-charge settlement presentatio
   const viewBookingCss = source("features/bookings/ViewBooking.css");
 
   assert.match(pdf, /roomChargeSettlementTransactions/);
-  assert.match(pdf, /roomChargeOutstandingAmount/);
+  assert.match(pdf, /roomChargePaymentLabel/);
   assert.match(pdf, /isRoomChargeSettlementTransaction/);
   assert.match(pdf, /return text\.totalRoomCharge/);
   assert.match(pdf, /return text\.roomPayment/);
   assert.match(viewBooking, /return "รับชำระค่าห้อง"/);
   assert.doesNotMatch(pdf, /ชำระค่าห้องส่วนที่เหลือ/);
   assert.doesNotMatch(viewBooking, /ชำระค่าห้องส่วนที่เหลือ/);
-  assert.match(pdf, /roomChargeOutstandingAmount\(currentBooking\) > 0 \? "Unpaid" : "Paid"/);
+  assert.match(pdf, /roomChargePaymentLabel\(currentBooking, transaction\)/);
   assert.match(pdf, /transactionDescriptionWithMeta/);
   assert.match(pdf, /transaction\.corrected \? ` · \$\{text\.corrected\}`/);
   assert.match(pdf, /transaction\.reviewStatus === "needs_review"/);
@@ -112,7 +112,7 @@ test("booking summary PDF status mirrors ViewBooking on the right with channels 
   assert.match(pdf, /context\.arc\(/);
   assert.match(pdf, /const statusBadgeWidth/);
   assert.match(pdf, /16 \* 2 \+ 10 \+ 12 \+ context\.measureText\(status\.label\)\.width/);
-  assert.match(pdf, /color: "#00adef", background: "#e0f5fc"/);
+  assert.match(pdf, /color: "#00adef",\s+background: "#e0f5fc"/);
   assert.match(pdf, /color: "rgb\(30, 203, 131\)"/);
   assert.match(pdf, /color: "#ffa500"/);
   assert.match(pdf, /color: "#fd4169"/);

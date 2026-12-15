@@ -218,13 +218,15 @@ export const remainingForRoomCharge = (
   }
 
   const transactions = effectiveTransactions(booking);
-  const unpaidRoomChargeCount = transactions.filter(
+  const unpaidRoomCharges = transactions.filter(
     (transaction) =>
       transaction.type === "roomCharge" &&
       transaction.paymentMethod === "Unpaid" &&
       Math.abs(transaction.amount || 0) > 0,
-  ).length;
-  const allowLegacyUnlinked = unpaidRoomChargeCount === 1;
+  );
+  const allowLegacyUnlinked = unpaidRoomCharges.length === 1 ||
+    (roomCharge.sourceAction !== "EXTEND_BOOKING" &&
+      unpaidRoomCharges.filter((item) => item.sourceAction !== "EXTEND_BOOKING").length === 1);
 
   const settled = transactions.reduce((total, transaction) => {
     const matchesLinked = transaction.relatedTransactionId === roomCharge._id;
@@ -323,16 +325,29 @@ export const roomChargeOutstandingAmount = (booking: booking) => {
 export const roomChargeSettlementTransactions = (
   booking: booking,
 ): Transaction[] => {
-  const roomCharge = roomChargeTransaction(booking);
-  if (!roomCharge._id) return [];
-
-  return effectiveTransactions(booking).filter(
+  const transactions = effectiveTransactions(booking);
+  const chargeIds = new Set(transactions
+    .filter((item) => item.type === "roomCharge" && item._id)
+    .map((item) => item._id));
+  return transactions.filter(
     (transaction) =>
       transaction.type === "settlementCharge" &&
       transaction.relatedTransactionType === "roomCharge" &&
-      transaction.relatedTransactionId === roomCharge._id &&
+      chargeIds.has(transaction.relatedTransactionId) &&
       transaction.paymentMethod !== "Unpaid",
   );
+};
+
+export const roomChargePaymentLabel = (booking: booking, charge: Transaction) => {
+  if (!charge._id || charge.type !== "roomCharge" || charge.paymentMethod !== "Unpaid") {
+    return charge.paymentMethod;
+  }
+  if (remainingForRoomCharge(booking, charge) > 0) return "Unpaid";
+  const writtenOff = effectiveTransactions(booking).some((row) =>
+    row.type === "roomChargeWriteOff" && row.amount > 0 &&
+    row.relatedTransactionId === charge._id,
+  );
+  return writtenOff ? "WrittenOff" : "Paid";
 };
 
 export const advanceRoomPaymentTransaction = (

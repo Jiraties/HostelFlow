@@ -39,6 +39,7 @@ import { findActiveRoomBlockConflict } from "./roomBlockAvailability";
 const PLATFORM_IDS: PlatformId[] = ["BOOK", "HOST", "TRAV", "AGOD", "WALK"];
 const EXTENSION_PAYMENT_METHODS: PaymentMethod[] = [
   "OTA",
+  "Unpaid",
   "Cash",
   "Card",
   "Transfer",
@@ -239,7 +240,7 @@ const validateInput = (input: BookingExtensionInput) => {
     throw new BookingExtensionError(
       400,
       "INVALID_PAYMENT_METHOD",
-      "Add Nights ต้องชำระด้วย OTA, Cash, Card หรือ Transfer",
+      "กรุณาเลือกช่องทางชำระเงินหรือ Unpaid",
     );
   }
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
@@ -247,6 +248,13 @@ const validateInput = (input: BookingExtensionInput) => {
       400,
       "INVALID_AMOUNT",
       "ค่าห้องของคืนที่เพิ่มต้องมากกว่า 0",
+    );
+  }
+  if (input.paymentMethod === "Unpaid" && Number(input.amount.toFixed(2)) !== input.amount) {
+    throw new BookingExtensionError(
+      400,
+      "INVALID_AMOUNT",
+      "กรุณาระบุค่าห้องไม่เกิน 2 ตำแหน่งทศนิยม",
     );
   }
   if (!Array.isArray(input.roomIds) || input.roomIds.length === 0) {

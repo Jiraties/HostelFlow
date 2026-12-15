@@ -29,6 +29,7 @@ import { logActivityStrict } from "../services/activityServices";
 import { normalizeTransaction } from "../helpers/financeHelpers";
 import {
   effectiveBookingTransactions,
+  remainingUnpaidRoomChargeAmount,
   summarizeBookingFinancialPosition,
 } from "../services/transactionCorrections";
 import { getRoomStayRoomIds } from "../helpers/roomStayHelpers";
@@ -78,46 +79,6 @@ const PRE_ARRIVAL_PAYMENT_METHODS: PaymentMethod[] = [
 const STAFF_FINANCIAL_LIMIT = 2000;
 const CARD_SURCHARGE_RATE = 0.03;
 const roundMoney = (value: number) => Number(value.toFixed(2));
-
-const remainingUnpaidRoomChargeAmount = (
-  transactions: transcation[],
-  relatedTransactionId: string,
-) => {
-  const unpaidRoomCharges = transactions.filter(
-    (transaction) =>
-      transaction.type === "roomCharge" &&
-      transaction.paymentMethod === "Unpaid" &&
-      Math.abs(transaction.amount || 0) > 0,
-  );
-  const roomCharge = unpaidRoomCharges.find(
-    (transaction) => String(transaction._id || "") === relatedTransactionId,
-  );
-  if (!roomCharge) return null;
-  const allowLegacyUnlinked = unpaidRoomCharges.length === 1;
-
-  const settled = transactions.reduce((total, transaction) => {
-    const matchesLinked =
-      transaction.relatedTransactionId === relatedTransactionId;
-    const matchesLegacyUnlinked =
-      allowLegacyUnlinked &&
-      !transaction.relatedTransactionId &&
-      transaction.relatedTransactionType === "roomCharge";
-    if (!matchesLinked && !matchesLegacyUnlinked) return total;
-    if (
-      ["settlementCharge", "paymentCorrection"].includes(transaction.type) &&
-      transaction.paymentMethod !== "Unpaid" &&
-      transaction.direction !== "out"
-    ) {
-      return total + Math.abs(transaction.amount || 0);
-    }
-    if (transaction.type === "roomChargeWriteOff") {
-      return total + Math.abs(transaction.amount || 0);
-    }
-    return total;
-  }, 0);
-
-  return Math.max(roundMoney(Math.abs(roomCharge.amount || 0) - settled), 0);
-};
 
 const stableStringify = (value: unknown): string => {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
