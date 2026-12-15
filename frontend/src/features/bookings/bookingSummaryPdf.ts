@@ -6,7 +6,7 @@ import ibmPlexSansThaiSemiBoldUrl from "@ibm/plex-sans-thai/fonts/complete/woff2
 import { platformMap } from "../../helpers/maps";
 import {
   isRoomChargeSettlementTransaction,
-  roomChargeOutstandingAmount,
+  roomChargePaymentLabel,
   roomChargeSettlementTransactions,
 } from "../../helpers/bookingHelpers";
 import {
@@ -692,7 +692,9 @@ const transactionDescription = (
   if (
     transaction.type === "roomCharge" &&
     transaction.sourceAction !== "EXTEND_BOOKING" &&
-    roomChargeSettlementTransactions(currentBooking).length > 0
+    roomChargeSettlementTransactions(currentBooking).some(
+      (payment) => payment.relatedTransactionId === transaction._id,
+    )
   ) {
     return text.totalRoomCharge;
   }
@@ -710,14 +712,8 @@ const transactionTypeLabel = (
   text: (typeof BOOKING_SUMMARY_COPY)[BookingSummaryLanguage],
 ) => {
   if (transaction.type === "roomChargeWriteOff") return text.writeOff;
-  if (
-    transaction.type === "roomCharge" &&
-    transaction.sourceAction !== "EXTEND_BOOKING" &&
-    roomChargeSettlementTransactions(currentBooking).length > 0
-  ) {
-    return roomChargeOutstandingAmount(currentBooking) > 0 ? "Unpaid" : "Paid";
-  }
-  return transaction.paymentMethod;
+  const label = roomChargePaymentLabel(currentBooking, transaction);
+  return label === "WrittenOff" ? text.writeOff : label;
 };
 
 const isLinkedTransaction = (

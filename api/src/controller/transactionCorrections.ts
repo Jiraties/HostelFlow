@@ -166,7 +166,14 @@ const findLinkedCheckInRoundingAdjustment = (
   if (activeAdjacent) return activeAdjacent;
   if (adjacentCandidates[0]) return adjacentCandidates[0];
 
-  if (target.sourceAction === "CHECK_IN") {
+  // Split check-in receipts share one rounding row, immediately before the
+  // first receipt. Only a single legacy receipt can use a non-adjacent row.
+  if (target.sourceAction === "CHECK_IN" && !transactions.some(
+    (candidate, index) => index !== targetIndex &&
+      candidate.sourceAction === "CHECK_IN" &&
+      candidate.type === "settlementCharge" &&
+      candidate.relatedTransactionType === "roomCharge",
+  )) {
     const checkInCandidates = transactions.filter(
       (candidate) =>
         isCheckInRoundingAdjustment(candidate) &&

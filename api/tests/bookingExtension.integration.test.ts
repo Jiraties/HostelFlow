@@ -3,6 +3,8 @@ import { after, before, beforeEach, test } from "node:test";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 
+import { recordPreArrivalRoomPayment } from "../src/controller/focusedBookingActions";
+import { roomChargeFinancialPosition, remainingUnpaidRoomChargeAmount } from "../src/services/transactionCorrections";
 import Activity from "../src/models/activity";
 import Booking from "../src/models/booking";
 import CashShift from "../src/models/cashShift";
@@ -248,6 +250,7 @@ before(async () => {
     RoomMutationLock.syncIndexes(),
     RoomBlock.syncIndexes(),
   ]);
+  process.env.CRYPTO_SECRET = "11".repeat(32);
   controller = require("../src/controller/booking");
 });
 
@@ -737,12 +740,13 @@ test("generic edit locks aggregate dates and platform after an extension but kee
   assert.equal(allowed.body.booking.note, "Name and note remain editable");
 });
 
-test("validation rejects unpaid, invalid amount/date/status/revision/room", async () => {
+test("validation rejects invalid payment method, amount/date/status/revision/room", async () => {
   await bookingFixture({ bookingId: "EXT-VALID" });
   const cases = [
-    { body: extensionBody({ paymentMethod: "Unpaid" }), code: "INVALID_PAYMENT_METHOD" },
+    { body: extensionBody({ paymentMethod: "Invalid" }), code: "INVALID_PAYMENT_METHOD" },
     { body: extensionBody({ channelBookingId: "" }), code: "CHANNEL_BOOKING_ID_REQUIRED" },
     { body: extensionBody({ amount: 0 }), code: "INVALID_AMOUNT" },
+    { body: extensionBody({ amount: 100.004, paymentMethod: "Unpaid" }), code: "INVALID_AMOUNT" },
     { body: extensionBody({ endOffset: 1 }), code: "INVALID_EXTENSION_DATES" },
     { body: extensionBody({ startOffset: 2 }), code: "NON_CONTIGUOUS_EXTENSION" },
     { body: extensionBody({ roomIds: ["Not A Real Room"] }), code: "INVALID_ROOM_ID" },
@@ -925,6 +929,9 @@ test("Cash extension racing shift close is fully reconciled or fully rejected", 
         url: `/finance/cash-shifts/${shift._id}/close`,
         body: {
           operatingActualCash: 300,
+          // A close that wins the race sees no payment. Permit that variance
+          // so the test exercises both commit orders, not a rejected close.
+          note: "Synthetic race with an in-flight cash payment",
           closeDay: false,
         },
         key: "close-extension-race",
@@ -938,6 +945,8 @@ test("Cash extension racing shift close is fully reconciled or fully rejected", 
     Booking.findOne({ bookingId: "EXT-CASH" }).lean(),
     CashShift.findById(shift._id).lean(),
   ]);
+  assert.equal(closeResponse.statusCode, 200, closeResponse.body.message);
+  assert.equal(closedShift?.status, "closed");
   const cashExtension = stored?.transactions.find(
     (transaction) =>
       transaction.sourceAction === "EXTEND_BOOKING" &&
@@ -949,6 +958,7 @@ test("Cash extension racing shift close is fully reconciled or fully rejected", 
   } else {
     assert.equal(extensionResponse.statusCode, 409);
     assert.equal(cashExtension, undefined);
+    assert.equal(closedShift?.operatingCashIn, 0);
     assert.equal(stored?.revision, 0);
   }
 });
@@ -1220,4 +1230,224 @@ test("admin dashboard rejects an invalid selected month", async () => {
     dashboardResponse.body.message,
     "Invalid month format. Use YYYY-MM.",
   );
+});
+
+const assertCalendarBalance = async (bookingId: string, unpaid: boolean) => {
+  const res = response();
+  await controller.getMonthCalendar({ query: {} } as any, res as any);
+  assert.equal(res.statusCode, 200);
+  const events = res.body.flatMap((room: any) => room.bookings)
+    .filter((event: any) => event.bookingId === bookingId);
+  assert.ok(events.length > 0);
+  for (const event of events) assert.equal(event.isUnpaid, unpaid);
+};
+
+const payRoom = async (bookingId: string, expectedRevision: number, relatedTransactionId: string, amount: number) => {
+  const res = response();
+  await recordPreArrivalRoomPayment(request({
+    bookingId,
+    url: `/bookings/${bookingId}/pre-arrival-room-payments`,
+    body: { expectedRevision, relatedTransactionId, amount, paymentMethod: "Transfer" },
+  }), res as any);
+  return res;
+};
+
+test("in-house unpaid extension reserves nights without collecting money and supports partial settlement", async () => {
+  const bookingId = "SYNTHETIC-IN-HOUSE";
+  await bookingFixture({ bookingId, status: "checkedIn" });
+  const req = request({ bookingId, body: extensionBody({ paymentMethod: "Unpaid" }) });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = response();
+    await controller.extendBooking(req, res as any);
+    assert.equal(res.statusCode, 200, res.body.message);
+  }
+  const stored = (await Booking.findOne({ bookingId }).lean())!;
+  assert.equal(stored.nights, 3);
+  assert.equal(stored.transactions.length, 2);
+  const charge = stored.transactions[1];
+  assert.equal(charge.paymentMethod, "Unpaid");
+  assert.equal(charge.direction, "neutral");
+  assert.equal(charge.cashShiftId, undefined);
+  assert.equal(await CashShift.countDocuments(), 0);
+  assert.deepEqual(roomChargeFinancialPosition(stored.transactions),
+    { charge: 800, received: 500, outstanding: 300, guestCredit: 0 });
+  await assertCalendarBalance(bookingId, true);
+  const extensionRevenue = (record: typeof stored) => calculateTodayRevenueSummary(
+    [record], new Date(localDate(1) + "T00:00:00"), new Date(localDate(2) + "T00:00:00"),
+  );
+  assert.equal(extensionRevenue(stored).todayCollectedRevenue, 0);
+  const id = String(charge._id);
+  const partial = await payRoom(bookingId, 1, id, 120);
+  assert.equal(partial.statusCode, 200, partial.body.message);
+  assert.equal(extensionRevenue(partial.body.booking).todayCollectedRevenue, 120);
+  await assertCalendarBalance(bookingId, true);
+  const excess = await payRoom(bookingId, 2, id, 181);
+  assert.equal(excess.body.error, "PAYMENT_EXCEEDS_ROOM_CHARGE_BALANCE");
+  assert.equal((await payRoom(bookingId, 2, id, 180)).statusCode, 200);
+  await assertCalendarBalance(bookingId, false);
+  const paid = (await Booking.findOne({ bookingId }).lean())!;
+  assert.equal(paid.status, "checkedIn");
+  assert.equal(roomChargeFinancialPosition(paid.transactions).outstanding, 0);
+  assert.equal(remainingUnpaidRoomChargeAmount(paid.transactions, id), 0);
+  assert.equal(extensionRevenue(paid).todayCollectedRevenue, 300);
+});
+
+test("check-in allocates only unpaid remainders and preserves the combined card fee", async () => {
+  const bookingId = "SYNTHETIC-MULTIPLE";
+  await bookingFixture({ bookingId });
+  await Booking.updateOne({ bookingId }, { $set: {
+    "transactions.0.paymentMethod": "Unpaid", "transactions.0.direction": "neutral",
+  } });
+  for (const [index, body] of [
+    extensionBody({ paymentMethod: "Unpaid", amount: 100.15 }),
+    extensionBody({ paymentMethod: "Unpaid", amount: 200.15, expectedRevision: 1,
+      startOffset: 3, endOffset: 4, channelBookingId: "SYNTHETIC-SECOND" }),
+  ].entries()) {
+    const res = response();
+    await controller.extendBooking(request({ bookingId, body }), res as any);
+    assert.equal(res.statusCode, 200, res.body.message);
+    assert.equal(res.body.booking.revision, index + 1);
+  }
+  const charges = (await Booking.findOne({ bookingId }).lean())!.transactions;
+  const ids = charges.map((row) => String(row._id));
+  assert.equal((await payRoom(bookingId, 2, ids[0], 500)).statusCode, 200);
+  assert.equal((await payRoom(bookingId, 3, ids[1], 50)).statusCode, 200);
+  const checkIn = async (pay: boolean) => {
+    const res = response();
+    await controller.checkIn(request({
+      bookingId, method: "PUT", url: `/bookings/checkIn/${bookingId}`,
+      body: {
+        expectedRevision: 4, deposit: 0,
+        passportData: { passportName: "Synthetic Guest", passportNo: "SYNTHETIC-ONLY",
+          namePrefix: "Ms", nationality: "US", nextDestinationCountry: "LAO" },
+        ...(pay ? { unpaidPayment: { paymentMethod: "Card" } } : {}),
+      },
+    }), res as any);
+    return res;
+  };
+  assert.equal((await checkIn(false)).statusCode, 400);
+  const result = await checkIn(true);
+  assert.equal(result.statusCode, 200, result.body.message);
+  const paid = (await Booking.findOne({ bookingId }).lean())!;
+  assert.equal(paid.status, "checkedIn");
+  assert.deepEqual(paid.transactions.filter((row) => row.type === "settlementCharge" && row.sourceAction === "CHECK_IN")
+    .map((row) => [row.relatedTransactionId, row.amount]), [[ids[1], 50.15], [ids[2], 200.15]]);
+  const receipts = paid.transactions.filter((row) => row.type === "settlementCharge" && row.sourceAction === "CHECK_IN");
+  const fees = paid.transactions.filter((row) => row.type === "cardSurcharge");
+  assert.deepEqual(fees.map((row) => row.relatedTransactionId), receipts.map((row) => String(row._id)));
+  assert.deepEqual(fees.map((row) => row.amount), [1.5, 6.01]);
+  for (const id of ids) assert.equal(remainingUnpaidRoomChargeAmount(paid.transactions, id), 0);
+  assert.equal(roomChargeFinancialPosition(paid.transactions).outstanding, 0);
+  await assertCalendarBalance(bookingId, false);
+});
+
+test("only the later cash settlement belongs to the receiving shift", async () => {
+  const bookingId = "SYNTHETIC-PAY-LATER";
+  await bookingFixture({ bookingId, status: "checkedIn" });
+  const added = response();
+  await controller.extendBooking(request({ bookingId, body: extensionBody({ paymentMethod: "Unpaid" }) }), added as any);
+  assert.equal(added.statusCode, 200);
+  const charge = added.body.booking.transactions[1];
+  const shift = await CashShift.create({
+    businessDate: businessDateKey(), shiftNumber: 1, staffUsername: "staff", status: "open",
+    openingMode: "counted", ledgerRevision: 0, depositOpeningCash: 0, operatingOpeningCash: 0,
+    depositExpectedCash: 0, operatingExpectedCash: 0, createdBy: "staff",
+  });
+  const req = request({
+    bookingId, url: `/bookings/${bookingId}/pre-arrival-room-payments`,
+    body: { expectedRevision: 1, relatedTransactionId: String(charge._id), amount: 300, paymentMethod: "Cash" },
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = response();
+    await recordPreArrivalRoomPayment(req, res as any);
+    assert.equal(res.statusCode, 200, res.body.message);
+  }
+  const stored = (await Booking.findOne({ bookingId }).lean())!;
+  const collected = stored.transactions.filter((row) => row.cashShiftId === String(shift._id));
+  assert.deepEqual(collected.map((row) => [row.type, row.amount]), [["settlementCharge", 300]]);
+  assert.equal((await CashShift.findById(shift._id))?.ledgerRevision, 1);
+});
+
+test("advance cancellation closes the original and added nights separately", async () => {
+  const bookingId = "SYNTHETIC-ADVANCE";
+  const booking = await bookingFixture({ bookingId });
+  const originalId = String(booking.transactions[0]._id);
+  const receiptId = new mongoose.Types.ObjectId();
+  await Booking.updateOne({ bookingId }, { $set: {
+    transactions: [
+      { ...booking.toObject().transactions[0], paymentMethod: "Unpaid", direction: "neutral" },
+      { _id: receiptId, type: "settlementCharge", amount: 200, paymentMethod: "Transfer",
+        relatedTransactionId: originalId, relatedTransactionType: "roomCharge", direction: "in",
+        sourceAction: "NEW_BOOKING" },
+    ],
+    advancePayment: { amount: 200, percentage: 40, transactionId: String(receiptId),
+      nonRefundableOnCancellation: true },
+  } });
+  const res = response();
+  await controller.extendBooking(request({
+    bookingId, body: extensionBody({ paymentMethod: "Unpaid", amount: 150 }),
+  }), res as any);
+  assert.equal(res.statusCode, 200, res.body.message);
+  const extensionId = res.body.extension.transactionId;
+  const cancelled = response();
+  await controller.cancelBooking(request({
+    bookingId, method: "PATCH", url: `/bookings/cancelBooking/${bookingId}`,
+    body: { expectedRevision: 1, cancellationType: "non_refundable", reopenRoom: true },
+  }), cancelled as any);
+  assert.equal(cancelled.statusCode, 200, cancelled.body.message);
+  const saved = (await Booking.findOne({ bookingId }).lean())!;
+  assert.equal(saved.cancellation?.keptAmount, 200);
+  assert.deepEqual(saved.transactions.filter((row) => row.type === "roomChargeWriteOff")
+    .map((row) => [row.relatedTransactionId, row.amount]), [[originalId, 300], [extensionId, 150]]);
+});
+
+test("split cash check-in keeps large payment review and isolates rounding from a later receipt correction", async () => {
+  const bookingId = "SYNTHETIC-SPLIT-CASH";
+  await bookingFixture({ bookingId });
+  await Booking.updateOne({ bookingId }, { $set: {
+    "transactions.0.paymentMethod": "Unpaid", "transactions.0.direction": "neutral",
+  } });
+  const added = response();
+  await controller.extendBooking(request({
+    bookingId, body: extensionBody({ paymentMethod: "Unpaid", amount: 4600.5 }),
+  }), added as any);
+  assert.equal(added.statusCode, 200);
+  await CashShift.create({
+    businessDate: businessDateKey(), shiftNumber: 1, staffUsername: "staff", status: "open",
+    openingMode: "counted", ledgerRevision: 0, depositOpeningCash: 0, operatingOpeningCash: 0,
+    depositExpectedCash: 0, operatingExpectedCash: 0, createdBy: "staff",
+  });
+  const checkedIn = response();
+  await controller.checkIn(request({
+    bookingId, method: "PUT", url: `/bookings/checkIn/${bookingId}`,
+    body: {
+      expectedRevision: 1, deposit: 0,
+      passportData: { passportName: "Synthetic Guest", passportNo: "SYNTHETIC-ONLY",
+        namePrefix: "Ms", nationality: "US", nextDestinationCountry: "LAO" },
+      unpaidPayment: { paymentMethod: "Cash", roundingAdjustment: 0.5 },
+    },
+  }), checkedIn as any);
+  assert.equal(checkedIn.statusCode, 200, checkedIn.body.message);
+  const stored = (await Booking.findOne({ bookingId }).lean())!;
+  const receipts = stored.transactions.filter((row) => row.type === "settlementCharge");
+  assert.equal(receipts.length, 2);
+  assert.equal(receipts.filter((row) => row.reviewFlags?.includes("large_cash")).length, 1);
+  assert.equal(receipts[0].reviewStatus, "needs_review");
+  const transactionId = String(receipts[1]._id);
+  const correction = request({
+    bookingId, url: `/bookings/${bookingId}/transactions/${transactionId}/corrections`,
+    body: {
+      expectedRevision: 2, correctedAmount: 4600.5, correctedPaymentMethod: "Transfer",
+      correctedCategory: "settlementCharge", correctionType: "recorded_mistake",
+      reasonCode: "incorrect_payment_method", note: "Synthetic extension method correction",
+    },
+  });
+  correction.params.transactionId = transactionId;
+  correction.user.admin = true;
+  const corrected = response();
+  const { correctTransaction } = require("../src/controller/transactionCorrections");
+  await correctTransaction(correction, corrected as any);
+  assert.equal(corrected.statusCode, 200, corrected.body.message);
+  const saved = (await Booking.findOne({ bookingId }).lean())!;
+  assert.deepEqual(saved.transactionCorrections.map((row) => row.targetTransactionId), [transactionId]);
 });

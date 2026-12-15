@@ -52,6 +52,8 @@ const loadBookingHelpers = () => {
     firstUnpaidRoomChargeTransaction: (booking: any) => any;
     remainingForRoomCharge: (booking: any, roomCharge: any) => number;
     roomChargeOutstandingAmount: (booking: any) => number;
+    roomChargePaymentLabel: (booking: any, charge: any) => string;
+    isRoomChargeSettlementTransaction: (booking: any, payment: any) => boolean;
   };
 };
 
@@ -224,3 +226,30 @@ test("ViewBooking and CheckOut wire unpaid room charge settlement and gate inval
   assert.match(confirmationModal, /bookingHasRecordedPayments/);
 });
 
+
+test("unpaid extensions keep their own payment label and checkout target", () => {
+  const { roomChargePaymentLabel, isRoomChargeSettlementTransaction } = loadBookingHelpers();
+  const original = { _id: "original", type: "roomCharge", paymentMethod: "Unpaid", amount: 100 };
+  const extension = { ...original, _id: "extra", sourceAction: "EXTEND_BOOKING", amount: 70 };
+  const legacy = { _id: "old", type: "settlementCharge", relatedTransactionType: "roomCharge", paymentMethod: "Cash", amount: 100 };
+  const partial = { ...legacy, _id: "partial", relatedTransactionId: "extra", amount: 50 };
+  const booking = { status: "checkedIn", transactions: [original, legacy, extension, partial] };
+  assert.equal(roomChargePaymentLabel(booking, original), "Paid");
+  assert.equal(roomChargePaymentLabel(booking, extension), "Unpaid");
+  assert.equal(roomChargeOutstandingAmount(booking), 20);
+  assert.equal(firstUnpaidRoomChargeTransaction(booking)?._id, "extra");
+  assert.equal(isRoomChargeSettlementTransaction(booking, partial), true);
+  const cancelled = { ...booking, status: "cancelled", transactions: [
+    ...booking.transactions,
+    { type: "roomChargeWriteOff", relatedTransactionId: "extra", paymentMethod: "Unpaid", amount: 20 },
+  ] };
+  assert.equal(roomChargePaymentLabel(cancelled, extension), "WrittenOff");
+  assert.equal(roomChargePaymentLabel(cancelled, original), "Paid");
+  booking.transactions.push({ ...partial, _id: "final", amount: 20 });
+  assert.equal(roomChargePaymentLabel(booking, extension), "Paid");
+  assert.equal(firstUnpaidRoomChargeTransaction(booking), null);
+  const extensionForm = readFrontendFile("features/bookings/ExtendBooking.tsx");
+  assert.ok(jsxControls(extensionForm).some(({ attributes }) => attributes.options === "paymentMethodOptions"));
+  const detail = readFrontendFile("features/bookings/ViewBooking.tsx");
+  assert.equal(detail.match(/\{renderRoomPaymentAction\(transaction\)\}/g)?.length, 2);
+});

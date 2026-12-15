@@ -20,6 +20,7 @@ import {
 } from "../services/activityServices";
 import {
   bookingRemainingDepositAmount,
+  LARGE_CASH_TRANSACTION_THRESHOLD,
   normalizeTransaction,
   summarizeReceivedPaymentsByMethod,
   summarizeTransactions,
@@ -100,6 +101,7 @@ import {
 import {
   effectiveBookingTransactions,
   roomChargeFinancialPosition,
+  outstandingRoomCharges,
   summarizeBookingFinancialPosition,
   withEffectiveTransactions,
 } from "../services/transactionCorrections";
@@ -573,16 +575,16 @@ const buildTransactionsWithCardSurcharge = (
     note?: string;
     reference?: string;
     sameTypeCount?: number;
-    cardSurchargeBaseAmount?: number;
+    cardSurchargeAmount?: number;
   },
 ): transcation[] => {
-  const { cardSurchargeBaseAmount, ...transactionOptions } = options;
+  const { cardSurchargeAmount, ...transactionOptions } = options;
   const transactions = [normalizeTransaction(transaction, transactionOptions)];
-  const surchargeBaseAmount = cardSurchargeBaseAmount ?? transaction.amount;
 
   if (
     transaction.paymentMethod === "Card" &&
-    surchargeBaseAmount > 0 &&
+    transaction.amount > 0 &&
+    cardSurchargeAmount !== 0 &&
     transactionDirection(transaction) === "in" &&
     transaction.type !== "depositRefund" &&
     transaction.type !== "cardSurcharge"
@@ -596,7 +598,7 @@ const buildTransactionsWithCardSurcharge = (
           relatedTransactionId: transaction._id
             ? String(transaction._id)
             : undefined,
-          amount: calculateCardSurcharge(surchargeBaseAmount),
+          amount: cardSurchargeAmount ?? calculateCardSurcharge(transaction.amount),
           platformId: transaction.platformId,
           commercialSegmentId: transaction.commercialSegmentId,
         },
@@ -2256,12 +2258,9 @@ export const checkIn = async (req: Request, res: Response) => {
       effectiveExistingTransactions,
     );
 
-    const unpaidRoomCharge = effectiveExistingTransactions.find(
-      (transaction) =>
-        transaction.type === "roomCharge" &&
-        transaction.paymentMethod === "Unpaid",
-    );
-    const outstandingRoomChargeAmount = unpaidRoomChargeAmount(existingBooking);
+    const outstandingRoomChargeAmount = roomChargeFinancialPosition(
+      effectiveExistingTransactions,
+    ).outstanding;
     const hasOutstandingRoomCharge = outstandingRoomChargeAmount > 0;
 
     if (hasOutstandingRoomCharge && !checkInData.unpaidPayment) {
@@ -2349,29 +2348,48 @@ export const checkIn = async (req: Request, res: Response) => {
         ),
       );
 
-    if (
-      checkInData.unpaidPayment &&
-      unpaidRoomCharge &&
-      hasOutstandingRoomCharge
-    ) {
-      newTransactions.push(
-        ...buildTransactionsWithCardSurcharge(
-          {
-            type: "settlementCharge",
-            paymentMethod: checkInData.unpaidPayment.paymentMethod,
-            relatedTransactionType: "roomCharge",
-            relatedTransactionId: String(unpaidRoomCharge._id),
-            amount: outstandingRoomChargeAmount,
-          },
-          {
-            createdBy: req.user?.username,
-            sourceAction: "CHECK_IN",
-            note: "Unpaid room charge settled at check-in",
-            cardSurchargeBaseAmount:
-              outstandingRoomChargeAmount + roundingAdjustment,
-          },
-        ),
-      );
+    if (checkInData.unpaidPayment && hasOutstandingRoomCharge) {
+      const charges = outstandingRoomCharges(effectiveExistingTransactions);
+      const allocated = roundMoney(charges.reduce((sum, charge) => sum + charge.amount, 0));
+      if (allocated !== outstandingRoomChargeAmount) {
+        return res.status(409).json({
+          error: "ROOM_CHARGE_BALANCE_MISMATCH",
+          message: "ยอดค้างชำระไม่ตรงกับรายการค่าห้อง กรุณาตรวจสอบก่อนเช็คอิน",
+        });
+      }
+      // Link each fee to its own receipt for refunds and corrections. Rounding
+      // cumulative totals preserves the single card fee shown at check-in.
+      // Preserve review of a single large tender even when all receipt rows
+      // fall below the threshold. Flag it once on the first receipt.
+      const reviewSplitCash = checkInData.unpaidPayment.paymentMethod === "Cash" &&
+        outstandingRoomChargeAmount >= LARGE_CASH_TRANSACTION_THRESHOLD &&
+        charges.every(({ amount }) => amount < LARGE_CASH_TRANSACTION_THRESHOLD);
+      let settled = 0;
+      for (const charge of charges) {
+        const previousFee = calculateCardSurcharge(settled);
+        settled = roundMoney(settled + charge.amount);
+        newTransactions.push(
+          ...buildTransactionsWithCardSurcharge(
+            {
+              _id: String(new mongoose.Types.ObjectId()),
+              type: "settlementCharge",
+              paymentMethod: checkInData.unpaidPayment.paymentMethod,
+              relatedTransactionType: "roomCharge",
+              relatedTransactionId: charge.id,
+              amount: charge.amount,
+              ...(reviewSplitCash && charge === charges[0]
+                ? { reviewFlags: ["large_cash"], reviewStatus: "needs_review" as const }
+                : {}),
+            },
+            {
+              createdBy: req.user?.username,
+              sourceAction: "CHECK_IN",
+              note: "Unpaid room charge settled at check-in",
+              cardSurchargeAmount: roundMoney(calculateCardSurcharge(settled) - previousFee),
+            },
+          ),
+        );
+      }
     }
 
     if (adminHistoricalCheckIn) {
@@ -2403,18 +2421,7 @@ export const checkIn = async (req: Request, res: Response) => {
       voided: { $ne: true },
       ...bookingRevisionPredicate(expectedRevision),
     };
-    if (
-      checkInData.unpaidPayment &&
-      unpaidRoomCharge &&
-      hasOutstandingRoomCharge
-    ) {
-      updateQuery.transactions = {
-        $elemMatch: {
-          paymentMethod: "Unpaid",
-          type: "roomCharge",
-        },
-      };
-    } else if (checkInData.unpaidPayment) {
+    if (checkInData.unpaidPayment) {
       updateQuery.transactions = {
         $elemMatch: {
           paymentMethod: "Unpaid",
@@ -2834,22 +2841,7 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
     });
 
     monthOfBookings.forEach((booking) => {
-      const effectiveTransactions = effectiveBookingTransactions(booking);
-      const roomCharge = effectiveTransactions.find(
-        (transaction) => transaction.type === "roomCharge",
-      );
-      const hasRoomChargeSettlement = roomCharge
-        ? effectiveTransactions.some(
-            (transaction) =>
-              transaction.type === "settlementCharge" &&
-              transaction.relatedTransactionType === "roomCharge" &&
-              transaction.relatedTransactionId === String(roomCharge._id) &&
-              transaction.paymentMethod !== "Unpaid",
-          )
-        : false;
-      const isUnpaid =
-        !roomCharge ||
-        (roomCharge.paymentMethod === "Unpaid" && !hasRoomChargeSettlement);
+      const isUnpaid = unpaidRoomChargeAmount(booking) > 0;
 
       commercialRoomSlices(booking).forEach((slice) => {
         const effectiveStayEnd = effectiveCalendarRoomStayEnd(booking, {
@@ -3693,35 +3685,36 @@ export const cancelBooking = async (req: Request, res: Response) => {
         },
       ),
     );
-    const originalUnpaidRoomCharge = existingBooking.transactions.find(
-      (transaction) =>
-        transaction.type === "roomCharge" &&
-        transaction.sourceAction !== "EXTEND_BOOKING" &&
-        transaction.paymentMethod === "Unpaid",
+    const openCharges = hasNonRefundableAdvance
+      ? outstandingRoomCharges(effectiveTransactions)
+      : [];
+    const writtenOffAmount = roundMoney(
+      openCharges.reduce((sum, charge) => sum + charge.amount, 0),
     );
-    const remainingAdvanceBookingBalance = hasNonRefundableAdvance
-      ? unpaidRoomChargeAmount(existingBooking)
-      : 0;
-    const writeOffTransactions: transcation[] =
-      originalUnpaidRoomCharge && remainingAdvanceBookingBalance > 0
-        ? [
-            normalizeTransaction(
-              {
-                type: "roomChargeWriteOff",
-                paymentMethod: "Unpaid",
-                relatedTransactionType: "roomCharge",
-                relatedTransactionId: String(originalUnpaidRoomCharge._id),
-                amount: remainingAdvanceBookingBalance,
-                direction: "out",
-              },
-              {
-                createdBy: cancelledByStaffUsername,
-                sourceAction: "CANCEL_BOOKING",
-                note: "Uncollected room balance closed after cancellation",
-              },
-            ),
-          ]
-        : [];
+    if (hasNonRefundableAdvance && writtenOffAmount !== roomChargeFinancialPosition(effectiveTransactions).outstanding) {
+      return res.status(409).json({
+        error: "ROOM_CHARGE_BALANCE_MISMATCH",
+        message: "ยอดค้างชำระไม่ตรงกับรายการค่าห้อง กรุณาตรวจสอบก่อนยกเลิก",
+      });
+    }
+    const writeOffTransactions = openCharges.map(
+      ({ id, amount }) =>
+        normalizeTransaction(
+          {
+            type: "roomChargeWriteOff",
+            paymentMethod: "Unpaid",
+            relatedTransactionType: "roomCharge",
+            relatedTransactionId: id,
+            amount,
+            direction: "out",
+          },
+          {
+            createdBy: cancelledByStaffUsername,
+            sourceAction: "CANCEL_BOOKING",
+            note: "Uncollected room balance closed after cancellation",
+          },
+        ),
+    );
     const cancellationTransactions = [
       ...refundTransactions,
       ...writeOffTransactions,
@@ -3797,7 +3790,7 @@ export const cancelBooking = async (req: Request, res: Response) => {
             : "no_payment_received",
           refundAmount,
           keptAmount,
-          writtenOffAmount: remainingAdvanceBookingBalance,
+          writtenOffAmount,
           roomReleaseStatus: reopenRoom ? "released" : "blocked",
         },
       },

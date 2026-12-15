@@ -45,6 +45,7 @@ import {
   remainingForRoomCharge as getRemainingForRoomCharge,
   roomChargeOutstandingAmount,
   roomChargeSettlementTransactions,
+  roomChargePaymentLabel,
   transactionRequiresReview,
 } from "../../helpers/bookingHelpers.ts";
 import { requestUnsavedModalClose } from "../../helpers/modalGuards.ts";
@@ -847,7 +848,7 @@ const ViewBooking = ({
     if (
       transaction.type === "roomCharge" &&
       transaction.sourceAction !== "EXTEND_BOOKING" &&
-      roomChargePayments.length > 0
+      roomChargePayments.some((payment) => payment.relatedTransactionId === transaction._id)
     ) {
       return "ค่าห้องทั้งหมด";
     }
@@ -1093,7 +1094,8 @@ const ViewBooking = ({
     transaction: booking["transactions"][number],
     compact = false,
   ) => {
-    if (transaction.type === "roomChargeWriteOff") {
+    const paymentLabel = roomChargePaymentLabel(data, transaction);
+    if (transaction.type === "roomChargeWriteOff" || paymentLabel === "WrittenOff") {
       return (
         <div
           className={
@@ -1107,30 +1109,11 @@ const ViewBooking = ({
       );
     }
 
-    if (
-      transaction.type === "roomCharge" &&
-      transaction.sourceAction !== "EXTEND_BOOKING" &&
-      roomChargePayments.length > 0
-    ) {
-      const hasOutstandingBalance = outstandingRoomChargeAmount > 0;
-
+    if (paymentLabel === "Paid") {
       return (
-        <div
-          className={
-            "viewBooking__paymentMethod" +
-            (compact ? " viewBooking__paymentMethod--compact" : "")
-          }
-        >
-          <p className={hasOutstandingBalance ? "viewBooking__unpaid" : ""}>
-            {hasOutstandingBalance ? "Unpaid" : "Paid"}
-          </p>
-          <i
-            className={
-              hasOutstandingBalance
-                ? "bx bx-alert-triangle viewBooking__unpaid"
-                : "bx bx-check-circle"
-            }
-          />
+        <div className={"viewBooking__paymentMethod" + (compact ? " viewBooking__paymentMethod--compact" : "")}>
+          <p>Paid</p>
+          <i className="bx bx-check-circle" />
         </div>
       );
     }
@@ -1283,6 +1266,25 @@ const ViewBooking = ({
     );
   };
 
+  const renderRoomPaymentAction = (transaction: booking["transactions"][number]) => {
+    const canCollect = !data.voided && !transactionEditMode &&
+      (data.status === "booked" || data.status === "checkedIn");
+    if (!canCollect || remainingForRoomCharge(transaction) <= 0) return null;
+    return (
+      <button
+        type="button"
+        className="viewBooking__receiveRoomPayment"
+        onClick={() => {
+          setReopenCheckOutAfterRoomPayment(false);
+          setRoomPaymentTransaction(transaction);
+        }}
+      >
+        <i className="bx bx-credit-card" aria-hidden="true" />
+        รับชำระตอนนี้
+      </button>
+    );
+  };
+
   const renderChildTransaction = (
     transaction: booking["transactions"][number],
     index: number,
@@ -1387,6 +1389,7 @@ const ViewBooking = ({
               )}
             </div>
             {renderCorrectionActions(transaction, true)}
+            {renderRoomPaymentAction(transaction)}
           </div>
         </div>
         {renderTransactionEndActions(transaction, true)}
@@ -2283,33 +2286,7 @@ const ViewBooking = ({
                                       {transactionName(transaction)}
                                     </p>
                                     {renderCorrectionActions(transaction)}
-                                    {!data.voided &&
-                                      (data.status === "booked" ||
-                                        data.status === "checkedIn") &&
-                                      !transactionEditMode &&
-                                      transaction.type === "roomCharge" &&
-                                      transaction.paymentMethod === "Unpaid" &&
-                                      remainingForRoomCharge(transaction) >
-                                        0 && (
-                                        <button
-                                          type="button"
-                                          className="viewBooking__receiveRoomPayment"
-                                          onClick={() => {
-                                            setReopenCheckOutAfterRoomPayment(
-                                              false,
-                                            );
-                                            setRoomPaymentTransaction(
-                                              transaction,
-                                            );
-                                          }}
-                                        >
-                                          <i
-                                            className="bx bx-credit-card"
-                                            aria-hidden="true"
-                                          />
-                                          รับชำระตอนนี้
-                                        </button>
-                                      )}
+                                    {renderRoomPaymentAction(transaction)}
                                   </div>
                                   {renderReviewMeta(transaction)}
                                 </div>

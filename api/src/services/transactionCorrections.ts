@@ -283,6 +283,49 @@ export const summarizeBookingFinancialPosition = (
   };
 };
 
+export const remainingUnpaidRoomChargeAmount = (
+  transactions: transcation[],
+  relatedTransactionId: string,
+) => {
+  const unpaidRoomCharges = transactions.filter(
+    (transaction) =>
+      transaction.type === "roomCharge" &&
+      transaction.paymentMethod === "Unpaid" &&
+      Math.abs(transaction.amount || 0) > 0,
+  );
+  const roomCharge = unpaidRoomCharges.find(
+    (transaction) => String(transaction._id || "") === relatedTransactionId,
+  );
+  if (!roomCharge) return null;
+  // Unlinked payments predate unpaid extensions and belong to the original stay.
+  const allowLegacyUnlinked = unpaidRoomCharges.length === 1 ||
+    (roomCharge.sourceAction !== "EXTEND_BOOKING" &&
+      unpaidRoomCharges.filter((item) => item.sourceAction !== "EXTEND_BOOKING").length === 1);
+
+  const settled = transactions.reduce((total, transaction) => {
+    const matchesLinked =
+      transaction.relatedTransactionId === relatedTransactionId;
+    const matchesLegacyUnlinked =
+      allowLegacyUnlinked &&
+      !transaction.relatedTransactionId &&
+      transaction.relatedTransactionType === "roomCharge";
+    if (!matchesLinked && !matchesLegacyUnlinked) return total;
+    if (
+      ["settlementCharge", "paymentCorrection"].includes(transaction.type) &&
+      transaction.paymentMethod !== "Unpaid" &&
+      transaction.direction !== "out"
+    ) {
+      return total + Math.abs(transaction.amount || 0);
+    }
+    if (transaction.type === "roomChargeWriteOff") {
+      return total + Math.abs(transaction.amount || 0);
+    }
+    return total;
+  }, 0);
+
+  return Math.max(roundMoney(Math.abs(roomCharge.amount || 0) - settled), 0);
+};
+
 export const roomChargeFinancialPosition = (transactions: transcation[]) => {
   const roomCharges = transactions.filter(
     (transaction) => transaction.type === "roomCharge",
@@ -341,6 +384,21 @@ export const roomChargeFinancialPosition = (transactions: transcation[]) => {
     outstanding: Math.max(outstanding, 0),
     guestCredit: Math.max(-outstanding, 0),
   };
+};
+
+// Apply the same per-charge balances used by the individual payment endpoint.
+// Preserve single-charge bookings with legacy adjustments to their total.
+export const outstandingRoomCharges = (transactions: transcation[]) => {
+  const unpaid = transactions.filter(
+    (item) => item.type === "roomCharge" && item.paymentMethod === "Unpaid" && item._id,
+  );
+  const { outstanding } = roomChargeFinancialPosition(transactions);
+  return unpaid.map((charge) => ({
+    id: String(charge._id),
+    amount: unpaid.length === 1
+      ? outstanding
+      : remainingUnpaidRoomChargeAmount(transactions, String(charge._id)) ?? 0,
+  })).filter(({ amount }) => amount > 0);
 };
 
 export const correctionChangesFinancialFields = (
