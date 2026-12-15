@@ -1,3 +1,4 @@
+import { bookingReferenceError } from "../helpers/bookingReference";
 import crypto from "crypto";
 import mongoose from "mongoose";
 import Activity from "../models/activity";
@@ -223,12 +224,16 @@ const validateInput = (input: BookingExtensionInput) => {
       "ช่องทางการจองไม่ถูกต้อง",
     );
   }
-  if (!input.channelBookingId || input.channelBookingId.length > 100) {
+  if (!input.channelBookingId) {
     throw new BookingExtensionError(
       400,
       "CHANNEL_BOOKING_ID_REQUIRED",
       "กรุณาระบุ Booking No. สำหรับคืนที่เพิ่ม",
     );
+  }
+  const referenceError = bookingReferenceError(input.channelBookingId);
+  if (referenceError) {
+    throw new BookingExtensionError(400, "INVALID_CHANNEL_BOOKING_ID", referenceError);
   }
   if (!EXTENSION_PAYMENT_METHODS.includes(input.paymentMethod)) {
     throw new BookingExtensionError(

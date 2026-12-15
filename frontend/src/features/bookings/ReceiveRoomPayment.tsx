@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import { paymentMethodOptions } from "../../helpers/options";
@@ -87,7 +88,7 @@ const ReceiveRoomPayment = ({
     setSubmitting(true);
     try {
       const response = await axios.post(
-        `${API_URL}/bookings/${currentBooking.bookingId}/pre-arrival-room-payments`,
+        `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/pre-arrival-room-payments`,
         {
           expectedRevision: currentBooking.revision,
           relatedTransactionId: transaction._id,

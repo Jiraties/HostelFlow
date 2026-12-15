@@ -3,6 +3,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import Tooltip from "../../components/Tooltip";
 import { API_URL } from "../../config/api.ts";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 
 import "./PassportView.css";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
@@ -58,7 +59,7 @@ const PassportView = ({
       setErrorMessage("");
 
       const response = await axios.get<{ passportData: PassportData }>(
-        `${API_URL}/bookings/getPassportData/${bookingId}`,
+        `${API_URL}/bookings/getPassportData/${bookingIdSegment(bookingId)}`,
         { withCredentials: true },
       );
 

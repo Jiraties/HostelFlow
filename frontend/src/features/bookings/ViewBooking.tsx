@@ -31,7 +31,7 @@ import ReceiveRoomPayment from "./ReceiveRoomPayment.tsx";
 
 import { Fragment, useState, useEffect, useRef } from "react";
 import { API_URL } from "../../config/api.ts";
-import { bookingDetailsPath } from "../../helpers/bookingDetailsPath.ts";
+import { bookingDetailsPath, bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { platformMap } from "../../helpers/maps.ts";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import {
@@ -134,7 +134,7 @@ const fetchCheckInCorrectionEligibility = (
   signal?: AbortSignal,
 ) =>
   axios.get<CheckInCorrectionEligibility>(
-    `${API_URL}/bookings/${bookingId}/check-in-corrections/eligibility`,
+    `${API_URL}/bookings/${bookingIdSegment(bookingId)}/check-in-corrections/eligibility`,
     { withCredentials: true, signal },
   );
 
@@ -143,7 +143,7 @@ const fetchStatusCorrectionEligibility = (
   signal?: AbortSignal,
 ) =>
   axios.get<StatusCorrectionEligibility>(
-    `${API_URL}/bookings/${bookingId}/status-corrections/eligibility`,
+    `${API_URL}/bookings/${bookingIdSegment(bookingId)}/status-corrections/eligibility`,
     { withCredentials: true, signal },
   );
 
@@ -1461,7 +1461,7 @@ const ViewBooking = ({
 
     try {
       const response = await axios.patch(
-        `${API_URL}/bookings/updateBookingNote/${data.bookingId}`,
+        `${API_URL}/bookings/updateBookingNote/${bookingIdSegment(data.bookingId)}`,
         { note: noteDraft },
         { withCredentials: true },
       );
@@ -1515,7 +1515,7 @@ const ViewBooking = ({
 
     try {
       const response = await axios.patch(
-        `${API_URL}/bookings/pinBooking/${data.bookingId}`,
+        `${API_URL}/bookings/pinBooking/${bookingIdSegment(data.bookingId)}`,
         { pinned: nextPinned },
         { withCredentials: true },
       );

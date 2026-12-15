@@ -9,6 +9,7 @@ import ActionButton from "../../components/ActionButton";
 import { useAppConfirmation } from "../../components/useAppConfirmation";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import {
   bookingFinancialPosition,
   formatBookingDates,
@@ -405,7 +406,7 @@ const AddTransaction = ({
         }
         loadingToast = toast.loading("กำลังบันทึกรายการ...");
         response = await axios.post(
-          `${API_URL}/bookings/${currentBooking.bookingId}/financial-actions`,
+          `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/financial-actions`,
           {
             expectedRevision: currentBooking.revision,
             action: isRefund ? "refund" : "compensation",
@@ -439,7 +440,7 @@ const AddTransaction = ({
         };
 
         response = await axios.post(
-          `${API_URL}/bookings/addTransaction/${currentBooking.bookingId}`,
+          `${API_URL}/bookings/addTransaction/${bookingIdSegment(currentBooking.bookingId)}`,
           { transaction },
           { withCredentials: true },
         );

@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import type { StatusCorrectionType } from "../../helpers/statusCorrectionHelpers";
 import type { booking } from "../../types/bookingTypes";
 import "./CorrectCheckIn.css";
@@ -107,7 +108,7 @@ const CorrectBookingStatus = ({
 
     axios
       .post<Preview>(
-        `${API_URL}/bookings/${currentBooking.bookingId}/status-corrections/preview`,
+        `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/status-corrections/preview`,
         {
           expectedRevision: currentBooking.revision,
           correctionType,
@@ -190,7 +191,7 @@ const CorrectBookingStatus = ({
         booking: booking;
         warnings?: Array<{ message: string }>;
       }>(
-        `${API_URL}/bookings/${currentBooking.bookingId}/status-corrections`,
+        `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/status-corrections`,
         payload,
         requestConfig,
       );

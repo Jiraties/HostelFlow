@@ -8,6 +8,7 @@ import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import Tooltip from "../../components/Tooltip";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import { paymentMethodOptions } from "../../helpers/options";
 import { customStyles, type OptionType } from "../../helpers/selectStyling";
@@ -539,7 +540,7 @@ const ResolveBooking = ({
     try {
       const response = isNoShow
         ? await axios.post(
-            `${API_URL}/bookings/${booking.bookingId}/no-show`,
+            `${API_URL}/bookings/${bookingIdSegment(booking.bookingId)}/no-show`,
             {
               expectedRevision: booking.revision,
               roomReleaseStatus,
@@ -551,7 +552,7 @@ const ResolveBooking = ({
             },
           )
         : await axios.patch(
-            `${API_URL}/bookings/resolveBooking/${booking.bookingId}`,
+            `${API_URL}/bookings/resolveBooking/${bookingIdSegment(booking.bookingId)}`,
             {
               expectedRevision: booking.revision,
               outcome,

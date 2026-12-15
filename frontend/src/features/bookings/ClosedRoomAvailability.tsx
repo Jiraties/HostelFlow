@@ -4,6 +4,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import type { booking } from "../../types/bookingTypes";
 import "./Cancellation.css";
@@ -47,7 +48,7 @@ const ClosedRoomAvailability = ({
     setSubmitting(true);
     try {
       const response = await axios.patch(
-        `${API_URL}/bookings/${booking.bookingId}/closed-room-availability`,
+        `${API_URL}/bookings/${bookingIdSegment(booking.bookingId)}/closed-room-availability`,
         {
           expectedRevision: booking.revision,
           roomReleaseStatus: target,

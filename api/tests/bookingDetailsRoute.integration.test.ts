@@ -39,3 +39,34 @@ test("booking details route looks up the decoded reference exactly", async (t) =
     );
   }
 });
+
+test("booking actions decode a single path segment before running any writes", async () => {
+  const app = express();
+  // Stop at parameter resolution so no booking or payment is modified.
+  bookingsRouter.param("bookingId", (req, res, next, id) => {
+    if (req.method === "GET") return next();
+    res.json({ id, route: req.route.path });
+  });
+  app.use("/bookings", bookingsRouter);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    const reference = "TEST/ห้อง 1?x=1#note%2F";
+    for (const [method, route] of [
+      ["PUT", "/checkIn/:bookingId"],
+      ["PATCH", "/cancelBooking/:bookingId"],
+      ["PATCH", "/manageRoomStays/:bookingId"],
+      ["PATCH", "/editBooking/:bookingId"],
+      ["POST", "/:bookingId/extensions"],
+      ["DELETE", "/removeBooking/:bookingId"],
+    ]) {
+      const path = route.replace(":bookingId", encodeURIComponent(reference));
+      const response = await fetch(`http://127.0.0.1:${port}/bookings${path}`, { method });
+      assert.equal(response.status, 200, route);
+      assert.deepEqual(await response.json(), { id: reference, route });
+    }
+  } finally {
+    server.close();
+  }
+});
