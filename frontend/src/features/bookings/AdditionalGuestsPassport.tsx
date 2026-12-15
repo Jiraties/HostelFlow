@@ -11,6 +11,7 @@ import ActionButton from "../../components/ActionButton";
 import { useAppConfirmation } from "../../components/useAppConfirmation";
 import UnsavedChangesModal from "../../components/UnsavedChangesModal";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { customStyles } from "../../helpers/selectStyling";
 import type { OptionType } from "../../helpers/selectStyling";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
@@ -101,7 +102,7 @@ const AdditionalGuestsPassport = ({
       try {
         setLoading(true);
         const response = await axios.get<GuestListResponse>(
-          `${API_URL}/bookings/${bookingId}/additional-guests`,
+          `${API_URL}/bookings/${bookingIdSegment(bookingId)}/additional-guests`,
           { withCredentials: true },
         );
         if (ignore) return;
@@ -151,7 +152,7 @@ const AdditionalGuestsPassport = ({
       const response = await axios.get<{
         passportData: PassportData;
       }>(
-        `${API_URL}/bookings/${bookingId}/additional-guests/${guestId}/passport`,
+        `${API_URL}/bookings/${bookingIdSegment(bookingId)}/additional-guests/${guestId}/passport`,
         { withCredentials: true },
       );
       setRevealedGuestId(guestId);
@@ -224,7 +225,7 @@ const AdditionalGuestsPassport = ({
       let nextRevision: number;
       if (editingGuestId) {
         const response = await axios.patch<{ revision: number }>(
-          `${API_URL}/bookings/${bookingId}/additional-guests/${editingGuestId}`,
+          `${API_URL}/bookings/${bookingIdSegment(bookingId)}/additional-guests/${editingGuestId}`,
           payload,
           { withCredentials: true },
         );
@@ -233,7 +234,7 @@ const AdditionalGuestsPassport = ({
         const response = await axios.post<{
           revision: number;
           guest: GuestSummary;
-        }>(`${API_URL}/bookings/${bookingId}/additional-guests`, payload, {
+        }>(`${API_URL}/bookings/${bookingIdSegment(bookingId)}/additional-guests`, payload, {
           withCredentials: true,
         });
         setGuests((current) => [...current, response.data.guest]);
@@ -270,7 +271,7 @@ const AdditionalGuestsPassport = ({
     try {
       setSubmitting(true);
       const response = await axios.delete<{ revision: number }>(
-        `${API_URL}/bookings/${bookingId}/additional-guests/${guestId}`,
+        `${API_URL}/bookings/${bookingIdSegment(bookingId)}/additional-guests/${guestId}`,
         {
           withCredentials: true,
           data: {

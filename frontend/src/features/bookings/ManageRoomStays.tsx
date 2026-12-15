@@ -12,6 +12,7 @@ import Tooltip from "../../components/Tooltip";
 import toast from "react-hot-toast";
 import axios from "axios";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import { bangkokStayDate } from "../../helpers/checkoutNights";
 import type { booking } from "../../types/bookingTypes";
@@ -288,7 +289,7 @@ const ManageRoomStays = ({
     setSubmitting(true);
     try {
       const response = await axios.patch(
-        `${API_URL}/bookings/manageRoomStays/${bookingId}`,
+        `${API_URL}/bookings/manageRoomStays/${bookingIdSegment(bookingId)}`,
         {
           roomStays: roomStaysWithBoundaries,
           expectedRevision: revision,

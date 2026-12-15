@@ -15,6 +15,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API_URL } from "../config/api";
+import { bookingIdSegment } from "../helpers/bookingPaths.ts";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
 import { ModalRoot } from "../components/modal/AppModal";
 import type { actionType, activity } from "../types/activitiesTypes";
@@ -1185,7 +1186,7 @@ const Manage = () => {
     try {
       const approvalPath = transaction.sourceType === "standaloneSale"
         ? `standaloneSale/${transaction.saleId}/${transaction._id}`
-        : `${transaction.bookingId}/${transaction.transactionId || transaction._id}`;
+        : `${bookingIdSegment(transaction.bookingId)}/${transaction.transactionId || transaction._id}`;
       const correctionQuery = transaction.correctionId
         ? `?correctionId=${encodeURIComponent(transaction.correctionId)}`
         : "";

@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import { customStyles, type OptionType } from "../../helpers/selectStyling";
 import type { booking } from "../../types/bookingTypes";
@@ -171,7 +172,7 @@ const Cancellation = ({
       };
 
       const response = await axios.patch(
-        `${API_URL}/bookings/cancelBooking/${booking.bookingId}`,
+        `${API_URL}/bookings/cancelBooking/${bookingIdSegment(booking.bookingId)}`,
         payload,
         { withCredentials: true },
       );

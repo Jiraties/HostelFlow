@@ -1,3 +1,5 @@
+import { BookingReferenceInput } from "./BookingReferenceInput";
+import { bookingReferenceError } from "../../helpers/bookingReference";
 import { ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import PaymentMethodChip from "../../components/PaymentMethodChip";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -10,6 +12,7 @@ import CashShiftNudge from "../../components/CashShiftNudge";
 import { formatDisplayDate } from "../../helpers/displayDate";
 import { useAuth } from "../../context/AuthContext";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import {
   formatBookingDates,
   formatLocalDate,
@@ -331,9 +334,8 @@ const ExtendBooking = ({
     if (unavailableSelection) {
       throw new Error("ห้องที่เลือกไม่ว่างสำหรับคืนที่เพิ่ม กรุณาเลือกใหม่");
     }
-    if (!channelBookingId.trim()) {
-      throw new Error("กรุณาระบุ Booking No. สำหรับคืนที่เพิ่ม");
-    }
+    const referenceError = bookingReferenceError(channelBookingId);
+    if (referenceError) throw new Error(referenceError);
     if (!paymentMethod) throw new Error("กรุณาเลือกช่องทางชำระเงิน");
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       throw new Error("ค่าห้องของคืนที่เพิ่มต้องมากกว่า 0");
@@ -342,7 +344,7 @@ const ExtendBooking = ({
     setSubmitting(true);
     try {
       const response = await axios.post(
-        `${API_URL}/bookings/${booking.bookingId}/extensions`,
+        `${API_URL}/bookings/${bookingIdSegment(booking.bookingId)}/extensions`,
         {
           expectedRevision: booking.revision,
           placement,
@@ -512,22 +514,14 @@ const ExtendBooking = ({
 
         <label className="extendBooking__field">
           <span>Booking No. สำหรับคืนที่เพิ่ม</span>
-          <input
-            className="boxInput"
-            aria-invalid={validationAttempted && !channelBookingId.trim()}
-            aria-describedby={validationAttempted && !channelBookingId.trim() ? `${fieldId}-booking-error` : undefined}
+          <BookingReferenceInput
+            id={`${fieldId}-booking-id`}
+            platform={platformId}
             value={channelBookingId}
-            maxLength={100}
-            inputMode={platformId === "WALK" ? "numeric" : undefined}
-            placeholder={
-              platformId === "WALK" ? "เช่น 170720261819" : "เช่น 4012345678"
-            }
             disabled={submitting}
-            onChange={(event) =>
-              channelBookingIdChangeHandler(event.target.value)
-            }
+            showRequired={validationAttempted}
+            onChange={channelBookingIdChangeHandler}
           />
-          {validationAttempted && !channelBookingId.trim() && <span id={`${fieldId}-booking-error`} className="formField__error">กรุณาระบุ Booking No.</span>}
         </label>
 
         <label className="extendBooking__field">

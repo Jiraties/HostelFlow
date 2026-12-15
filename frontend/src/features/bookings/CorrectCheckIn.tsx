@@ -10,6 +10,7 @@ import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { effectiveTransactions } from "../../helpers/bookingHelpers";
 import { customStyles, type OptionType } from "../../helpers/selectStyling";
 import { uppercasePassportNumberLetters } from "../../helpers/passportNumberInput";
@@ -170,7 +171,7 @@ const CorrectCheckIn = ({
       setPreviewError(null);
       try {
         const response = await axios.post<PreviewResponse>(
-          `${API_URL}/bookings/${currentBooking.bookingId}/check-in-corrections/preview`,
+          `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/check-in-corrections/preview`,
           {
             expectedRevision: currentBooking.revision,
             mode: "undo_check_in",
@@ -296,7 +297,7 @@ const CorrectCheckIn = ({
         message: string;
         warnings?: CorrectionWarning[];
       }>(
-        `${API_URL}/bookings/${currentBooking.bookingId}/check-in-corrections`,
+        `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/check-in-corrections`,
         payload(),
         requestConfig,
       );

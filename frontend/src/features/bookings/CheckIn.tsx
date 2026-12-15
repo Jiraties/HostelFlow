@@ -17,6 +17,7 @@ import type { OptionType } from "../../helpers/selectStyling";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
 import { uppercasePassportNumberLetters } from "../../helpers/passportNumberInput";
 import "./CheckOut.css";
@@ -324,7 +325,7 @@ const CheckIn = ({
       }
 
       const response = await axios.put(
-        `${API_URL}/bookings/checkIn/${booking?.bookingId}`,
+        `${API_URL}/bookings/checkIn/${bookingIdSegment(booking.bookingId)}`,
         payload,
         { withCredentials: true },
       );

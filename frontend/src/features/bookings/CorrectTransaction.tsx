@@ -9,6 +9,7 @@ import ActionButton from "../../components/ActionButton";
 import CashShiftNudge from "../../components/CashShiftNudge";
 import { notifyReviewQueueUpdated } from "../../helpers/reviewQueue";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { useAuth } from "../../context/AuthContext";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import { paymentMethodOptions } from "../../helpers/options";
@@ -327,8 +328,8 @@ const CorrectTransaction = ({
         requestOnly
           ? `${API_URL}/finance/correction-requests`
           : sourceType === "standaloneSale"
-            ? `${API_URL}/finance/standalone-sales/${currentBooking.bookingId}/transactions/${payload.transactionId}/corrections`
-            : `${API_URL}/bookings/${currentBooking.bookingId}/transactions/${payload.transactionId}/corrections`,
+            ? `${API_URL}/finance/standalone-sales/${bookingIdSegment(currentBooking.bookingId)}/transactions/${payload.transactionId}/corrections`
+            : `${API_URL}/bookings/${bookingIdSegment(currentBooking.bookingId)}/transactions/${payload.transactionId}/corrections`,
         payload,
         {
           withCredentials: true,

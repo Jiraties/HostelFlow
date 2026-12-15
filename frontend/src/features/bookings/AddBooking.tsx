@@ -1,3 +1,5 @@
+import { BookingReferenceInput } from "./BookingReferenceInput";
+import { bookingReferenceError } from "../../helpers/bookingReference";
 import { ModalSurface, ModalHeading, ModalFormGrid, ModalFooter } from "../../components/modal/AppModal";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import ActionButton from "../../components/ActionButton";
@@ -11,6 +13,7 @@ import { useAuth } from "../../context/AuthContext";
 import toast from "react-hot-toast";
 import axios from "axios";
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { customStyles } from "../../helpers/selectStyling";
 import type { booking, PlatformId } from "../../types/bookingTypes";
 import type { OptionType } from "../../helpers/selectStyling";
@@ -686,9 +689,8 @@ const AddBooking = ({
         nextErrors.advancePaymentAmount =
           "ยอดเงินต้องมากกว่า 0 และไม่เกินราคาห้องทั้งหมด";
       }
-      if (!formData.bookingId.trim()) {
-        nextErrors.bookingId = "กรุณากรอก Booking ID / Confirmation Number";
-      }
+      const referenceError = bookingReferenceError(formData.bookingId);
+      if (referenceError) nextErrors.bookingId = referenceError;
     }
 
     return nextErrors;
@@ -719,7 +721,7 @@ const AddBooking = ({
 
       if (isEditMode && editModeBooking) {
         const response = await axios.patch(
-          `${API_URL}/bookings/editBooking/${editModeBooking.bookingId}`,
+          `${API_URL}/bookings/editBooking/${bookingIdSegment(editModeBooking.bookingId)}`,
           {
             expectedRevision: editModeBooking.revision,
             booking: {
@@ -746,6 +748,7 @@ const AddBooking = ({
           {
             booking: {
               ...formData,
+              bookingId: formData.bookingId.trim(),
               ...(advancePaymentEnabled
                 ? {
                     advancePayment: {
@@ -1202,30 +1205,14 @@ const AddBooking = ({
               <label className="appModal__fieldLabel" htmlFor={`${fieldId}-booking-id`}>
                 Booking ID / Confirmation Number
               </label>
-              <input
+              <BookingReferenceInput
                 id={`${fieldId}-booking-id`}
-                className={`boxInput ${
-                  formErrors.bookingId ? "boxInput--error" : ""
-                }`}
-                type="text"
-                inputMode={
-                  formData.platformId === "WALK" ? "numeric" : undefined
-                }
-                aria-invalid={Boolean(formErrors.bookingId)}
-                aria-describedby={formErrors.bookingId ? `${fieldId}-booking-id-error` : undefined}
+                platform={formData.platformId}
                 value={formData.bookingId}
-                placeholder={
-                  formData.platformId === "WALK"
-                    ? "เช่น 170720261819"
-                    : "เช่น 4012345678"
-                }
-                onChange={(e) =>
-                  formDataChangeHandler("bookingId", e.target.value)
-                }
+                disabled={submitting}
+                showRequired={Boolean(formErrors.bookingId)}
+                onChange={(value) => formDataChangeHandler("bookingId", value)}
               />
-              {formErrors.bookingId && (
-                <p id={`${fieldId}-booking-id-error`} className="formField__error">{formErrors.bookingId}</p>
-              )}
             </div>
           </>
         )}

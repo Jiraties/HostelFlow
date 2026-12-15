@@ -1,3 +1,4 @@
+import { bookingReferenceError } from "../helpers/bookingReference";
 import { createOccupancySummaryCalculator, effectiveRoomStayEnd, occupiedCapacityOnDate } from "../helpers/occupancyHelpers";
 import { summarizeChannelMix } from "../helpers/channelMixHelpers";
 export { occupiedCapacityOnDate, occupancySummaryForRange } from "../helpers/occupancyHelpers";
@@ -672,13 +673,22 @@ export const newBooking = async (
       !booking.checkOut ||
       !booking.platformId ||
       requestedRoomIds.length === 0 ||
-      !booking.paymentMethod ||
-      !booking.bookingId?.trim()
+      !booking.paymentMethod
     ) {
       return res.status(400).json({
         message: "กรุณากรอกข้อมูลให้ครบทุกช่อง",
       });
     }
+
+    const referenceError = bookingReferenceError(booking.bookingId);
+    if (referenceError) {
+      return res.status(400).json({
+        error: "INVALID_BOOKING_ID",
+        message: referenceError,
+      });
+    }
+
+    const bookingId = booking.bookingId.trim();
 
     if (!PLATFORM_IDS.includes(booking.platformId)) {
       return res.status(400).json({
@@ -906,7 +916,7 @@ export const newBooking = async (
                   from: newCheckIn,
                   to: newCheckOut,
                   platformId: booking.platformId,
-                  channelBookingId: booking.bookingId.trim(),
+                  channelBookingId: bookingId,
                   amount: roomChargeAmount,
                   transactionId: String(roomChargeTransactionId),
                   createdBy: staffUsername,
@@ -927,7 +937,7 @@ export const newBooking = async (
                 : {}),
               transactions: assignedTransactions,
               staffUsername,
-              bookingId: booking.bookingId.trim(),
+              bookingId,
               checkInByStaffUsername: null,
               status: "booked",
             });
@@ -977,7 +987,7 @@ export const newBooking = async (
               },
             }
           : {}),
-        bookingId: booking.bookingId,
+        bookingId,
       },
     });
   } catch (err: any) {

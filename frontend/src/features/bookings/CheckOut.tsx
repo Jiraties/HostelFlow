@@ -7,6 +7,7 @@ import ActionButton from "../../components/ActionButton";
 import type { booking } from "../../types/bookingTypes";
 
 import { API_URL } from "../../config/api";
+import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import {
   effectiveTransactions,
   formatBookingDates,
@@ -131,7 +132,7 @@ const CheckOut = ({
 
     try {
       const response = await axios.patch(
-        `${API_URL}/bookings/checkOut/${booking.bookingId}`,
+        `${API_URL}/bookings/checkOut/${bookingIdSegment(booking.bookingId)}`,
         {
           expectedRevision: booking.revision,
           depositReturned: confirmedDepositReturn,

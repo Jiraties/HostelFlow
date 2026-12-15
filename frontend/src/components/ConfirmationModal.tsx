@@ -5,6 +5,7 @@ import type { booking } from "../types/bookingTypes";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { API_URL } from "../config/api";
+import { bookingIdSegment } from "../helpers/bookingPaths.ts";
 import { useState } from "react";
 import { getApiErrorMessage } from "../helpers/apiErrorMessage";
 import { bookingHasRecordedPayments } from "../helpers/bookingHelpers";
@@ -137,7 +138,7 @@ const ConfirmationModal = ({
     setSubmitting(true);
     try {
       await axios.delete(
-        `${API_URL}/bookings/removeBooking/` + booking?.bookingId,
+        `${API_URL}/bookings/removeBooking/${bookingIdSegment(booking.bookingId)}`,
         {
           withCredentials: true,
           data: {
