@@ -11,8 +11,10 @@ import Booking, {
   type transcation,
 } from "../models/booking";
 import { invalidRoomIds } from "../config/roomInventory";
-import { toInputDate } from "../helpers/dateHelpers";
 import {
+  assignmentBoundary,
+  businessDateKey,
+  BUSINESS_DAY_MS,
   assignmentOverlapCandidates,
   assignmentRangesOverlap,
 } from "../helpers/businessDateHelpers";
@@ -101,33 +103,22 @@ const hash = (value: string) =>
 
 const parseDateOnly = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T00:00:00`)
+    ? new Date(`${value}T00:00:00Z`)
     : new Date(Number.NaN);
 
 const sameRoomSet = (left: string[], right: string[]) =>
   left.length === right.length &&
   [...left].sort().every((roomId, index) => roomId === [...right].sort()[index]);
 
+const boundaryTime = (value: Date | string) => assignmentBoundary(value).getTime();
+
 const calculateNights = (from: Date, to: Date) =>
-  Math.round((to.getTime() - from.getTime()) / 86400000);
+  Math.round((boundaryTime(to) - boundaryTime(from)) / BUSINESS_DAY_MS);
 
-const shiftDate = (date: Date, nights: number) => {
-  const shifted = new Date(date);
-  shifted.setDate(shifted.getDate() + nights);
-  return shifted;
-};
-
-const bangkokBusinessDate = () => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value;
-  return `${value("year")}-${value("month")}-${value("day")}`;
-};
+// Keep the exact stored midnight at the join. Bangkok has no DST, so adding
+// whole days preserves both supported storage formats across server zones.
+const shiftDate = (date: Date, nights: number) =>
+  new Date(date.getTime() + nights * BUSINESS_DAY_MS);
 
 const requestHashes = (
   bookingId: string,
@@ -326,9 +317,9 @@ const deriveExtensionDates = (
   input: BookingExtensionInput,
 ) => {
   if (input.placement === "before") {
-    const end = parseDateOnly(toInputDate(currentBooking.checkIn));
+    const end = new Date(currentBooking.checkIn);
     const start = shiftDate(end, -Number(input.nights));
-    if (toInputDate(start) < bangkokBusinessDate()) {
+    if (businessDateKey(start) < businessDateKey(new Date())) {
       throw new BookingExtensionError(
         400,
         "BACKWARD_EXTENSION_BEFORE_BUSINESS_DATE",
@@ -340,7 +331,7 @@ const deriveExtensionDates = (
   }
 
   if (input.placement === "after") {
-    const start = parseDateOnly(toInputDate(currentBooking.checkOut));
+    const start = new Date(currentBooking.checkOut);
     return {
       start,
       end: shiftDate(start, Number(input.nights)),
@@ -348,9 +339,12 @@ const deriveExtensionDates = (
     };
   }
 
+  const requestedStart = parseDateOnly(input.startDate || "");
+  const requestedEnd = parseDateOnly(input.newCheckOut || "");
+  const start = new Date(currentBooking.checkOut);
   return {
-    start: parseDateOnly(input.startDate || ""),
-    end: parseDateOnly(input.newCheckOut || ""),
+    start,
+    end: shiftDate(start, calculateNights(requestedStart, requestedEnd)),
     placement: "after" as const,
   };
 };
@@ -391,12 +385,12 @@ const validateBooking = (
   }
   const expectedBoundary =
     placement === "before"
-      ? toInputDate(currentBooking.checkIn)
-      : toInputDate(currentBooking.checkOut);
+      ? businessDateKey(new Date(currentBooking.checkIn))
+      : businessDateKey(new Date(currentBooking.checkOut));
   const actualBoundary =
     placement === "before"
-      ? toInputDate(shiftDate(start, Number(input.nights)))
-      : toInputDate(start);
+      ? businessDateKey(shiftDate(start, Number(input.nights)))
+      : input.placement === undefined ? input.startDate : businessDateKey(start);
   if (expectedBoundary !== actualBoundary) {
     throw new BookingExtensionError(
       400,
@@ -548,7 +542,7 @@ const assertAggregateIntegrity = ({
 }) => {
   const chronologicalSegments = [...segments].sort(
     (left, right) =>
-      new Date(left.from).getTime() - new Date(right.from).getTime(),
+      boundaryTime(left.from) - boundaryTime(right.from),
   );
   const originals = chronologicalSegments.filter(
     (segment) => segment.kind === "original",
@@ -568,35 +562,35 @@ const assertAggregateIntegrity = ({
         !linkedTransactionIds.has(segment.transactionId);
       linkedTransactionIds.add(segment.transactionId);
       return (
-        new Date(segment.from) < new Date(segment.to) &&
+        boundaryTime(segment.from) < boundaryTime(segment.to) &&
         transactionIsUnique &&
         (segment.kind !== "original" || segment.placement === undefined) &&
         (index === 0 ||
-          new Date(chronologicalSegments[index - 1].to).getTime() ===
-            new Date(segment.from).getTime())
+          boundaryTime(chronologicalSegments[index - 1].to) ===
+            boundaryTime(segment.from))
       );
     },
   );
   const chronologicalRoomStays = [...roomStays].sort(
     (left, right) =>
-      new Date(left.from).getTime() - new Date(right.from).getTime(),
+      boundaryTime(left.from) - boundaryTime(right.from),
   );
   const roomCoverageIsValid = chronologicalRoomStays.every(
     (stay, index) =>
-      new Date(stay.from) < new Date(stay.to) &&
+      boundaryTime(stay.from) < boundaryTime(stay.to) &&
       (index === 0 ||
-        new Date(chronologicalRoomStays[index - 1].to).getTime() ===
-          new Date(stay.from).getTime()),
+        boundaryTime(chronologicalRoomStays[index - 1].to) ===
+          boundaryTime(stay.from)),
   );
   const boundsAreValid =
     chronologicalSegments.length > 0 &&
     chronologicalRoomStays.length > 0 &&
-    new Date(chronologicalSegments[0].from).getTime() === checkIn.getTime() &&
-    new Date(chronologicalSegments[chronologicalSegments.length - 1].to).getTime() ===
-      checkOut.getTime() &&
-    new Date(chronologicalRoomStays[0].from).getTime() === checkIn.getTime() &&
-    new Date(chronologicalRoomStays[chronologicalRoomStays.length - 1].to).getTime() ===
-      checkOut.getTime();
+    boundaryTime(chronologicalSegments[0].from) === boundaryTime(checkIn) &&
+    boundaryTime(chronologicalSegments[chronologicalSegments.length - 1].to) ===
+      boundaryTime(checkOut) &&
+    boundaryTime(chronologicalRoomStays[0].from) === boundaryTime(checkIn) &&
+    boundaryTime(chronologicalRoomStays[chronologicalRoomStays.length - 1].to) ===
+      boundaryTime(checkOut);
 
   if (
     originals.length !== 1 ||
@@ -682,8 +676,8 @@ export const extendBooking = async ({
       [
         {
           roomIds: normalizedInput.roomIds,
-          from: initialDates.start,
-          to: initialDates.end,
+          from: businessDateKey(initialDates.start),
+          to: businessDateKey(initialDates.end),
         },
       ],
       async () => {
@@ -792,8 +786,8 @@ export const extendBooking = async ({
             if (
               boundaryStay &&
               (placement === "before"
-                ? toInputDate(boundaryStay.from) === toInputDate(end)
-                : toInputDate(boundaryStay.to) === toInputDate(start)) &&
+                ? boundaryTime(boundaryStay.from) === boundaryTime(end)
+                : boundaryTime(boundaryStay.to) === boundaryTime(start)) &&
               sameRoomSet(previousRooms, normalizedInput.roomIds)
             ) {
               if (placement === "before") boundaryStay.from = start;
