@@ -14,6 +14,7 @@ import axios from "axios";
 import { API_URL } from "../../config/api";
 import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
+import { roomChangeBounds, setRoomChangeDate, splitLastStay } from "../../helpers/roomStaySplits";
 import { bangkokStayDate } from "../../helpers/checkoutNights";
 import type { booking } from "../../types/bookingTypes";
 import { getRoomStayRoomIds } from "../../helpers/roomStayHelpers";
@@ -229,13 +230,34 @@ const ManageRoomStays = ({
     [occupiedRoomIdsByStay],
   );
 
+  const lockedThrough = restrictHistoricalStays ? businessDate : undefined;
   const addEmptyRoomStay = () => {
     if (submitting) return;
     if (roomStays.length + 1 > 5)
       return toast.error("สามารถเพิ่มห้องได้มากสุด 5 ห้องในการจองเดียว");
-    setRoomStays((prevRoomStays) => {
-      return [...prevRoomStays, { roomIds: [], from: "", to: "" }];
+    const next = splitLastStay<roomStay>(boundedRoomStays, {
+      roomIds: [],
+      from: "",
+      to: bookingCheckOut,
     });
+    if (next.length > 1 && roomChangeBounds(next, next.length - 1, lockedThrough).disabled) {
+      return toast.error("ช่วงพักสุดท้ายต้องมีอย่างน้อย 2 คืนจึงจะแบ่งได้");
+    }
+    setRoomStays(next);
+  };
+
+  const boundaryProps = (index: number) => {
+    const bounds = roomChangeBounds(
+      boundedRoomStays,
+      index,
+      lockedThrough,
+    );
+    return {
+      ...bounds,
+      disabled: submitting || closedHistoryIsReadOnly || bounds.disabled,
+      onChange: (date: string) =>
+        setRoomStays((stays) => setRoomChangeDate(stays, index, date)),
+    };
   };
 
   const isFirstStay = (index: number) => index === 0;
@@ -340,7 +362,7 @@ const ManageRoomStays = ({
                 ? " manageRoomStays__listItem--locked"
                 : ""
             }`}
-            key={`${roomStay.from}-${roomStay.to}-${index}`}
+            key={index}
           >
             <div>
               <p className="appModal__fieldLabel">
@@ -435,34 +457,7 @@ const ManageRoomStays = ({
                   value={
                     isFirstStay(index) ? bookingCheckIn : roomStay.from || ""
                   }
-                  disabled={
-                    closedHistoryIsReadOnly ||
-                    isFirstStay(index) ||
-                    isHistoricalStay(roomStay) ||
-                    (restrictHistoricalStays &&
-                      roomStay.from <= businessDate)
-                  }
-                  min={restrictHistoricalStays ? businessDate : undefined}
-                  onChange={(newFrom) => {
-
-                    setRoomStays((prevRoomStays) => {
-                      const updated = [...prevRoomStays];
-
-                      updated[index] = {
-                        ...updated[index],
-                        from: newFrom,
-                      };
-
-                      if (index - 1 >= 0) {
-                        updated[index - 1] = {
-                          ...updated[index - 1],
-                          to: newFrom,
-                        };
-                      }
-
-                      return updated;
-                    });
-                  }}
+                  {...boundaryProps(index)}
                   style={{
                     borderRight: "0.1rem solid #e8e8e8",
                     borderRadius: "0.5rem 0 0 0.5rem",
@@ -476,32 +471,7 @@ const ManageRoomStays = ({
                   value={
                     isLastStay(index) ? bookingCheckOut : roomStay.to || ""
                   }
-                  disabled={
-                    closedHistoryIsReadOnly ||
-                    isLastStay(index) ||
-                    isHistoricalStay(roomStay)
-                  }
-                  min={restrictHistoricalStays ? businessDate : undefined}
-                  onChange={(newTo) => {
-
-                    setRoomStays((prevRoomStays) => {
-                      const updated = [...prevRoomStays];
-
-                      updated[index] = {
-                        ...updated[index],
-                        to: newTo,
-                      };
-
-                      if (index + 1 < updated.length) {
-                        updated[index + 1] = {
-                          ...updated[index + 1],
-                          from: newTo,
-                        };
-                      }
-
-                      return updated;
-                    });
-                  }}
+                  {...boundaryProps(index + 1)}
                   style={{ borderRadius: "0 0.5rem 0.5rem 0" }}
                   className="boxInput addBooking__dateInput manageRoomStays__boundaryDate"
                 />
