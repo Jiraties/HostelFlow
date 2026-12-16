@@ -1,3 +1,4 @@
+import type { RefreshAfterMove } from "../../helpers/calendarSwap";
 import { useMovePosition } from "../../hooks/useMovePosition";
 import type { useRoomSwap } from "../../hooks/useRoomSwap";
 import CalendarSwapForm from "./CalendarSwapForm";
@@ -35,7 +36,7 @@ type Props = {
   onClose: () => void;
   onSaved: () => void;
   onPreviewChange?: (preview: MovePreviewState | null) => void;
-  refresh: () => Promise<void>;
+  refresh: RefreshAfterMove;
 };
 
 const stale = "ข้อมูลการจองเปลี่ยนไป กรุณาตรวจสอบปฏิทินแล้วลองใหม่";
@@ -156,7 +157,12 @@ function MoveForm({ move, rooms, gridRows, displayedMonthEnd, suggestSwap, previ
     try {
       await saveRoomStays(move.bookingId, move.revision, next);
       toast.success(`ย้ายไป ${chosen === "group" ? label(destination) : move.target} แล้ว`);
-      await refresh();
+      await refresh([{
+        bookingId: move.bookingId,
+        legs: ids.map((oldRoom, i) => ({
+          oldRoom, newRoom: destination[i], from: effective, to: move.to,
+        })),
+      }]);
       savingRef.current = false;
       onSaved();
     } catch (error) {

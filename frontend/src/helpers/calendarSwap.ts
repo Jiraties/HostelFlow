@@ -58,3 +58,32 @@ export function projectSwapBar(
   if (cursor < to) result.push({ roomId, from: cursor, to, changed: false });
   return result;
 }
+
+export type SavedMoves = { bookingId: string; legs: SwapLeg[] }[];
+export type RefreshAfterMove = (saved?: SavedMoves) => Promise<void>;
+
+// A read-only fallback after an acknowledged save. Always project from the
+// original rows so a two-way swap cannot move the same bar twice.
+export function projectSavedMoves<
+  B extends { bookingId: string; from: Date | string; to: Date | string },
+  R extends { roomId: string; bookings: B[] },
+>(rooms: R[], saved: SavedMoves): R[] {
+  const rows = rooms.map(room => ({ ...room, bookings: [] as B[] }));
+  const byRoom = new Map(rows.map(row => [row.roomId, row]));
+  const byBooking = new Map(saved.map(change => [change.bookingId, change.legs]));
+  for (const row of rooms) {
+    for (const bar of row.bookings) {
+      const legs = byBooking.get(bar.bookingId);
+      if (!legs) {
+        byRoom.get(row.roomId)?.bookings.push(bar);
+        continue;
+      }
+      for (const part of projectSwapBar(row.roomId, bar, legs)) {
+        byRoom.get(part.roomId)?.bookings.push({
+          ...bar, from: new Date(part.from), to: new Date(part.to), move: undefined,
+        });
+      }
+    }
+  }
+  return rows;
+}

@@ -1071,41 +1071,156 @@
   color: #6b7280;
   font-variant-numeric: tabular-nums;
 }
-.calendarSwap__people .calendarSwap__warning {
-  display: block;
-  margin-top: 0.2rem;
-  color: #b45309;
+.calendarSwap__people .calendarSwap__midStayNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+  color: var(--text);
+  font-size: 0.78rem;
   font-weight: 500;
+  line-height: 1.4;
+}
+.calendarSwap__midStayNote > i {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.95rem;
+  line-height: 1;
+  color: #f4a900;
+  transform: translateY(-0.04em);
 }
 
-.calendarMoveToast {
+.calendarMovePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.45rem 0.5rem 0.45rem 0.65rem;
+  border: 1px solid rgb(15 23 42 / 8%);
+  border-radius: 999rem;
+  background: var(--background);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 8%);
+  font-family: "IBM Plex Sans Thai", sans-serif;
+  pointer-events: auto;
+  translate: var(--calendar-pill-offset, 0px) 0;
+  animation: calendarMovePillIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.calendarMovePill[data-visible="false"] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+}
+@keyframes calendarMovePillIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendarMovePill {
+    animation: none;
+    transition: none;
+  }
+}
+.calendarMovePill__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary-color) 14%, var(--background));
+  color: var(--primary-color);
+  font-size: 1.1rem;
+}
+.calendarMovePill__details {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem;
   min-width: 0;
-  overflow-wrap: anywhere;
+  padding-right: 0.15rem;
 }
-.calendarMoveToast__details {
-  display: grid;
-  gap: 0.2rem;
-  min-width: 0;
-  font-size: 0.875rem;
-}
-.calendarMoveToast__details strong {
+.calendarMovePill__details strong {
+  max-width: 11rem;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 0.88rem;
   font-weight: 500;
 }
-.calendarMoveToast button {
+.calendarMovePill__route {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  color: #6b7280;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.calendarMovePill__route > i {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.95rem;
+  line-height: 1;
+  transform: translateY(-0.06em);
+}
+.calendarMovePill__undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   flex: none;
-  border: none;
+  border: 0;
+  border-radius: 999rem;
+  background: var(--primary-color);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  padding: 0.45rem 0.85rem;
+  transition: filter 150ms ease-out;
+}
+.calendarMovePill__undo > i {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+@media (hover: hover) {
+  .calendarMovePill__undo:hover {
+    filter: brightness(0.95);
+  }
+}
+.calendarMovePill__undo:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.calendarMovePill__undo:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: none;
+}
+.calendarMovePill[data-visible="false"] {
+  pointer-events: none;
+}
+.calendar__syncWarning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: #fff9ed;
+  color: #92400e;
+  font-size: 0.875rem;
+}
+.calendar__syncWarning button {
   background: transparent;
-  color: #2b757b;
+  border: none;
+  color: inherit;
   font: inherit;
   font-weight: 600;
-  cursor: pointer;
-  padding: 0.25rem;
   text-decoration: underline;
-  text-underline-offset: 0.2em;
+  cursor: pointer;
 }

@@ -3071,9 +3071,9 @@ export const manageRoomStays = async (req: Request, res: Response) => {
 
     const manageResult = await withRoomMutationLocks(
       roomStaysToValidate,
-      async () => {
+      () => mongoose.connection.transaction(async (session) => {
         if (
-          await findActiveRoomBlockConflict(roomStaysToValidate)
+          await findActiveRoomBlockConflict(roomStaysToValidate, session)
         ) {
           return { hasConflict: true };
         }
@@ -3087,7 +3087,7 @@ export const manageRoomStays = async (req: Request, res: Response) => {
                   roomStaysToValidate[0].from,
                   roomStaysToValidate[roomStaysToValidate.length - 1].to,
                 ),
-              })
+              }).session(session)
             : [];
 
         const hasConflict = conflictingBookings.some((booking) =>
@@ -3115,11 +3115,36 @@ export const manageRoomStays = async (req: Request, res: Response) => {
             },
             $inc: { revision: 1 },
           },
-          { returnDocument: "after", runValidators: true },
+          { returnDocument: "after", runValidators: true, session },
         );
 
+        if (updatedBooking) {
+          await logActivityStrict(
+            req.user?.username,
+            "MANAGE_ROOM_STAYS",
+            {
+              summary: {
+                beforeRoomStays: originalRoomStays,
+                afterRoomStays: sorted,
+                ...(effectiveFrom ? { effectiveFrom } : {}),
+                ...(requiresHistoricalCorrectionAudit
+                  ? {
+                      historicalCorrection: true,
+                      historicalCorrectionReason,
+                      bookingStatus: booking.status,
+                    }
+                  : {}),
+              },
+              changes: {
+                roomStays: { before: originalRoomStays, after: sorted },
+              },
+            },
+            String(bookingId),
+            session,
+          );
+        }
         return { updatedBooking };
-      },
+      }),
     );
 
     if (manageResult.hasConflict) {
@@ -3134,29 +3159,6 @@ export const manageRoomStays = async (req: Request, res: Response) => {
       return sendBookingRevisionConflict(res, bookingId);
     }
 
-    logActivity(
-      req.user?.username,
-      "MANAGE_ROOM_STAYS",
-      {
-        summary: {
-          beforeRoomStays: originalRoomStays,
-          afterRoomStays: sorted,
-          ...(effectiveFrom ? { effectiveFrom } : {}),
-          ...(requiresHistoricalCorrectionAudit
-            ? {
-                historicalCorrection: true,
-                historicalCorrectionReason,
-                bookingStatus: booking.status,
-              }
-            : {}),
-        },
-        changes: {
-          roomStays: { before: originalRoomStays, after: sorted },
-        },
-      },
-      String(bookingId),
-    );
-
     res.status(200).json({ message: "สำเร็จ", booking: updatedBooking });
   } catch (err) {
     if (err instanceof RoomMutationConflictError) {
@@ -3166,7 +3168,7 @@ export const manageRoomStays = async (req: Request, res: Response) => {
       });
     }
 
-    res.status(500).json({ error: (err as Error).message });
+    res.status(500).json({ message: "บันทึกการย้ายห้องไม่สำเร็จ กรุณาตรวจสอบปฏิทิน" });
   }
 };
 

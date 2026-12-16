@@ -1,6 +1,6 @@
 import { useImmediateRoomMove } from "../hooks/useImmediateRoomMove";
 import { useRoomSwap } from "../hooks/useRoomSwap";
-import { projectSwapBar } from "../helpers/calendarSwap";
+import { projectSavedMoves, projectSwapBar, type SavedMoves } from "../helpers/calendarSwap";
 import CalendarMoveDialog from "../features/bookings/CalendarMoveDialog";
 import { useCalendarRoomMove } from "../hooks/useCalendarRoomMove";
 import { getImmovableReason, type MovePeriod, type MoveRoom } from "../helpers/calendarRoomMove";
@@ -329,8 +329,9 @@ const Calendar = () => {
   const [loadedMonthKey, setLoadedMonthKey] = useState("");
   const calendarRequestIdRef = useRef(0);
   const activeMonthKey = calendarQueryKey(year, month);
+  const [syncFailure, setSyncFailure] = useState<{ attempts: number; projected: boolean } | null>(null);
   const getRooms = useCallback(
-    async (options: { force?: boolean } = {}) => {
+    async (options: { force?: boolean; saved?: SavedMoves } = {}) => {
       const { force = false } = options;
       const cacheKey = activeMonthKey;
       const requestId = ++calendarRequestIdRef.current;
@@ -342,6 +343,7 @@ const Calendar = () => {
           setLoadedMonthKey(cacheKey);
           setLastUpdated(new Date(cached.fetchedAt));
           if (cached.isFresh) {
+            setSyncFailure(null);
             setCalendarLoading(false);
             return;
           }
@@ -355,7 +357,7 @@ const Calendar = () => {
           async () => {
             const response = await axios.get(
               `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
-              { withCredentials: true },
+              { withCredentials: true, timeout: 10000 },
             );
             return response.data;
           },
@@ -365,11 +367,18 @@ const Calendar = () => {
         if (requestId !== calendarRequestIdRef.current) {
           return;
         }
+        setSyncFailure(null);
         setRooms(data);
         setLoadedMonthKey(cacheKey);
         setLastUpdated(new Date());
       } catch (err) {
         if (axios.isCancel(err) || requestId !== calendarRequestIdRef.current) return;
+        const saved = options.saved;
+        if (saved) setRooms(current => projectSavedMoves(current, saved));
+        setSyncFailure(previous => ({
+          attempts: (previous?.attempts ?? 0) + 1,
+          projected: !!saved || !!previous?.projected,
+        }));
         throw err;
       } finally {
         if (requestId === calendarRequestIdRef.current) {
@@ -391,13 +400,34 @@ const Calendar = () => {
     );
   }, []);
 
-  const refreshAfterMove = useCallback(() => {
-    return refreshRooms().catch(showCalendarLoadError);
-  }, [refreshRooms, showCalendarLoadError]);
+  const refreshAfterMove = useCallback(async (saved?: SavedMoves) => {
+    invalidateOperationalCaches();
+    // Save and refresh are separate outcomes. Only retry the read.
+    await getRooms({ force: true, saved }).catch(() => undefined);
+  }, [getRooms]);
 
-  const { saving: savingMove, saveImmediate } = useImmediateRoomMove(refreshAfterMove);
+  const retryCalendar = useCallback(() => {
+    void getRooms({ force: true }).catch(() => undefined);
+  }, [getRooms]);
+
+  useEffect(() => {
+    if (!syncFailure || calendarLoading) return;
+    const delay = Math.min(30000, 1500 * 2 ** (syncFailure.attempts - 1));
+    const timer = window.setTimeout(retryCalendar, delay);
+    window.addEventListener("online", retryCalendar);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retryCalendar);
+    };
+  }, [syncFailure, calendarLoading, retryCalendar]);
+
+  const { saving: savingMove, saveImmediate, setUndoPaused } = useImmediateRoomMove(refreshAfterMove);
   const { beginMove, rejectMove, attachBar, attachGroupBar, preview, pending, close: closeMove, complete: completeMove, suppressClickRef } =
-    useCalendarRoomMove(rooms, !savingMove && !calendarLoading && loadedMonthKey === activeMonthKey, saveImmediate);
+    useCalendarRoomMove(rooms, !syncFailure && !savingMove && !calendarLoading && loadedMonthKey === activeMonthKey, saveImmediate);
+  useLayoutEffect(() => {
+    setUndoPaused(savingMove || !!pending || !!syncFailure || calendarLoading);
+  }, [savingMove, pending, syncFailure, calendarLoading, setUndoPaused]);
+
   const swapState = useRoomSwap(
     pending ?? (preview && preview.targetRow >= 0 ? preview.move : null), Boolean(pending),
   );
@@ -1784,7 +1814,18 @@ const Calendar = () => {
         )}
       </div>
 
-      {selectionChooser && (
+      {syncFailure && (
+        <div className="calendar__syncWarning" role="alert">
+          <span>{syncFailure.projected && loadedMonthKey === activeMonthKey
+            ? "บันทึกแล้ว แต่ข้อมูลห้องอาจยังไม่ล่าสุด กรุณารอให้ปฏิทินอัปเดตก่อนย้ายอีกครั้ง"
+            : "ยังโหลดข้อมูลห้องล่าสุดไม่ได้ กำลังลองใหม่อัตโนมัติ"}</span>
+          <button type="button" disabled={calendarLoading} onClick={retryCalendar}>
+            {calendarLoading ? "กำลังอัปเดต…" : "ลองอีกครั้ง"}
+          </button>
+        </div>
+      )}
+
+      {selectionChooser && !syncFailure && (
         <div
           className="calendar__selectionChooser"
           ref={selectionChooserRef}
@@ -1855,7 +1896,8 @@ const Calendar = () => {
         className="timeline__wrapper"
         ref={timelineRef}
         aria-busy={calendarLoading || savingMove || undefined}
-        inert={savingMove}
+        inert={savingMove || !!syncFailure}
+        hidden={!!syncFailure && (!syncFailure.projected || loadedMonthKey !== activeMonthKey)}
         onPointerMove={handleSelectionPointerMove}
         onPointerUp={finishSelection}
         onPointerCancel={cancelSelection}

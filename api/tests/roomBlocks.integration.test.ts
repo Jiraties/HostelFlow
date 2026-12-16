@@ -771,3 +771,31 @@ test("immediate room moves and undo require the last saved revision and an avail
   assert.equal(saved.revision, 3);
   assert.deepEqual(saved.roomStays[0].roomIds, ["Siesta 3"]);
 });
+
+test("failed activity writes roll back both a room move and its undo", async () => {
+  const { bookingId, source, from, to } = await swapFixture(false);
+  const move = async (room: string, expectedRevision: number) => {
+    const res = response();
+    await bookingController.manageRoomStays(request({
+      params: { bookingId }, method: "PATCH", url: "/bookings/manageRoomStays/" + bookingId,
+      body: { expectedRevision, roomStays: [{ roomIds: [room], from, to }] },
+    }), res);
+    return res.statusCode;
+  };
+  const original = Activity.prototype.save;
+  const target = "Siesta 3";
+  for (const [revision, destination] of [target, source].entries()) {
+    try {
+      Activity.prototype.save = async () => { throw new Error("Synthetic audit failure"); };
+      assert.equal(await move(destination, revision), 500);
+    } finally {
+      Activity.prototype.save = original;
+    }
+    const saved = (await Booking.findOne({ bookingId }).lean())!;
+    assert.deepEqual(saved.roomStays[0].roomIds, [revision ? target : source]);
+    assert.equal(saved.revision, revision);
+    assert.equal(await Activity.countDocuments({ bookingId }), revision);
+    assert.equal(await move(destination, revision), 200);
+    assert.equal(await Activity.countDocuments({ bookingId }), revision + 1);
+  }
+});
