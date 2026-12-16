@@ -10,9 +10,7 @@ import ActionButton from "../../components/ActionButton";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
 import Tooltip from "../../components/Tooltip";
 import toast from "react-hot-toast";
-import axios from "axios";
-import { API_URL } from "../../config/api";
-import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
+import { fetchOccupiedRooms, saveRoomStays } from "./roomStayApi";
 import { formatBookingDates } from "../../helpers/bookingHelpers";
 import { roomChangeBounds, setRoomChangeDate, splitLastStay } from "../../helpers/roomStaySplits";
 import { bangkokStayDate } from "../../helpers/checkoutNights";
@@ -172,18 +170,7 @@ const ManageRoomStays = ({
         if (!range) return [];
 
         const [checkIn, checkOut] = range.split(":");
-        const response = await axios.get<{ occupiedRoomIds: string[] }>(
-          `${API_URL}/bookings/getRoomAvailability`,
-          {
-            params: { checkIn, checkOut, excludeBookingId: bookingId },
-            signal: controller.signal,
-            withCredentials: true,
-          },
-        );
-
-        return Array.isArray(response.data?.occupiedRoomIds)
-          ? response.data.occupiedRoomIds
-          : [];
+        return fetchOccupiedRooms(bookingId, checkIn, checkOut, controller.signal);
       }),
     )
       .then((occupiedRoomIdsByStay) => {
@@ -310,19 +297,10 @@ const ManageRoomStays = ({
 
     setSubmitting(true);
     try {
-      const response = await axios.patch(
-        `${API_URL}/bookings/manageRoomStays/${bookingIdSegment(bookingId)}`,
-        {
-          roomStays: roomStaysWithBoundaries,
-          expectedRevision: revision,
-          historicalCorrectionReason: historicalCorrectionReason.trim(),
-        },
-        { withCredentials: true },
+      const updated = await saveRoomStays(
+        bookingId, revision, roomStaysWithBoundaries, historicalCorrectionReason.trim(),
       );
-
-      if (response.status !== 200) throw new Error(response.data.message);
-      if (response.data.booking)
-        onUpdated?.(formatBookingDates(response.data.booking));
+      onUpdated?.(formatBookingDates(updated));
     } finally {
       setSubmitting(false);
     }

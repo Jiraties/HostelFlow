@@ -45,13 +45,13 @@ test("booking screens use the segment encoder in their actual request URLs", () 
   const actions = [
     ["features/bookings/CheckIn", "checkIn"],
     ["features/bookings/Cancellation", "cancelBooking"],
-    ["features/bookings/ManageRoomStays", "manageRoomStays"],
+    ["features/bookings/roomStayApi", "manageRoomStays", "ts"],
     ["features/bookings/AddBooking", "editBooking"],
     ["features/bookings/CheckOut", "checkOut"],
     ["components/ConfirmationModal", "removeBooking"],
   ];
-  for (const [component, action] of actions) {
-    const source = readFileSync(new URL(`../src/${component}.tsx`, import.meta.url), "utf8");
+  for (const [component, action, extension = "tsx"] of actions) {
+    const source = readFileSync(new URL(`../src/${component}.${extension}`, import.meta.url), "utf8");
     assert.ok(source.includes("/bookings/" + action + "/${bookingIdSegment("), action);
   }
   const extension = readFileSync(

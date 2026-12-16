@@ -107,6 +107,7 @@ export const transactionPlatformId = (
 };
 
 export type CommercialRoomSlice = {
+  stayIndex: number;
   from: Date;
   to: Date;
   roomIds: string[];
@@ -120,7 +121,7 @@ export const commercialRoomSlices = (
   const segments = effectiveCommercialSegments(currentBooking);
   const slices: CommercialRoomSlice[] = [];
 
-  (currentBooking.roomStays || []).forEach((stay: roomStay) => {
+  (currentBooking.roomStays || []).forEach((stay: roomStay, stayIndex) => {
     const stayFrom = new Date(stay.from);
     const stayTo = new Date(stay.to);
 
@@ -132,6 +133,7 @@ export const commercialRoomSlices = (
 
       if (from >= to) return;
       slices.push({
+        stayIndex,
         from,
         to,
         roomIds: getRoomStayRoomIds(stay),

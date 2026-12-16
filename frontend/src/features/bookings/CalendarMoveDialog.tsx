@@ -1,0 +1,199 @@
+import axios from "axios";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import toast from "react-hot-toast";
+import ActionButton from "../../components/ActionButton";
+import { PreferredDateInput } from "../../components/PreferredDateInput";
+import { ModalRoot, ModalSurface, ModalBody, ModalFooter, ModalHeader, ModalNotice } from "../../components/modal/AppModal";
+import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
+import { API_URL } from "../../config/api";
+import { useAuth } from "../../context/AuthContext";
+import { getApiErrorMessage } from "../../helpers/apiErrorMessage";
+import { bookingDetailsPath } from "../../helpers/bookingPaths";
+import { applyRoomMove, groupDestination, readMoveStays, type MoveRoom, type RoomMove } from "../../helpers/calendarRoomMove";
+import { bangkokStayDate } from "../../helpers/checkoutNights";
+import { formatDisplayDate } from "../../helpers/displayDate";
+import { formatCompactRoomNames } from "../../helpers/roomStayHelpers";
+import type { booking } from "../../types/bookingTypes";
+import { fetchOccupiedRooms, saveRoomStays } from "./roomStayApi";
+
+type Props = {
+  move: RoomMove;
+  rooms: MoveRoom[];
+  gridRows: number[];
+  onClose: () => void;
+  onSaved: () => void;
+  refresh: () => Promise<void>;
+};
+
+const stale = "ข้อมูลการจองเปลี่ยนไป กรุณาตรวจสอบปฏิทินแล้วลองใหม่";
+
+export default function CalendarMoveDialog(props: Omit<Props, "move"> & { move: RoomMove | null }) {
+  const savingRef = useRef(false);
+  const close = () => { if (!savingRef.current) props.onClose(); };
+  return (
+    <ModalRoot open={!!props.move} onClose={close}>
+      {props.move ? <MoveForm {...props} move={props.move} savingRef={savingRef} /> : <></>}
+    </ModalRoot>
+  );
+}
+
+function MoveForm({ move, rooms, gridRows, onClose, onSaved, refresh, savingRef }: Props & {
+  savingRef: RefObject<boolean>;
+}) {
+  const { user } = useAuth();
+  const date = (value: string) => formatDisplayDate(value, user?.settings.dateFormat);
+  const [effective, setEffective] = useState(move.earliest);
+  const [scope, setScope] = useState<"one" | "group" | null>(null);
+  const [record, setRecord] = useState<booking>();
+  const [failure, setFailure] = useState("");
+  const [availability, setAvailability] = useState<{ from: string; occupied?: string[] }>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const close = () => { if (!savingRef.current) onClose(); };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    axios.get<booking>(API_URL + bookingDetailsPath(move.bookingId), {
+      signal: controller.signal, withCredentials: true,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      if (!readMoveStays(data, move)) {
+        setFailure(stale);
+        refresh();
+      } else setRecord(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailure("โหลดข้อมูลการจองไม่สำเร็จ กรุณาลองใหม่");
+    });
+    return () => controller.abort();
+  }, [move, refresh]);
+
+  useEffect(() => {
+    if (effective < move.earliest || effective >= move.to) return;
+    const controller = new AbortController();
+    fetchOccupiedRooms(move.bookingId, effective, move.to, controller.signal)
+      .then((occupied) => {
+        if (!controller.signal.aborted) setAvailability({ from: effective, occupied });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAvailability({ from: effective });
+      });
+    return () => controller.abort();
+  }, [move, effective]);
+
+  const plan = record && readMoveStays(record, move);
+  const ids = plan?.selected.roomIds ?? [];
+  const single = ids.map((id) => id === move.source ? move.target : id);
+  const group = ids.length > 1 ? groupDestination(rooms, ids, move, gridRows) : null;
+  const chosen = scope ?? (plan?.wholeRoom ? null : "one");
+  const destination = chosen === "group" && group ? group : single;
+  const next = plan && chosen && applyRoomMove(plan.stays, move, effective, destination);
+  const checked = availability?.from === effective ? availability : null;
+  const conflicts = destination.filter((id) => checked?.occupied?.includes(id));
+  const source = rooms.find((r) => r.roomId === move.source);
+  const target = rooms.find((r) => r.roomId === move.target);
+  const changedType = source?.category !== target?.category || source?.capacity !== target?.capacity;
+  const lastNight = new Date(Date.parse(move.to) - 86400000).toISOString().slice(0, 10);
+  const canChooseDate = record?.status === "checkedIn" && lastNight > move.earliest;
+  const tooManyStays = next && plan && next.length > 5 && next.length > plan.stays.length;
+  const ready = !tooManyStays && next && checked?.occupied && !conflicts.length && !failure;
+  const label = (list: string[]) => formatCompactRoomNames(list);
+
+  const save = async () => {
+    if (!ready || !next || savingRef.current) return;
+    if (effective < bangkokStayDate(new Date())) {
+      setFailure(stale);
+      refresh();
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await saveRoomStays(move.bookingId, move.revision, next);
+      toast.success(`ย้ายไป ${chosen === "group" ? label(destination) : move.target} แล้ว`);
+      await refresh();
+      savingRef.current = false;
+      onSaved();
+    } catch (error) {
+      const message = getApiErrorMessage(error, "ย้ายห้องไม่สำเร็จ กรุณาลองใหม่");
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || !error.response)) {
+        setFailure(error.response ? message : "ยังยืนยันผลไม่ได้ กรุณาตรวจสอบปฏิทินก่อนลองใหม่");
+        refresh();
+      } else setSaveError(message);
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalSurface className="calendarMove" size="standard" onClose={close} data-disable-input-autofocus>
+      <ModalHeader title="ย้ายห้องพัก" />
+      <ModalBody busy={!failure && !plan}>
+        {failure ? <ModalNotice tone="danger" role="alert">{failure}</ModalNotice> :
+          !plan ? <SquircleLoader label="กำลังตรวจสอบการจอง" showLabel layout="centered" /> :
+          <>
+            <div className="appModal__summaryCard calendarMove__summary">
+              <div className="appModal__summaryCopy">
+                <span className="appModal__summaryEyebrow">{record?.name}</span>
+                <strong className="appModal__summaryValue">
+                  {chosen === "group" ? `${label(ids)} → ${label(destination)}` : `${move.source} → ${move.target}`}
+                </strong>
+              </div>
+              <span>{date(effective)} – {date(move.to)} · {(Date.parse(move.to) - Date.parse(effective)) / 86400000} คืน</span>
+            </div>
+            {ids.length > 1 && (
+              <fieldset className="formChoiceGroup" disabled={saving}>
+                <legend>{plan.wholeRoom ? "จองเหมาห้อง · เลือกวิธีย้าย" : "ห้องที่ต้องการย้าย"}</legend>
+                <div className="calendarMove__scope">
+                  {(["one", "group"] as const).map((option) => {
+                    const all = option === "group";
+                    if (all && !group) return null;
+                    return (
+                      <label className="formChoice" key={option}>
+                        <input type="radio" name="moveScope" checked={chosen === option}
+                          onChange={() => setScope(option)} />
+                        <span className="formChoice__copy">
+                          <span>{all ? "ย้ายทั้งกลุ่ม" : `ย้ายเฉพาะ ${move.source}`}</span>
+                          <small>หลังย้าย · {label(all && group ? group : single)}</small>
+                        </span>
+                        <span className="calendarMove__radio" aria-hidden />
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+            {canChooseDate && <div>
+              <label className="appModal__fieldLabel" htmlFor="calendar-move-date">เริ่มย้ายวันที่</label>
+              <PreferredDateInput id="calendar-move-date" className="boxInput appModal__dateInput"
+                value={effective} min={move.earliest} max={lastNight} allowClear={false}
+                disabled={saving} onChange={(value) => {
+                  if (value >= move.earliest && value <= lastNight && value !== effective) {
+                    setAvailability(undefined);
+                    setEffective(value);
+                  }
+                }} />
+            </div>}
+            {plan.stays.length > 1 && <p>ช่วงพักอื่นยังใช้ห้องเดิม</p>}
+            {changedType && <ModalNotice tone="warning">
+              ประเภทหรือความจุห้องเปลี่ยน โปรดตรวจสอบจำนวนผู้เข้าพัก ราคาจะคงเดิม
+            </ModalNotice>}
+            {!checked ? <SquircleLoader label="กำลังตรวจสอบห้องว่าง" showLabel /> :
+              !checked.occupied ? <ModalNotice tone="danger" role="alert">ตรวจสอบห้องว่างไม่สำเร็จ กรุณาลองใหม่</ModalNotice> :
+              conflicts.length > 0 && <ModalNotice tone="danger" role="alert">
+                {label(conflicts)} ไม่ว่างตลอดช่วงนี้{canChooseDate ? " ลองเปลี่ยนวันย้ายหรือเลือกห้องอื่น" : " กรุณาเลือกห้องอื่น"}
+              </ModalNotice>}
+            {tooManyStays && <ModalNotice tone="danger" role="alert">
+              การย้ายนี้จะเกิน 5 ช่วงพัก กรุณาตรวจสอบในจัดการช่วงการเข้าพัก
+            </ModalNotice>}
+            {saveError && <ModalNotice tone="danger" role="alert">{saveError}</ModalNotice>}
+          </>}
+      </ModalBody>
+      <ModalFooter>
+        <ActionButton text={failure ? "ปิด" : "ยกเลิก"} icon="bx-x" disabled={saving} onClick={close} />
+        {!failure && <ActionButton text="ยืนยันการย้าย" icon="bx-check" highlight
+          loading={saving} disabled={!ready} onClick={save} />}
+      </ModalFooter>
+    </ModalSurface>
+  );
+}

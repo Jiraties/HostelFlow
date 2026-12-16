@@ -13,10 +13,13 @@ test("calendar preserves click booking and adds pointer range selection", () => 
   const calendar = source("pages/Calendar.tsx");
   const calendarCss = source("pages/Calendar.css");
   assert.match(calendar, /handleAddBooking\(room\.roomId, day\)/);
-  assert.match(calendar, /onPointerDown=\{\(event\) =>/);
+  assert.match(calendar, /onPointerDown=\{handleTimelinePointerDown\}/);
   assert.match(calendar, /onPointerMove=\{handleSelectionPointerMove\}/);
   assert.match(calendar, /event\.pointerType === "touch"/);
-  assert.match(calendar, /selectionContainsNight\(room\.roomId, dayIndex\)/);
+  assert.match(calendar, /handleSelectionPointerDown\(event, emptyCell, roomIndex, dayIndex\)/);
+  assert.match(calendar, /nightIsUnavailable\(roomId, dayIndex\)/);
+  assert.match(calendar, /\{selectionGhostElements\}/);
+  assert.match(calendar, /beginMove\(event, booking\)/);
   assert.match(calendar, /roomIndexAtPointer\(event\.clientY\)/);
   assert.match(calendar, /startRoomIndex/);
   assert.match(calendar, /clampSelectionRoomIndex/);

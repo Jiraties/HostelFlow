@@ -1,3 +1,7 @@
+import CalendarMoveDialog from "../features/bookings/CalendarMoveDialog";
+import { useCalendarRoomMove } from "../hooks/useCalendarRoomMove";
+import type { MovePeriod, MoveRoom } from "../helpers/calendarRoomMove";
+import { bangkokStayDate } from "../helpers/checkoutNights";
 import MotionDropdown from "../components/MotionDropdown";
 import MonthPickerPanel from "../components/MonthPickerPanel";
 import ConfirmationModal from "../components/ConfirmationModal.tsx";
@@ -64,6 +68,7 @@ import { platformOptions } from "../helpers/options";
 import "./Calendar.css";
 
 type CalendarBooking = {
+  move?: MovePeriod;
   name: string;
   from: Date;
   to: Date;
@@ -73,8 +78,7 @@ type CalendarBooking = {
   isUnpaid: boolean;
 };
 
-type Room = {
-  roomId: string;
+type Room = MoveRoom & {
   bookings: CalendarBooking[];
   blocks?: CalendarRoomBlock[];
   extraSaleAnnotations?: CalendarExtraSaleAnnotation[];
@@ -198,13 +202,14 @@ const monthLabelFormatter = new Intl.DateTimeFormat("en-GB", {
 const getDateInMonth = (year: number, month: number) =>
   new Date(year, month + 1, 0).getDate();
 
-const startOfCalendarDay = (date: Date) =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate());
+// Project API timestamps onto the same date keys used by room availability.
+const calendarDate = (value: Date | string) =>
+  new Date(`${bangkokStayDate(value)}T00:00:00`);
 
 const Calendar = () => {
   usePageTitle("HostelFlow · ปฏิทิน");
   const { user, login } = useAuth();
-  const today = new Date();
+  const today = calendarDate(new Date());
   const calendarColorMode = user?.settings.calendarColorMode || "status";
   const calendarDensity = user?.settings.calendarDensity || "comfortable";
   const calendarLegend = [
@@ -315,6 +320,14 @@ const Calendar = () => {
 
   const [rooms, setRooms] = useState<Room[]>([]);
 
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [loadedMonthKey, setLoadedMonthKey] = useState("");
+  const calendarRequestIdRef = useRef(0);
+  const activeMonthKey = calendarQueryKey(year, month);
+  const { beginMove, attachBar, preview, pending, close: closeMove, complete: completeMove, suppressClickRef } =
+    useCalendarRoomMove(rooms, !calendarLoading && loadedMonthKey === activeMonthKey);
+  const businessDay = formatLocalDate(today);
+
   const selectionDates = (selection: CalendarSelection) => {
     const startIndex = Math.min(selection.startIndex, selection.endIndex);
     const endIndex = Math.max(selection.startIndex, selection.endIndex);
@@ -343,8 +356,8 @@ const Calendar = () => {
     if (!room) return true;
 
     return [...room.bookings, ...(room.blocks || [])].some((item) => {
-      const from = startOfCalendarDay(new Date(item.from));
-      const to = startOfCalendarDay(new Date(item.to));
+      const from = calendarDate(item.from);
+      const to = calendarDate(item.to);
       return from < nextDay && to > day;
     });
   };
@@ -610,15 +623,15 @@ const Calendar = () => {
     const nextRoomGridRows: number[] = [];
     let roomTypeSeparatorCount = 0;
 
-    const monthStart = startOfCalendarDay(new Date(year, month, 1));
-    const monthEnd = startOfCalendarDay(new Date(year, month + 1, 1));
+    const monthStart = new Date(year, month, 1);
+    const monthEnd = new Date(year, month + 1, 1);
 
     const getVisibleRangePosition = (
       fromValue: string | Date,
       toValue: string | Date,
     ) => {
-      const from = startOfCalendarDay(new Date(fromValue));
-      const to = startOfCalendarDay(new Date(toValue));
+      const from = calendarDate(fromValue);
+      const to = calendarDate(toValue);
       if (to <= monthStart || from >= monthEnd) return null;
 
       const visibleStart = from < monthStart ? monthStart : from;
@@ -864,13 +877,26 @@ const Calendar = () => {
         const showStatusChip = position.span >= minStatusChipSpan;
         const showNightsPill = position.span >= minNightsPillSpan;
 
+        const movable = booking.move && formatLocalDate(monthEnd) > businessDay &&
+          booking.move.to > businessDay &&
+          bangkokStayDate(booking.to) > businessDay;
         nextMergedBookingBlocks.push(
           <div
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.currentTarget.click();
+              }
+            }}
+            data-movable={movable || undefined}
+            onPointerDown={movable ? (event) => beginMove(event, booking) : undefined}
             className={`timeline__item timeline__bookedRoomItem${
               booking.isUnpaid ? " timeline__bookedRoomItem--unpaid" : ""
             }`}
             data-booking-id={booking.bookingId}
-            title={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน)`}
+            title={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน)${movable ? " · ลากขึ้นหรือลงเพื่อย้ายห้อง" : ""}`}
             style={{
               gridColumn: `${position.startingDate + 2} / span ${position.span}`,
               gridRow,
@@ -910,6 +936,8 @@ const Calendar = () => {
       roomGridRows: nextRoomGridRows,
     };
   }, [
+    beginMove,
+    businessDay,
     calendarColorMode,
     calendarDensity,
     dateFormat,
@@ -1034,6 +1062,10 @@ const Calendar = () => {
   };
 
   const handleTimelineClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.detail && suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     const target = event.target as HTMLElement;
     const bookingEl = target.closest<HTMLElement>("[data-booking-id]");
     if (bookingEl?.dataset.bookingId) {
@@ -1244,10 +1276,6 @@ const Calendar = () => {
     );
   }, [selectionChooser]);
 
-  const [calendarLoading, setCalendarLoading] = useState(true);
-  const [loadedMonthKey, setLoadedMonthKey] = useState("");
-  const calendarRequestIdRef = useRef(0);
-  const activeMonthKey = calendarQueryKey(year, month);
   const activeMonthLabel = useMemo(
     () => monthLabelFormatter.format(new Date(year, month, 1)),
     [month, year],
@@ -1316,7 +1344,7 @@ const Calendar = () => {
         }
       }
     },
-    [activeMonthKey, month, setLastUpdated, setRooms, year],
+    [activeMonthKey, month, setLastUpdated, setRooms, setCalendarLoading, setLoadedMonthKey, year],
   );
 
   const refreshRooms = useCallback(() => {
@@ -1329,6 +1357,10 @@ const Calendar = () => {
       getApiErrorMessage(err, "ไม่สามารถโหลดตารางห้องได้ กรุณาลองใหม่อีกครั้ง"),
     );
   }, []);
+
+  const refreshAfterMove = useCallback(() => {
+    return refreshRooms().catch(showCalendarLoadError);
+  }, [refreshRooms, showCalendarLoadError]);
 
   const refreshAfterCalendarMutation = (range?: { from: Date | string; to: Date | string } | null) => {
     invalidateCalendarQueries(range);
@@ -1349,7 +1381,7 @@ const Calendar = () => {
   const isfirstRun = useRef(true);
   useEffect(() => {
     const el = timelineRef.current;
-    if (!el) return;
+    if (!el || loadedMonthKey !== activeMonthKey || targetDateParts) return;
 
     const todayEl = el.querySelector(`[data-day="${todayIndex}"]`);
     if (!todayEl) return;
@@ -1359,7 +1391,7 @@ const Calendar = () => {
       inline: "start",
     });
     isfirstRun.current = false;
-  }, [month, todayIndex, year]);
+  }, [activeMonthKey, loadedMonthKey, targetDateParts, todayIndex]);
 
   useEffect(() => {
     if (!targetDateParts) return;
@@ -1453,6 +1485,10 @@ const Calendar = () => {
       <p className="calendar__searchAnnouncement" aria-live="polite">
         {searchAnnouncement}
       </p>
+      <CalendarMoveDialog
+        move={pending} rooms={rooms} gridRows={roomGridRows}
+        onClose={closeMove} onSaved={completeMove} refresh={refreshAfterMove}
+      />
       <ModalRoot
         open={!!viewBookingBooking}
         onClose={() => setViewBookingBooking(null)}
@@ -1758,6 +1794,7 @@ const Calendar = () => {
               gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
               gridTemplateRows: timelineGridRows.join(" "),
             }}
+            onPointerDownCapture={() => { suppressClickRef.current = false; }}
             onPointerDown={handleTimelinePointerDown}
             onClick={handleTimelineClick}
           >
@@ -1775,6 +1812,34 @@ const Calendar = () => {
             {mergedBookingBlocks}
             {roomBlockElements}
             {selectionGhostElements}
+            {preview && (() => {
+              const { move, targetRow, sourceRow, conflict } = preview;
+              const start = calendarDayMeta.findIndex(({ dateKey }) => dateKey >= move.earliest);
+              const end = calendarDayMeta.findIndex(({ dateKey }) => dateKey >= move.to);
+              const gridColumn = `${start + 2} / ${end < 0 ? -1 : end + 2}`;
+              const span = (end < 0 ? calendarDayMeta.length : end) - start;
+              return (
+                <div ref={attachBar} aria-hidden="true"
+                  className="timeline__item timeline__bookedRoomItem timeline__moveTarget"
+                  data-conflict={conflict}
+                  style={{
+                    gridColumn,
+                    gridRow: `${roomGridRows[sourceRow]} / span 1`,
+                    backgroundColor: conflict ? "var(--red)" : preview.color,
+                  }}>
+                  <p className="timeline__itemText">
+                    <span className="timeline__bookingName">
+                      {conflict && span < 3 ? "ไม่ว่าง" : preview.name}
+                    </span>
+                    {span >= 3 && targetRow >= 0 && (
+                      <span className="timeline__statusChip">
+                        {conflict ? "ไม่ว่าง" : formatShortRoomName(move.target)}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

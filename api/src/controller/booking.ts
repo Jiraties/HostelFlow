@@ -2731,6 +2731,7 @@ export const checkOut = async (req: Request, res: Response) => {
 };
 
 type CalendarBooking = {
+  move?: { revision: number; from: string; to: string };
   name: string;
   from: Date;
   to: Date;
@@ -2742,6 +2743,8 @@ type CalendarBooking = {
 
 type Room = {
   roomId: string;
+  category: "private" | "dorm";
+  capacity: number;
   bookings: CalendarBooking[];
   blocks: {
     blockId: string;
@@ -2788,6 +2791,8 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
 
     const rooms: Room[] = activeRoomInventory().map((room) => ({
       roomId: room.id,
+      category: room.category,
+      capacity: room.capacity,
       bookings: [],
       blocks: [],
       extraSaleAnnotations: [],
@@ -2852,9 +2857,20 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
 
         if (effectiveStayEnd <= new Date(slice.from)) return;
 
+        // A source change can split a physical assignment into multiple calendar bars.
+        const stay = booking.roomStays[slice.stayIndex];
+        const move = !booking.voided && ["booked", "checkedIn"].includes(booking.status)
+          ? {
+              revision: booking.revision ?? 0,
+              from: roomAssignmentDateKey(stay.from),
+              to: roomAssignmentDateKey(stay.to),
+            }
+          : undefined;
+
         slice.roomIds.forEach((roomId) => {
           const roomWithMatchingId = rooms.find((room) => room.roomId === roomId);
           roomWithMatchingId?.bookings.push({
+            move,
             name: booking.name,
             platformId: slice.platformId,
             bookingId: booking.bookingId,

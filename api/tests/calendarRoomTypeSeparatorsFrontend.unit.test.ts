@@ -11,7 +11,7 @@ const calendarSource = readFileSync(
 test("calendar booking blocks use separator-aware room grid rows", () => {
   assert.match(
     calendarSource,
-    /const gridRow = `\$\{roomGridRows\[group\.roomIndexes\[0\]\]\} \/ span \$\{/,
+    /const gridRow = `\$\{nextRoomGridRows\[group\.roomIndexes\[0\]\]\} \/ span \$\{/,
   );
   assert.doesNotMatch(
     calendarSource,
@@ -22,6 +22,6 @@ test("calendar booking blocks use separator-aware room grid rows", () => {
 test("merged multi-room blocks stop when a separator breaks row adjacency", () => {
   assert.match(
     calendarSource,
-    /roomGridRows\[item\.roomIndex\] === roomGridRows\[previousRoomIndex\] \+ 1/,
+    /nextRoomGridRows\[item\.roomIndex\] ===\s+nextRoomGridRows\[previousRoomIndex\] \+ 1/,
   );
 });

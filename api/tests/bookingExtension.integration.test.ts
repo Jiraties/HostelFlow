@@ -1043,6 +1043,33 @@ test("transaction failure before activity insert leaves no partial extension", a
   assert.equal(await Activity.countDocuments({ action: "EXTEND_BOOKING" }), 0);
 });
 
+test("calendar room move preserves extension terms and charges across both source bars", async () => {
+  const bookingId = "DEMO-CALENDAR-MOVE";
+  await bookingFixture({ bookingId });
+  const extension = response();
+  await controller.extendBooking(request({ bookingId, body: extensionBody() }), extension as any);
+  assert.equal(extension.statusCode, 200);
+  const before = (await Booking.findOne({ bookingId }).lean())!;
+  const result = response();
+  await controller.manageRoomStays(request({
+    bookingId,
+    method: "PATCH",
+    url: `/bookings/manageRoomStays/${bookingId}`,
+    body: {
+      expectedRevision: before.revision,
+      roomStays: [{ from: localDate(), to: localDate(3), roomIds: ["Window"] }],
+    },
+  }), result as any);
+  assert.equal(result.statusCode, 200);
+  const after = (await Booking.findOne({ bookingId }).lean())!;
+  assert.equal(after.revision, before.revision + 1);
+  assert.deepEqual(after.roomStays[0].roomIds, ["Window"]);
+  assert.deepEqual(after.checkIn, before.checkIn);
+  assert.deepEqual(after.checkOut, before.checkOut);
+  assert.deepEqual(after.commercialSegments, before.commercialSegments);
+  assert.deepEqual(after.transactions, before.transactions);
+});
+
 test("calendar and daily revenue split the extension without a false arrival", async () => {
   await bookingFixture({ bookingId: "EXT-REPORT" });
   const extensionResponse = response();
@@ -1090,6 +1117,11 @@ test("calendar and daily revenue split the extension without a false arrival", a
     (event: any) => event.bookingId === "EXT-REPORT",
   );
   assert.deepEqual(events.map((event: any) => event.platformId), ["BOOK", "WALK"]);
+  assert.equal(balcony.category, "private");
+  assert.equal(balcony.capacity, 2);
+  for (const event of events) {
+    assert.deepEqual(event.move, { from: localDate(), to: localDate(3), revision: stored.revision });
+  }
 
   const searchResponse = response();
   await controller.getMasterBookings(
