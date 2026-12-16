@@ -8,6 +8,7 @@ export type RoomMove = MovePeriod & {
   source: string;
   target: string;
   earliest: string;
+  swap?: MovePeriod & { bookingId: string };
 };
 export type MoveRoom = {
   roomId: string;
@@ -17,6 +18,20 @@ export type MoveRoom = {
 
 const sameRooms = (a: string[], b: string[]) =>
   a.length === b.length && a.every((id) => b.includes(id));
+
+// Only bypass review when the bar represents the entire booking and the
+// destination can be assessed for every night in the displayed month.
+export function canMoveImmediately(
+  bar: { singleAssignment?: boolean; status: string; from: string | Date; to: string | Date },
+  move: RoomMove, source: MoveRoom, target: MoveRoom, conflict: boolean,
+) {
+  return bar.singleAssignment === true && bar.status === "booked" &&
+    !move.swap && !conflict && move.source !== move.target &&
+    source.category === target.category && source.capacity === target.capacity &&
+    move.earliest === move.from && bangkokStayDate(bar.from) === move.from &&
+    bangkokStayDate(bar.to) === move.to &&
+    move.from.slice(0, 7) === new Date(Date.parse(move.to) - 86400000).toISOString().slice(0, 7);
+}
 
 // Only offer a group translation when the physical rows form a contiguous
 // block on both sides. The grabbed row stays directly under the pointer.

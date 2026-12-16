@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import toast from "react-hot-toast";
 import { calendarDragHasMoved } from "../helpers/calendarSelection";
 import { bangkokStayDate } from "../helpers/checkoutNights";
-import type { MovePeriod, RoomMove } from "../helpers/calendarRoomMove";
+import { swapTargetAt } from "../helpers/calendarSwap";
+import { canMoveImmediately, type MovePeriod, type MoveRoom, type RoomMove } from "../helpers/calendarRoomMove";
 
 type Range = { from: string | Date; to: string | Date };
-type Row = {
-  roomId: string;
-  bookings: (Range & { bookingId: string; name: string; move?: MovePeriod })[];
+type Row = MoveRoom & {
+  bookings: (Range & { bookingId: string; name: string; status: string; singleAssignment?: boolean; move?: MovePeriod })[];
   blocks?: Range[];
 };
 
@@ -31,10 +31,12 @@ function findVerticalScrollContainer(wrapper: HTMLElement): HTMLElement {
   return (document.scrollingElement as HTMLElement | null) ?? wrapper;
 }
 
-export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
+export function useCalendarRoomMove(
+  rooms: Row[], enabled: boolean, saveImmediate: (move: RoomMove, name: string) => Promise<void>,
+) {
   const [preview, setPreview] = useState<{
     move: RoomMove; sourceRow: number; targetRow: number; conflict: boolean;
-    name: string; color: string;
+    name: string; color: string; suggestSwap: boolean;
   } | null>(null);
   // Move the lifted bar without rendering the whole calendar for every pixel.
   const floating = useRef<HTMLDivElement | null>(null);
@@ -197,7 +199,12 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     let frame = 0;
     let lastTick = 0;
     let lastRow = -1;
+    let lastHit: Row["bookings"][number] | undefined;
+    let lastDate: string | undefined;
+    const days = Array.from(timeline.querySelectorAll<HTMLElement>("[data-swap-day]"))
+      .map(day => ({ date: day.dataset.swapDay, left: day.offsetLeft, right: day.offsetLeft + day.offsetWidth }));
     let candidate: RoomMove | null = null;
+    let immediate = false;
     let pointer = { clientX: x, clientY: y };
 
     const restore = () => {
@@ -252,7 +259,8 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
       // Clamp Y to the visible timeline viewport while dragging so edge auto-scrolling
       // keeps the lifted bar visible instead of disappearing at the screen edge.
       const effectiveY = Math.max(visibleTop + 1, Math.min(visibleBottom - 1, clientY));
-      const timelineTop = timeline.getBoundingClientRect().top;
+      const { top: timelineTop, left: timelineLeft } = timeline.getBoundingClientRect();
+      const labelRight = labels[0].getBoundingClientRect().right;
       const localY = effectiveY - timelineTop;
       const targetRow = rowAtLocalY(localY);
 
@@ -266,26 +274,42 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
         floating.current.style.transform = `translate3d(0, ${dy}px, 0)`;
       }
 
-      if (targetRow === lastRow) return;
+      // Horizontal movement selects a guest on a busy row, never a new date.
+      const row = rooms[targetRow];
+      const localX = clientX - timelineLeft;
+      const date = clientX >= labelRight
+        ? days.find(day => localX >= day.left && localX < day.right)?.date
+        : undefined;
+      if (targetRow === lastRow && date === lastDate) return;
+      lastDate = date;
+      const hit = row && targetRow !== sourceRow
+        ? swapTargetAt(row, bar.bookingId, earliest, period.to, date)
+        : undefined;
+      if (targetRow === lastRow && hit === lastHit) return;
+      lastHit = hit;
       labels[lastRow]?.classList.remove("timeline__dropRow");
       lastRow = targetRow;
       candidate = null;
       if (targetRow < 0) {
         // Carry across separators without advertising a destination.
-        setPreview((current) => current && { ...current, targetRow, conflict: false });
+        setPreview((current) => current && { ...current, targetRow, conflict: false, suggestSwap: false });
         return;
       }
       labels[targetRow].classList.add("timeline__dropRow");
 
-      const row = rooms[targetRow];
       const overlaps = (range: Range) =>
         bangkokStayDate(range.from) < period.to && earliest < bangkokStayDate(range.to);
       const duplicate = row.bookings.some((b) => b.bookingId === bar.bookingId && overlaps(b));
       const conflict = targetRow !== sourceRow && (row.bookings.some(overlaps) || !!row.blocks?.some(overlaps));
-      const move = { ...period, earliest, source, target: row.roomId, bookingId: bar.bookingId };
-      setPreview({ move, targetRow, sourceRow, conflict, name: bar.name, color: barColor });
+      const swap = hit?.move && !duplicate ? { ...hit.move, bookingId: hit.bookingId } : undefined;
+      const suggestSwap = conflict && !swap && !duplicate && row.bookings.some(b => b.move && overlaps(b));
+      const move = { ...period, earliest, source, target: row.roomId, bookingId: bar.bookingId, swap };
+      setPreview({ move, targetRow, sourceRow, conflict: conflict && !swap, suggestSwap, name: bar.name, color: barColor });
       // The monthly calendar is a hint only. Check the entire period on drop.
-      if (targetRow !== sourceRow && !duplicate) candidate = move;
+      if (targetRow !== sourceRow && !duplicate) {
+        candidate = move;
+        immediate = canMoveImmediately(bar, move, rooms[sourceRow], row, conflict);
+      }
     };
 
     const tick = (now: number) => {
@@ -363,7 +387,11 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
         update(true);
         if (candidate) {
           held.current = { release: restore };
-          setPending(candidate);
+          if (immediate) {
+            void saveImmediate(candidate, bar.name).finally(release);
+          } else {
+            setPending(candidate);
+          }
         }
         // Prevent the browser from scrolling back to the offscreen source bar on release/modal open.
         const keepScroll = () => {
@@ -382,7 +410,7 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") finish();
     }, options);
-  }, [rooms, enabled, release]);
+  }, [rooms, enabled, release, saveImmediate]);
 
   return { beginMove, rejectMove, attachBar, attachGroupBar, preview, pending, close, complete, suppressClickRef };
 }

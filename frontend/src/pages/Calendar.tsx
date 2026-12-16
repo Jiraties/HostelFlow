@@ -1,3 +1,6 @@
+import { useImmediateRoomMove } from "../hooks/useImmediateRoomMove";
+import { useRoomSwap } from "../hooks/useRoomSwap";
+import { projectSwapBar } from "../helpers/calendarSwap";
 import CalendarMoveDialog from "../features/bookings/CalendarMoveDialog";
 import { useCalendarRoomMove } from "../hooks/useCalendarRoomMove";
 import { getImmovableReason, type MovePeriod, type MoveRoom } from "../helpers/calendarRoomMove";
@@ -68,6 +71,8 @@ import { platformOptions } from "../helpers/options";
 import "./Calendar.css";
 
 type CalendarBooking = {
+  singleAssignment?: boolean;
+  swapDisplay?: "original" | "retained" | "changed";
   move?: MovePeriod;
   name: string;
   from: Date;
@@ -324,8 +329,80 @@ const Calendar = () => {
   const [loadedMonthKey, setLoadedMonthKey] = useState("");
   const calendarRequestIdRef = useRef(0);
   const activeMonthKey = calendarQueryKey(year, month);
+  const getRooms = useCallback(
+    async (options: { force?: boolean } = {}) => {
+      const { force = false } = options;
+      const cacheKey = activeMonthKey;
+      const requestId = ++calendarRequestIdRef.current;
+
+      if (!force) {
+        const cached = peekCachedQuery<typeof rooms>(cacheKey, 30_000);
+        if (cached) {
+          setRooms(cached.data);
+          setLoadedMonthKey(cacheKey);
+          setLastUpdated(new Date(cached.fetchedAt));
+          if (cached.isFresh) {
+            setCalendarLoading(false);
+            return;
+          }
+        }
+      }
+
+      setCalendarLoading(true);
+      try {
+        const data = await fetchCachedQuery(
+          cacheKey,
+          async () => {
+            const response = await axios.get(
+              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
+              { withCredentials: true },
+            );
+            return response.data;
+          },
+          { ttlMs: 30_000, force },
+        );
+
+        if (requestId !== calendarRequestIdRef.current) {
+          return;
+        }
+        setRooms(data);
+        setLoadedMonthKey(cacheKey);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (axios.isCancel(err) || requestId !== calendarRequestIdRef.current) return;
+        throw err;
+      } finally {
+        if (requestId === calendarRequestIdRef.current) {
+          setCalendarLoading(false);
+        }
+      }
+    },
+    [activeMonthKey, month, setLastUpdated, setRooms, setCalendarLoading, setLoadedMonthKey, year],
+  );
+
+  const refreshRooms = useCallback(() => {
+    invalidateOperationalCaches();
+    return getRooms({ force: true });
+  }, [getRooms]);
+
+  const showCalendarLoadError = useCallback((err: unknown) => {
+    toast.error(
+      getApiErrorMessage(err, "ไม่สามารถโหลดตารางห้องได้ กรุณาลองใหม่อีกครั้ง"),
+    );
+  }, []);
+
+  const refreshAfterMove = useCallback(() => {
+    return refreshRooms().catch(showCalendarLoadError);
+  }, [refreshRooms, showCalendarLoadError]);
+
+  const { saving: savingMove, saveImmediate } = useImmediateRoomMove(refreshAfterMove);
   const { beginMove, rejectMove, attachBar, attachGroupBar, preview, pending, close: closeMove, complete: completeMove, suppressClickRef } =
-    useCalendarRoomMove(rooms, !calendarLoading && loadedMonthKey === activeMonthKey);
+    useCalendarRoomMove(rooms, !savingMove && !calendarLoading && loadedMonthKey === activeMonthKey, saveImmediate);
+  const swapState = useRoomSwap(
+    pending ?? (preview && preview.targetRow >= 0 ? preview.move : null), Boolean(pending),
+  );
+  const swapOption = swapState.option;
+  const swapAnchor = swapOption ? (pending ?? preview?.move)?.bookingId : undefined;
   const [modalMovePreview, setModalMovePreview] = useState<{
     roomIds: string[];
     effective: string;
@@ -578,6 +655,7 @@ const Calendar = () => {
             className="timeline__item timeline__dateItem"
             key={i}
             data-day={i}
+            data-swap-day={formatLocalDate(day)}
             style={{ gridRow: 1 }}
           >
             <p style={i === todayIndex ? { color: "var(--calendar-today-color)" } : undefined}>
@@ -721,23 +799,32 @@ const Calendar = () => {
         </div>,
       );
 
-      room.bookings.forEach((booking: CalendarBooking) => {
+      const addBar = (booking: CalendarBooking, row: number) => {
         const position = getVisibleRangePosition(booking.from, booking.to);
         if (!position) return;
-
         const segmentKey = [
-          booking.bookingId,
-          position.from.getTime(),
-          position.to.getTime(),
+          booking.bookingId, position.from.getTime(), position.to.getTime(),
+          // Preserve the original DOM node and its pointer capture throughout hover.
+          booking.swapDisplay === "original" ? "" : booking.swapDisplay ?? "",
         ].join("::");
+        const entries = bookingBlocksBySegment.get(segmentKey) ?? [];
+        entries.push({ booking, roomIndex: row, position });
+        bookingBlocksBySegment.set(segmentKey, entries);
+      };
 
-        const existing = bookingBlocksBySegment.get(segmentKey);
-        if (existing) {
-          existing.push({ booking, roomIndex, position });
-        } else {
-          bookingBlocksBySegment.set(segmentKey, [
-            { booking, roomIndex, position },
-          ]);
+      room.bookings.forEach((booking: CalendarBooking) => {
+        const person = swapOption?.people.find(p => p.bookingId === booking.bookingId);
+        if (!person) {
+          addBar(booking, roomIndex);
+          return;
+        }
+        addBar({ ...booking, swapDisplay: "original" }, roomIndex);
+        for (const piece of projectSwapBar(room.roomId, booking, person.legs)) {
+          const row = rooms.findIndex(r => r.roomId === piece.roomId);
+          if (row >= 0) addBar({
+            ...booking, from: new Date(piece.from), to: new Date(piece.to),
+            swapDisplay: piece.changed ? "changed" : "retained",
+          }, row);
         }
       });
 
@@ -891,7 +978,7 @@ const Calendar = () => {
         nextMergedBookingBlocks.push(
           <div
             role="button"
-            tabIndex={0}
+            tabIndex={booking.swapDisplay ? -1 : 0}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
@@ -899,6 +986,9 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
+            data-swap-display={booking.swapDisplay}
+            data-move-preview={booking.swapDisplay === "changed" && booking.bookingId === swapAnchor || undefined}
+            aria-hidden={booking.swapDisplay ? true : undefined}
             onPointerDown={
               movable
                 ? (event) => beginMove(event, booking)
@@ -926,6 +1016,9 @@ const Calendar = () => {
             key={`${segmentKey}-${groupIndex}`}
           >
             <p className="timeline__itemText">
+              {booking.swapDisplay === "changed" && (
+                <i className="bx bx-arrow-right-left timeline__swapIcon" aria-hidden="true" />
+              )}
               <span className="timeline__bookingName">{booking.name}</span>
               {showStatusChip && (
                 <span className="timeline__statusChip">
@@ -951,6 +1044,8 @@ const Calendar = () => {
     };
   }, [
     beginMove,
+    swapOption,
+    swapAnchor,
     rejectMove,
     businessDay,
     calendarColorMode,
@@ -1311,72 +1406,6 @@ const Calendar = () => {
     );
   }, []);
 
-  const getRooms = useCallback(
-    async (options: { force?: boolean } = {}) => {
-      const { force = false } = options;
-      const cacheKey = activeMonthKey;
-      const requestId = ++calendarRequestIdRef.current;
-
-      if (!force) {
-        const cached = peekCachedQuery<typeof rooms>(cacheKey, 30_000);
-        if (cached) {
-          setRooms(cached.data);
-          setLoadedMonthKey(cacheKey);
-          setLastUpdated(new Date(cached.fetchedAt));
-          if (cached.isFresh) {
-            setCalendarLoading(false);
-            return;
-          }
-        }
-      }
-
-      setCalendarLoading(true);
-      try {
-        const data = await fetchCachedQuery(
-          cacheKey,
-          async () => {
-            const response = await axios.get(
-              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
-              { withCredentials: true },
-            );
-            return response.data;
-          },
-          { ttlMs: 30_000, force },
-        );
-
-        if (requestId !== calendarRequestIdRef.current) {
-          return;
-        }
-        setRooms(data);
-        setLoadedMonthKey(cacheKey);
-        setLastUpdated(new Date());
-      } catch (err) {
-        if (axios.isCancel(err) || requestId !== calendarRequestIdRef.current) return;
-        throw err;
-      } finally {
-        if (requestId === calendarRequestIdRef.current) {
-          setCalendarLoading(false);
-        }
-      }
-    },
-    [activeMonthKey, month, setLastUpdated, setRooms, setCalendarLoading, setLoadedMonthKey, year],
-  );
-
-  const refreshRooms = useCallback(() => {
-    invalidateOperationalCaches();
-    return getRooms({ force: true });
-  }, [getRooms]);
-
-  const showCalendarLoadError = useCallback((err: unknown) => {
-    toast.error(
-      getApiErrorMessage(err, "ไม่สามารถโหลดตารางห้องได้ กรุณาลองใหม่อีกครั้ง"),
-    );
-  }, []);
-
-  const refreshAfterMove = useCallback(() => {
-    return refreshRooms().catch(showCalendarLoadError);
-  }, [refreshRooms, showCalendarLoadError]);
-
   const refreshAfterCalendarMutation = (range?: { from: Date | string; to: Date | string } | null) => {
     invalidateCalendarQueries(range);
     getRooms({ force: true }).catch(showCalendarLoadError);
@@ -1532,7 +1561,8 @@ const Calendar = () => {
         {searchAnnouncement}
       </p>
       <CalendarMoveDialog
-        move={pending} rooms={rooms} gridRows={roomGridRows}
+        swapState={swapState} move={pending} rooms={rooms} gridRows={roomGridRows}
+        suggestSwap={preview?.suggestSwap}
         displayedMonthEnd={formatLocalDate(new Date(year, month + 1, 1))}
         previewAnchorKey={
           modalMovePreview
@@ -1824,7 +1854,8 @@ const Calendar = () => {
       <div
         className="timeline__wrapper"
         ref={timelineRef}
-        aria-busy={calendarLoading || undefined}
+        aria-busy={calendarLoading || savingMove || undefined}
+        inert={savingMove}
         onPointerMove={handleSelectionPointerMove}
         onPointerUp={finishSelection}
         onPointerCancel={cancelSelection}
@@ -1867,7 +1898,7 @@ const Calendar = () => {
             {mergedBookingBlocks}
             {roomBlockElements}
             {selectionGhostElements}
-            {preview && (() => {
+            {preview && !swapOption && (() => {
               const { move, targetRow, sourceRow } = preview;
               const activeModalPreview = pending ? modalMovePreview : null;
               const previewRoomIds = activeModalPreview?.roomIds ?? [];
@@ -1876,7 +1907,7 @@ const Calendar = () => {
                 .filter((index) => index >= 0)
                 .sort((a, b) => a - b);
               const isGroupPreview = previewRowIndexes.length > 1;
-              const conflict = activeModalPreview?.conflict ?? preview.conflict;
+              const conflict = Boolean(swapState.error) || (activeModalPreview?.conflict ?? preview.conflict);
               const effectiveStart = activeModalPreview?.effective ?? move.earliest;
               const start = calendarDayMeta.findIndex(({ dateKey }) => dateKey >= effectiveStart);
               if (start < 0) return null;
@@ -1884,8 +1915,9 @@ const Calendar = () => {
               const gridColumn = `${start + 2} / ${end < 0 ? -1 : end + 2}`;
               const span = (end < 0 ? calendarDayMeta.length : end) - start;
               const isProposed = Boolean(pending);
-              const chipLabel = conflict
-                ? "ไม่ว่าง"
+              const isSwapChip = !swapState.error && Boolean(move.swap);
+              const chipLabel = swapState.error ? "สลับไม่ได้" : isSwapChip ? "สลับเตียง" : conflict
+                ? preview.suggestSwap && !pending ? "วางทับเพื่อสลับ" : "ไม่ว่าง"
                 : isGroupPreview
                   ? formatCompactRoomNames(previewRoomIds)
                   : formatShortRoomName(move.target);
@@ -1913,7 +1945,12 @@ const Calendar = () => {
                     </span>
                     {span >= 3 && (targetRow >= 0 || isGroupPreview) && (
                       <span className="timeline__statusChip">
-                        {isProposed && !conflict ? `→ ${chipLabel}` : chipLabel}
+                        {isSwapChip ? (
+                          <i className="bx bx-arrow-right-left timeline__swapIcon" aria-hidden="true" />
+                        ) : isProposed && !conflict ? (
+                          <i className="bx bx-arrow-right-stroke" aria-hidden="true" />
+                        ) : null}
+                        {chipLabel}
                       </span>
                     )}
                   </p>

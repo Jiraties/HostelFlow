@@ -1,3 +1,4 @@
+import { previewRoomSwap, saveRoomSwap } from "../controller/roomSwaps";
 import express from "express";
 import { getAnalytics } from "../controller/analytics";
 import {
@@ -110,6 +111,8 @@ bookingsRouter.get(
 );
 bookingsRouter.post("/:bookingId/status-corrections", correctStatus);
 bookingsRouter.patch("/checkOut/:bookingId", checkOut);
+bookingsRouter.post("/room-swaps/preview", previewRoomSwap);
+bookingsRouter.post("/room-swaps", saveRoomSwap);
 bookingsRouter.patch("/manageRoomStays/:bookingId", manageRoomStays);
 bookingsRouter.patch("/cancelBooking/:bookingId", cancelBooking);
 bookingsRouter.post("/:bookingId/no-show", markNoShow);

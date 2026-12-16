@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRoomMove, getImmovableReason, groupDestination, readMoveStays } from "../src/helpers/calendarRoomMove.ts";
+import { applyRoomMove, canMoveImmediately, getImmovableReason, groupDestination, readMoveStays } from "../src/helpers/calendarRoomMove.ts";
 import type { booking } from "../src/types/bookingTypes";
 
 const move = {
@@ -15,6 +15,25 @@ const move = {
 const current = { from: move.from, to: move.to, roomIds: ["A", "B"] };
 const later = { from: move.to, to: "2032-01-05", roomIds: ["D"] };
 const stays = [current, later];
+
+test("only a complete, unoccupied like-for-like move skips confirmation", () => {
+  const from = "2031-12-30", to = "2032-01-01";
+  const request = { ...move, from, earliest: from, to };
+  const bar = { singleAssignment: true, status: "booked", from, to };
+  const source = { roomId: "A", category: "dorm" as const, capacity: 1 };
+  const target = { ...source, roomId: "C" };
+  assert.equal(canMoveImmediately(bar, request, source, target, false), true);
+  for (const change of [{ singleAssignment: false }, { singleAssignment: undefined },
+    { status: "checkedIn" }, { from: "2031-12-31" }]) {
+    assert.equal(canMoveImmediately({ ...bar, ...change }, request, source, target, false), false);
+  }
+  assert.equal(canMoveImmediately(bar, request, source, target, true), false);
+  assert.equal(canMoveImmediately(bar, request, source, { ...target, category: "private" }, false), false);
+  assert.equal(canMoveImmediately(bar, request, source, { ...target, capacity: 2 }, false), false);
+  assert.equal(canMoveImmediately(bar, { ...request, earliest: "2031-12-31" }, source, target, false), false);
+  assert.equal(canMoveImmediately(bar, { ...request, swap: request }, source, target, false), false);
+  assert.equal(canMoveImmediately({ ...bar, to: move.to }, { ...request, to: move.to }, source, target, false), false);
+});
 const record = {
   bookingId: move.bookingId,
   revision: 3,

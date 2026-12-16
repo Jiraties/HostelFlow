@@ -1,3 +1,4 @@
+import { previewRoomSwap, saveRoomSwap } from "../src/controller/roomSwaps";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import mongoose from "mongoose";
@@ -574,4 +575,199 @@ test("dashboard occupancy excludes every standalone block", async () => {
   assert.equal(releaseDay.occupiedCapacity, 0);
   assert.equal(dashboard.body.monthlyGrossRevenue, 0);
   assert.equal(dashboard.body.monthlyCollectedRevenue, 0);
+});
+
+
+const swapFixture = async (includeThird = true) => {
+  const day = (n: number) => localDate(n + 4);
+  const create = (bookingId: string, room: string, a: number, b: number) => Booking.create({
+    bookingId, name: bookingId, revision: 0, platformId: "WALK", status: "booked",
+    staffUsername: "demo", checkIn: day(a), checkOut: day(b), nights: b - a,
+    roomStays: [{ roomIds: [room], from: day(a), to: day(b) }],
+    transactions: [{ type: "roomCharge", amount: 100, paymentMethod: "Unpaid" }],
+  });
+  await create("TEST-A", "Siesta 1", 0, 5);
+  await create("TEST-B", "Siesta 2", 0, 2);
+  if (includeThird) await create("TEST-C", "Siesta 2", 2, 5);
+  return {
+    source: "Siesta 1", target: "Siesta 2", bookingId: "TEST-A", revision: 0, from: day(0), to: day(5),
+    swap: { bookingId: "TEST-B", from: day(0), to: day(2), revision: 0 },
+  };
+};
+
+async function swapCall(body: Record<string, unknown>, save = false) {
+  const res = response();
+  await (save ? saveRoomSwap : previewRoomSwap)(request({ body }), res);
+  return res;
+}
+
+test("room swap defaults to overlap, recommends avoiding a move, leaves third guest alone", async () => {
+  const body = await swapFixture();
+  const preview = await swapCall(body);
+  assert.equal(preview.statusCode, 200);
+  const [a, b] = preview.body.options;
+  assert.equal(a.mode, "overlap");
+  assert.equal(a.people.length, 2);
+  assert.deepEqual(a.people[0].newMoves, [body.swap.to]);
+  assert.equal(b.people.length, 3);
+  assert.equal(preview.body.recommended, "entire");
+  const before = await Booking.find().sort({ bookingId: 1 }).lean();
+  assert.equal((await swapCall({ ...body, token: a.token }, true)).statusCode, 200);
+  const after = await Booking.find().sort({ bookingId: 1 }).lean();
+  assert.deepEqual(after[0].roomStays.map(s => s.roomIds), [["Siesta 2"], ["Siesta 1"]]);
+  assert.deepEqual(after[1].roomStays[0].roomIds, ["Siesta 1"]);
+  assert.deepEqual(after[2], before[2]);
+  assert.deepEqual(after.map(r => r.transactions), before.map(r => r.transactions));
+  assert.deepEqual(after.map(r => r.checkIn), before.map(r => r.checkIn));
+  assert.deepEqual(after.map(r => r.checkOut), before.map(r => r.checkOut));
+});
+
+test("room swap rechecks the extra guest and rejects stale or replayed confirmations", async () => {
+  const body = await swapFixture();
+  const preview = await swapCall(body);
+  const token = preview.body.options[1].token;
+  await Booking.updateOne({ bookingId: "TEST-C" }, { $inc: { revision: 1 } });
+  assert.equal((await swapCall({ ...body, token }, true)).statusCode, 409);
+  assert.equal(await Activity.countDocuments(), 0);
+  assert.equal(await Booking.countDocuments({ revision: 0 }), 2);
+  const fresh = (await swapCall(body)).body.options[1].token;
+  const results = await Promise.all([1, 2].map(() => swapCall({ ...body, token: fresh }, true)));
+  assert.deepEqual(results.map(r => r.statusCode).sort(), [200, 409]);
+  const history = await Activity.find().lean();
+  assert.equal(history.length, 3);
+  assert.equal(new Set(history.map(h => (h.details as any).summary.swapId)).size, 1);
+  const rows = await Booking.find().sort({ bookingId: 1 }).lean();
+  assert.deepEqual(rows.map(r => r.roomStays.map(s => s.roomIds[0])), [["Siesta 2"], ["Siesta 1"], ["Siesta 1"]]);
+});
+
+test("room swap prefers a clean exchange, falls back to overlap when a block appears", async () => {
+  const body = await swapFixture(false);
+  const first = (await swapCall(body)).body.options;
+  assert.equal(first.length, 1);
+  assert.equal(first[0].mode, "entire");
+  await RoomBlock.create({ roomIds: [body.target], from: body.swap.to, to: body.to,
+    createdBy: "demo", reason: "Synthetic block" });
+  assert.equal((await swapCall({ ...body, token: first[0].token }, true)).statusCode, 409);
+  const second = (await swapCall(body)).body.options;
+  assert.equal(second.length, 1);
+  assert.equal(second[0].mode, "overlap");
+});
+
+test("room swap rolls back both bookings and audit when a later activity fails", async () => {
+  const body = await swapFixture();
+  const token = (await swapCall(body)).body.options[1].token;
+  const original = Activity.prototype.save;
+  let written = 0;
+  Activity.prototype.save = async function (this: any, ...args: any[]) {
+    if (++written === 2) throw new Error("Simulated audit failure");
+    return original.apply(this, args);
+  } as typeof original;
+  try {
+    assert.equal((await swapCall({ ...body, token }, true)).statusCode, 500);
+    assert.equal(written, 2);
+    assert.equal(await Booking.countDocuments({ revision: 0 }), 3);
+    assert.equal(await Activity.countDocuments(), 0);
+  } finally {
+    Activity.prototype.save = original;
+  }
+});
+
+test("room swap preserves the other bed and completed nights when scheduling a move", async () => {
+  const body = await swapFixture(false);
+  const start = localDate(-2);
+  await Booking.updateOne({ bookingId: body.bookingId }, { $set: {
+    status: "checkedIn", checkIn: start,
+    roomStays: [{ from: start, to: body.to, roomIds: [body.source, "Siesta 3"] }],
+  } });
+  const input = { ...body, from: start, effective: localDate(5) };
+  const preview = await swapCall(input);
+  assert.equal(preview.statusCode, 200);
+  assert.equal(preview.body.inHouse, true);
+  assert.equal((await swapCall({ ...input, token: preview.body.options[0].token }, true)).statusCode, 200);
+  const saved = (await Booking.findOne({ bookingId: body.bookingId }).lean())!;
+  assert.deepEqual(saved.roomStays.map(s => s.roomIds), [[body.source, "Siesta 3"], [body.target, "Siesta 3"]]);
+  assert.equal(saved.roomStays[0].to.getTime(), Date.parse(input.effective + "T00:00:00+07:00"));
+});
+
+test("room swap never includes another in-house guest in the alternative", async () => {
+  const body = await swapFixture();
+  await Booking.updateOne({ bookingId: "TEST-C" }, { $set: { status: "checkedIn" } });
+  const preview = await swapCall(body);
+  assert.equal(preview.body.options.length, 1);
+  assert.equal(preview.body.options[0].mode, "overlap");
+  assert.equal(preview.body.recommended, null);
+});
+
+test("room swap never splits a bystander to cover a longer stay, in either direction", async () => {
+  const body = await swapFixture();
+  const end = localDate(10);
+  await Booking.updateOne({ bookingId: "TEST-C" }, { $set: { checkOut: end, "roomStays.0.to": end } });
+  const reverse = { ...body.swap, source: body.target, target: body.source,
+    swap: { bookingId: body.bookingId, from: body.from, to: body.to, revision: 0 } };
+  for (const input of [body, reverse]) {
+    const preview = await swapCall(input);
+    assert.equal(preview.statusCode, 200);
+    assert.equal(preview.body.options.length, 1);
+    assert.equal(preview.body.recommended, null);
+    const [only] = preview.body.options;
+    assert.equal(only.mode, "overlap");
+    assert.deepEqual(only.people.map((p: { bookingId: string }) => p.bookingId),
+      [input.bookingId, input.swap.bookingId]);
+  }
+});
+
+test("a swap starting mid-stay discloses the transfer and keeps the picked pair first", async () => {
+  const body = await swapFixture();
+  const input = { ...body, swap: { ...body.swap, bookingId: "TEST-C", from: body.swap.to, to: body.to } };
+  const preview = await swapCall(input);
+  assert.equal(preview.statusCode, 200);
+  const [overlap, entire] = preview.body.options;
+  assert.deepEqual(overlap.people[0].newMoves, [body.swap.to]);
+  assert.deepEqual(entire.people[0].newMoves, []);
+  assert.deepEqual(entire.people.map((p: { bookingId: string }) => p.bookingId), ["TEST-A", "TEST-C", "TEST-B"]);
+  assert.equal(preview.body.recommended, "entire");
+});
+
+test("a clean direct swap is still available when overlap would add a sixth stay", async () => {
+  const body = await swapFixture(false);
+  const earlier = Array.from({ length: 4 }, (_, i) => ({
+    from: localDate(i), to: localDate(i + 1), roomIds: [`Siesta ${i + 3}`],
+  }));
+  await Booking.updateOne({ bookingId: body.bookingId }, { $set: {
+    checkIn: earlier[0].from, nights: 9,
+    roomStays: [...earlier, { from: body.from, to: body.to, roomIds: [body.source] }],
+  } });
+  const preview = await swapCall(body);
+  assert.equal(preview.statusCode, 200);
+  assert.equal(preview.body.options.length, 1);
+  const [choice] = preview.body.options;
+  assert.equal(choice.mode, "entire");
+  assert.equal((await swapCall({ ...body, token: choice.token }, true)).statusCode, 200);
+  const saved = (await Booking.findOne({ bookingId: body.bookingId }).lean())!;
+  assert.deepEqual(saved.roomStays.map(s => s.roomIds), [...earlier.map(s => s.roomIds), [body.target]]);
+});
+
+test("immediate room moves and undo require the last saved revision and an available bed", async () => {
+  const { bookingId, source, from, to } = await swapFixture(false);
+  const move = async (room: string, expectedRevision: number) => {
+    const res = response();
+    await bookingController.manageRoomStays(request({
+      params: { bookingId }, method: "PATCH", url: "/bookings/manageRoomStays/" + bookingId,
+      body: { expectedRevision, roomStays: [{ roomIds: [room], from, to }] },
+    }), res);
+    return res;
+  };
+  const first = await move("Siesta 3", 0);
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.booking.revision, 1);
+  assert.equal((await move(source, 0)).statusCode, 409);
+  const undo = await move(source, 1);
+  assert.equal(undo.statusCode, 200);
+  assert.deepEqual(undo.body.booking.roomStays[0].roomIds, [source]);
+  assert.equal((await move("Siesta 3", 2)).statusCode, 200);
+  await RoomBlock.create({ roomIds: [source], from, to, createdBy: "demo", reason: "Synthetic block" });
+  assert.equal((await move(source, 3)).statusCode, 409);
+  const saved = (await Booking.findOne({ bookingId }).lean())!;
+  assert.equal(saved.revision, 3);
+  assert.deepEqual(saved.roomStays[0].roomIds, ["Siesta 3"]);
 });

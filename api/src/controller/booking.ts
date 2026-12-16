@@ -1,3 +1,4 @@
+import { ROOM_BLOCKING_BOOKING_FILTER, buildBlockingRoomConflictQuery } from "../services/roomBookingAvailability";
 import { bookingReferenceError } from "../helpers/bookingReference";
 import { createOccupancySummaryCalculator, effectiveRoomStayEnd, occupiedCapacityOnDate } from "../helpers/occupancyHelpers";
 import { summarizeChannelMix } from "../helpers/channelMixHelpers";
@@ -203,15 +204,6 @@ const SENSITIVE_SETTLEMENT_TYPES: TransactionType[] = [
   "compensation",
   "paymentCorrection",
 ];
-const ROOM_BLOCKING_BOOKING_FILTER = {
-  voided: { $ne: true },
-  $or: [
-    { status: { $nin: ["cancelled", "checkedOut", "noShow"] as const } },
-    { "cancellation.roomReleaseStatus": "blocked" as const },
-    { "checkout.roomReleaseStatus": "blocked" as const },
-    { "resolution.roomReleaseStatus": "blocked" as const },
-  ],
-};
 const BUSINESS_TIME_ZONE = "Asia/Bangkok";
 const BANGKOK_UTC_OFFSET_HOURS = 7;
 const REVENUE_CHART_RANGES = ["mtd", "1m", "3m", "1y"] as const;
@@ -504,38 +496,6 @@ const roomStaysConflict = (
     getRoomStayRoomIds(incoming),
   ) &&
   assignmentRangesOverlap(existing, incoming);
-
-const buildRoomConflictQuery = (roomIds: string[], from: string | Date, to: string | Date) => ({
-  $or: [
-    {
-      roomStays: {
-        $elemMatch: {
-          roomIds: { $in: roomIds },
-          ...assignmentOverlapCandidates({ from, to }),
-        },
-      },
-    },
-    {
-      roomStays: {
-        $elemMatch: {
-          roomId: { $in: roomIds },
-          ...assignmentOverlapCandidates({ from, to }),
-        },
-      },
-    },
-  ],
-});
-
-const buildBlockingRoomConflictQuery = (
-  roomIds: string[],
-  from: string | Date,
-  to: string | Date,
-) => ({
-  $and: [
-    ROOM_BLOCKING_BOOKING_FILTER,
-    buildRoomConflictQuery(roomIds, from, to),
-  ],
-});
 
 const buildAnyRoomConflictQuery = (from: Date, to: Date) => ({
   roomStays: {
@@ -2731,6 +2691,7 @@ export const checkOut = async (req: Request, res: Response) => {
 };
 
 type CalendarBooking = {
+  singleAssignment: boolean;
   move?: { revision: number; from: string; to: string };
   name: string;
   from: Date;
@@ -2870,6 +2831,7 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
         slice.roomIds.forEach((roomId) => {
           const roomWithMatchingId = rooms.find((room) => room.roomId === roomId);
           roomWithMatchingId?.bookings.push({
+            singleAssignment: booking.roomStays.length === 1 && getRoomStayRoomIds(stay).length === 1,
             move,
             name: booking.name,
             platformId: slice.platformId,
