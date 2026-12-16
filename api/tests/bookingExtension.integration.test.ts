@@ -97,6 +97,7 @@ const bookingFixture = async ({
   checkOutOffset = 1,
   deposit = 0,
   withCommercialSegment = true,
+  midnight = "",
 }: {
   bookingId: string;
   roomId?: string;
@@ -106,11 +107,12 @@ const bookingFixture = async ({
   checkOutOffset?: number;
   deposit?: number;
   withCommercialSegment?: boolean;
+  midnight?: "" | "Z" | "+07:00";
 }) => {
   const segmentId = new mongoose.Types.ObjectId();
   const transactionId = new mongoose.Types.ObjectId();
-  const checkIn = new Date(`${localDate(checkInOffset)}T00:00:00`);
-  const checkOut = new Date(`${localDate(checkOutOffset)}T00:00:00`);
+  const checkIn = new Date(`${localDate(checkInOffset)}T00:00:00${midnight}`);
+  const checkOut = new Date(`${localDate(checkOutOffset)}T00:00:00${midnight}`);
   const transactions: any[] = [
     {
       _id: transactionId,
@@ -265,6 +267,54 @@ beforeEach(async () => {
       collection.deleteMany({}),
     ),
   );
+});
+
+for (const midnight of ["Z", "+07:00"] as const) {
+  for (const placement of ["after", "before", "legacy"] as const) {
+    test(`extension preserves ${midnight} midnight for ${placement} requests`, async () => {
+      const bookingId = "SYNTHETIC-DATE-BOUNDARY";
+      const before = placement === "before";
+      const original = await bookingFixture({
+        bookingId, midnight, checkInOffset: 4, checkOutOffset: 5,
+        status: before ? "booked" : "checkedIn",
+      });
+      const body = placement === "legacy"
+        ? extensionBody({ startOffset: 5, endOffset: 36 })
+        : { ...extensionBody(), placement, nights: before ? 1 : 31 };
+      const res = response();
+      await controller.extendBooking(request({ bookingId, body }), res as any);
+      assert.equal(res.statusCode, 200, res.body?.error);
+      const saved = await Booking.findOne({ bookingId }).lean();
+      assert.ok(saved);
+      const [first, second] = saved.commercialSegments;
+      const boundary = before ? original.checkIn : original.checkOut;
+      assert.equal(new Date(first.to).getTime(), boundary.getTime());
+      assert.equal(new Date(second.from).getTime(), boundary.getTime());
+      assert.equal(saved.nights, before ? 2 : 32);
+      assert.equal(saved.roomStays.length, 1);
+      assert.equal(saved.checkOut.getTime() - saved.checkIn.getTime(), saved.nights * 86400000);
+    });
+  }
+}
+
+test("mixed midnight formats are contiguous but a real gap still blocks extension", async () => {
+  for (const gap of [1, 0]) {
+    const bookingId = `SYNTHETIC-MIXED-${gap}`;
+    await bookingFixture({ bookingId, midnight: "Z", checkOutOffset: 3 });
+    const end = new Date(`${localDate(3 - gap)}T00:00:00+07:00`);
+    await Booking.updateOne({ bookingId }, { $set: {
+      "commercialSegments.0.to": end,
+      "roomStays.0.to": end,
+    } });
+    const res = response();
+    const body = { ...extensionBody({roomIds: ["Window"]}), placement: "after", nights: 1 };
+    await controller.extendBooking(request({ bookingId, body }), res as any);
+    assert.equal(res.statusCode, gap ? 409 : 200);
+    if (gap) assert.equal(res.body.error, "COMMERCIAL_HISTORY_INCOMPLETE");
+    const saved = await Booking.findOne({ bookingId }).lean();
+    assert.equal(saved?.revision, gap ? 0 : 1);
+    assert.equal(saved?.roomStays.length, gap ? 1 : 2);
+  }
 });
 
 test("future booking extends in the same room with mixed platform and one payment", async () => {

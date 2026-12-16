@@ -372,11 +372,6 @@ const ExtendBooking = ({
       );
     } catch (error) {
       if (axios.isAxiosError<{ message?: string }>(error)) {
-        if (error.response?.status === 409) {
-          throw new Error(
-            "ข้อมูล booking หรือห้องว่างเปลี่ยนระหว่างแก้ไข กรุณารีเฟรช booking แล้วลองใหม่",
-          );
-        }
         throw new Error(
           error.response?.data?.message || "ไม่สามารถเพิ่มคืนให้ booking ได้",
         );
