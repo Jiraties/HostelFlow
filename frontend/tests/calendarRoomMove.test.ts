@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRoomMove, groupDestination, readMoveStays } from "../src/helpers/calendarRoomMove.ts";
+import { applyRoomMove, getImmovableReason, groupDestination, readMoveStays } from "../src/helpers/calendarRoomMove.ts";
 import type { booking } from "../src/types/bookingTypes";
 
 const move = {
@@ -72,4 +72,32 @@ test("group alignment follows the grabbed bed and cannot wrap or span categories
   assert.equal(groupDestination(rooms, ["A", "B"], { ...move, target: "D" }, rows), null);
   assert.equal(groupDestination(rooms, ["A", "B"], { ...move, target: "E" }, rows), null);
   assert.equal(groupDestination(rooms, ["A", "B"], move, [2, 3, 4, 6, 7]), null);
+});
+
+test("immovable periods report clear reasons by status or past stay boundary", () => {
+  const activeMove = { from: "2031-12-30", to: "2032-01-03", revision: 1 };
+  assert.equal(
+    getImmovableReason({ status: "checkedIn", to: "2032-01-03", move: activeMove }, "2032-01-31", "2031-12-31"),
+    null,
+  );
+  assert.equal(
+    getImmovableReason({ status: "checkedOut", to: "2032-01-03" }, "2032-01-31", "2031-12-31"),
+    "ย้ายห้องไม่ได้ (เช็คเอาท์แล้ว)",
+  );
+  assert.equal(
+    getImmovableReason({ status: "cancelled", to: "2032-01-03" }, "2032-01-31", "2031-12-31"),
+    "ย้ายห้องไม่ได้ (ยกเลิกแล้ว)",
+  );
+  assert.equal(
+    getImmovableReason({ status: "noShow", to: "2032-01-03" }, "2032-01-31", "2031-12-31"),
+    "ย้ายห้องไม่ได้ (No-show)",
+  );
+  assert.equal(
+    getImmovableReason(
+      { status: "checkedIn", to: "2031-12-31", move: { from: "2031-12-29", to: "2031-12-31", revision: 1 } },
+      "2032-01-31",
+      "2031-12-31",
+    ),
+    "ย้ายห้องไม่ได้ (เลยช่วงเข้าพักแล้ว)",
+  );
 });

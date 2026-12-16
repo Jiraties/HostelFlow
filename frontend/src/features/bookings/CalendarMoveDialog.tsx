@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import toast from "react-hot-toast";
 import ActionButton from "../../components/ActionButton";
 import { PreferredDateInput } from "../../components/PreferredDateInput";
@@ -16,28 +16,77 @@ import { formatCompactRoomNames } from "../../helpers/roomStayHelpers";
 import type { booking } from "../../types/bookingTypes";
 import { fetchOccupiedRooms, saveRoomStays } from "./roomStayApi";
 
+type MovePreviewState = {
+  roomIds: string[];
+  effective: string;
+  conflict: boolean | null;
+};
+
 type Props = {
   move: RoomMove;
   rooms: MoveRoom[];
   gridRows: number[];
+  displayedMonthEnd?: string;
+  previewAnchorKey?: string;
   onClose: () => void;
   onSaved: () => void;
+  onPreviewChange?: (preview: MovePreviewState | null) => void;
   refresh: () => Promise<void>;
 };
 
 const stale = "ข้อมูลการจองเปลี่ยนไป กรุณาตรวจสอบปฏิทินแล้วลองใหม่";
 
+function computeDialogPosition(
+  anchor: DOMRect,
+  dialogW: number,
+  dialogH: number,
+  vw: number,
+  vh: number,
+): { x: number; y: number } {
+  const margin = 16;
+  const gap = 14;
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+  const maxX = Math.max(margin, vw - dialogW - margin);
+  const maxY = Math.max(margin, vh - dialogH - margin);
+  const centeredY = clamp(anchor.top + (anchor.height - dialogH) / 2, margin, maxY);
+
+  if (anchor.right + gap + dialogW <= vw - margin) {
+    return { x: Math.max(margin, anchor.right + gap), y: centeredY };
+  }
+  if (anchor.left - gap - dialogW >= margin) {
+    return { x: Math.min(maxX, anchor.left - gap - dialogW), y: centeredY };
+  }
+  const visLeft = Math.max(margin, anchor.left);
+  const visRight = Math.min(vw - margin, anchor.right);
+  const centeredX = clamp((visLeft + visRight - dialogW) / 2, margin, maxX);
+  const spaceBelow = vh - margin - (anchor.bottom + gap);
+  const spaceAbove = anchor.top - gap - margin;
+  if (spaceBelow >= dialogH || spaceBelow >= spaceAbove) {
+    return { x: centeredX, y: clamp(anchor.bottom + gap, margin, maxY) };
+  }
+  return { x: centeredX, y: clamp(anchor.top - gap - dialogH, margin, maxY) };
+}
+
 export default function CalendarMoveDialog(props: Omit<Props, "move"> & { move: RoomMove | null }) {
   const savingRef = useRef(false);
   const close = () => { if (!savingRef.current) props.onClose(); };
+
+  useLayoutEffect(() => {
+    if (!props.move) {
+      document
+        .querySelector<HTMLElement>(".calendarMoveBackdrop")
+        ?.removeAttribute("data-reposition-ready");
+    }
+  }, [props.move]);
+
   return (
-    <ModalRoot open={!!props.move} onClose={close}>
+    <ModalRoot open={!!props.move} onClose={close} className="calendarMoveBackdrop" disableRestoreFocus>
       {props.move ? <MoveForm {...props} move={props.move} savingRef={savingRef} /> : <></>}
     </ModalRoot>
   );
 }
 
-function MoveForm({ move, rooms, gridRows, onClose, onSaved, refresh, savingRef }: Props & {
+function MoveForm({ move, rooms, gridRows, displayedMonthEnd, previewAnchorKey, onClose, onSaved, onPreviewChange, refresh, savingRef }: Props & {
   savingRef: RefObject<boolean>;
 }) {
   const { user } = useAuth();
@@ -94,9 +143,72 @@ function MoveForm({ move, rooms, gridRows, onClose, onSaved, refresh, savingRef 
   const changedType = source?.category !== target?.category || source?.capacity !== target?.capacity;
   const lastNight = new Date(Date.parse(move.to) - 86400000).toISOString().slice(0, 10);
   const canChooseDate = record?.status === "checkedIn" && lastNight > move.earliest;
+  const crossesIntoNextMonth = Boolean(displayedMonthEnd && move.to > displayedMonthEnd);
   const tooManyStays = next && plan && next.length > 5 && next.length > plan.stays.length;
   const ready = !tooManyStays && next && checked?.occupied && !conflicts.length && !failure;
   const label = (list: string[]) => formatCompactRoomNames(list);
+
+  const hasPlan = Boolean(plan);
+  const groupKey = group ? group.join("\0") : "";
+  const previewConflict = checked?.occupied ? conflicts.length > 0 : null;
+  useEffect(() => {
+    if (!onPreviewChange) return;
+    if (!hasPlan) {
+      onPreviewChange(null);
+      return;
+    }
+    onPreviewChange({
+      roomIds: chosen === "group" && groupKey ? groupKey.split("\0") : [move.target],
+      effective,
+      conflict: previewConflict,
+    });
+  }, [onPreviewChange, hasPlan, chosen, groupKey, move.target, effective, previewConflict]);
+
+  useEffect(() => () => onPreviewChange?.(null), [onPreviewChange]);
+
+  useLayoutEffect(() => {
+    const applyPosition = () => {
+      const container = document.querySelector<HTMLElement>(".calendarMoveBackdrop");
+      if (!container) return;
+      if (window.innerWidth <= 760) {
+        container.removeAttribute("data-anchored");
+        container.removeAttribute("data-reposition-ready");
+        return;
+      }
+      const anchor = document.querySelector<HTMLElement>("[data-move-preview]");
+      const dialog = container.querySelector<HTMLElement>(".calendarMove");
+      if (!anchor || !dialog) return;
+      const anchorRect = anchor.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const dialogW = Math.min(dialog.offsetWidth || 416, vw - 32);
+      const dialogH = Math.min(dialog.offsetHeight || 300, vh - 32);
+      const { x, y } = computeDialogPosition(anchorRect, dialogW, dialogH, vw, vh);
+      container.style.setProperty("--move-dialog-x", `${Math.round(x)}px`);
+      container.style.setProperty("--move-dialog-y", `${Math.round(y)}px`);
+      container.setAttribute("data-anchored", "true");
+    };
+
+    applyPosition();
+    const frame = requestAnimationFrame(() => {
+      applyPosition();
+      document
+        .querySelector<HTMLElement>(".calendarMoveBackdrop")
+        ?.setAttribute("data-reposition-ready", "true");
+    });
+    const dialog = document.querySelector<HTMLElement>(".calendarMove");
+    const observer =
+      dialog && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(applyPosition)
+        : null;
+    if (dialog && observer) observer.observe(dialog);
+    window.addEventListener("resize", applyPosition);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", applyPosition);
+    };
+  }, [move, previewAnchorKey, hasPlan, failure, saveError, conflicts.length]);
 
   const save = async () => {
     if (!ready || !next || savingRef.current) return;
@@ -126,7 +238,7 @@ function MoveForm({ move, rooms, gridRows, onClose, onSaved, refresh, savingRef 
   };
 
   return (
-    <ModalSurface className="calendarMove" size="standard" onClose={close} data-disable-input-autofocus>
+    <ModalSurface className="calendarMove" size="compact" spacing="tight" onClose={close} data-disable-input-autofocus>
       <ModalHeader title="ย้ายห้องพัก" />
       <ModalBody busy={!failure && !plan}>
         {failure ? <ModalNotice tone="danger" role="alert">{failure}</ModalNotice> :
@@ -139,7 +251,7 @@ function MoveForm({ move, rooms, gridRows, onClose, onSaved, refresh, savingRef 
                   {chosen === "group" ? `${label(ids)} → ${label(destination)}` : `${move.source} → ${move.target}`}
                 </strong>
               </div>
-              <span>{date(effective)} – {date(move.to)} · {(Date.parse(move.to) - Date.parse(effective)) / 86400000} คืน</span>
+              <span className="calendarMove__dates">{date(effective)} – {date(move.to)} · {(Date.parse(move.to) - Date.parse(effective)) / 86400000} คืน</span>
             </div>
             {ids.length > 1 && (
               <fieldset className="formChoiceGroup" disabled={saving}>
@@ -163,18 +275,27 @@ function MoveForm({ move, rooms, gridRows, onClose, onSaved, refresh, savingRef 
                 </div>
               </fieldset>
             )}
-            {canChooseDate && <div>
-              <label className="appModal__fieldLabel" htmlFor="calendar-move-date">เริ่มย้ายวันที่</label>
-              <PreferredDateInput id="calendar-move-date" className="boxInput appModal__dateInput"
-                value={effective} min={move.earliest} max={lastNight} allowClear={false}
-                disabled={saving} onChange={(value) => {
-                  if (value >= move.earliest && value <= lastNight && value !== effective) {
-                    setAvailability(undefined);
-                    setEffective(value);
-                  }
-                }} />
-            </div>}
-            {plan.stays.length > 1 && <p>ช่วงพักอื่นยังใช้ห้องเดิม</p>}
+            {canChooseDate && (
+              <div className="appModal__field">
+                <label className="appModal__fieldLabel" htmlFor="calendar-move-date">เริ่มย้ายวันที่</label>
+                <PreferredDateInput id="calendar-move-date" className="boxInput"
+                  value={effective} min={move.earliest} max={lastNight} allowClear={false}
+                  disabled={saving} onChange={(value) => {
+                    if (value >= move.earliest && value <= lastNight && value !== effective) {
+                      setAvailability(undefined);
+                      setEffective(value);
+                    }
+                  }} />
+              </div>
+            )}
+            {crossesIntoNextMonth && (
+              <ModalNotice tone="info">
+                ช่วงพักนี้ต่อเนื่องไปเดือนถัดไป การย้ายจะมีผลถึงวันที่ {date(move.to)}
+              </ModalNotice>
+            )}
+            {plan.stays.length > 1 && (
+              <ModalNotice tone="info">ช่วงพักอื่นยังใช้ห้องเดิม</ModalNotice>
+            )}
             {changedType && <ModalNotice tone="warning">
               ประเภทหรือความจุห้องเปลี่ยน โปรดตรวจสอบจำนวนผู้เข้าพัก ราคาจะคงเดิม
             </ModalNotice>}

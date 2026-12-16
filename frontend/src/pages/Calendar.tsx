@@ -1,6 +1,6 @@
 import CalendarMoveDialog from "../features/bookings/CalendarMoveDialog";
 import { useCalendarRoomMove } from "../hooks/useCalendarRoomMove";
-import type { MovePeriod, MoveRoom } from "../helpers/calendarRoomMove";
+import { getImmovableReason, type MovePeriod, type MoveRoom } from "../helpers/calendarRoomMove";
 import { bangkokStayDate } from "../helpers/checkoutNights";
 import MotionDropdown from "../components/MotionDropdown";
 import MonthPickerPanel from "../components/MonthPickerPanel";
@@ -59,7 +59,7 @@ import { useLocation, useSearchParams } from "react-router";
 import { API_URL } from "../config/api.ts";
 import { requestUnsavedModalClose } from "../helpers/modalGuards";
 import { formatLocalDate } from "../helpers/bookingHelpers";
-import { formatShortRoomName } from "../helpers/roomStayHelpers";
+import { formatCompactRoomNames, formatShortRoomName } from "../helpers/roomStayHelpers";
 import usePageTitle from "../hooks/useTitle";
 import { useAuth } from "../context/AuthContext";
 import { platformOptions } from "../helpers/options";
@@ -324,8 +324,13 @@ const Calendar = () => {
   const [loadedMonthKey, setLoadedMonthKey] = useState("");
   const calendarRequestIdRef = useRef(0);
   const activeMonthKey = calendarQueryKey(year, month);
-  const { beginMove, attachBar, preview, pending, close: closeMove, complete: completeMove, suppressClickRef } =
+  const { beginMove, rejectMove, attachBar, attachGroupBar, preview, pending, close: closeMove, complete: completeMove, suppressClickRef } =
     useCalendarRoomMove(rooms, !calendarLoading && loadedMonthKey === activeMonthKey);
+  const [modalMovePreview, setModalMovePreview] = useState<{
+    roomIds: string[];
+    effective: string;
+    conflict: boolean | null;
+  } | null>(null);
   const businessDay = formatLocalDate(today);
 
   const selectionDates = (selection: CalendarSelection) => {
@@ -877,9 +882,12 @@ const Calendar = () => {
         const showStatusChip = position.span >= minStatusChipSpan;
         const showNightsPill = position.span >= minNightsPillSpan;
 
-        const movable = booking.move && formatLocalDate(monthEnd) > businessDay &&
-          booking.move.to > businessDay &&
-          bangkokStayDate(booking.to) > businessDay;
+        const immovableReason = getImmovableReason(
+          booking,
+          formatLocalDate(monthEnd),
+          businessDay,
+        );
+        const movable = immovableReason === null;
         nextMergedBookingBlocks.push(
           <div
             role="button"
@@ -891,12 +899,18 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
-            onPointerDown={movable ? (event) => beginMove(event, booking) : undefined}
+            onPointerDown={
+              movable
+                ? (event) => beginMove(event, booking)
+                : (event) => rejectMove(event, immovableReason)
+            }
             className={`timeline__item timeline__bookedRoomItem${
               booking.isUnpaid ? " timeline__bookedRoomItem--unpaid" : ""
             }`}
             data-booking-id={booking.bookingId}
-            title={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน)${movable ? " · ลากขึ้นหรือลงเพื่อย้ายห้อง" : ""}`}
+            title={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน) · ${
+              movable ? "ลากขึ้นหรือลงเพื่อย้ายห้อง" : immovableReason
+            }`}
             style={{
               gridColumn: `${position.startingDate + 2} / span ${position.span}`,
               gridRow,
@@ -937,6 +951,7 @@ const Calendar = () => {
     };
   }, [
     beginMove,
+    rejectMove,
     businessDay,
     calendarColorMode,
     calendarDensity,
@@ -1480,6 +1495,27 @@ const Calendar = () => {
     );
   };
 
+  useEffect(() => {
+    const wrapper = timelineRef.current;
+    if (!wrapper || !pending || !modalMovePreview || modalMovePreview.roomIds.length <= 1) return;
+    const targetIndexes = new Set(
+      modalMovePreview.roomIds
+        .map((roomId) => rooms.findIndex((room) => room.roomId === roomId))
+        .filter((index) => index >= 0),
+    );
+    const highlighted: HTMLElement[] = [];
+    wrapper.querySelectorAll<HTMLElement>("[data-selection-room-index]").forEach((label) => {
+      const idx = Number(label.dataset.selectionRoomIndex);
+      if (targetIndexes.has(idx) && !label.classList.contains("timeline__dropRow")) {
+        label.classList.add("timeline__dropRow");
+        highlighted.push(label);
+      }
+    });
+    return () => {
+      highlighted.forEach((label) => label.classList.remove("timeline__dropRow"));
+    };
+  }, [modalMovePreview, pending, rooms]);
+
   return (
     <main className="calendar__main">
       <p className="calendar__searchAnnouncement" aria-live="polite">
@@ -1487,7 +1523,16 @@ const Calendar = () => {
       </p>
       <CalendarMoveDialog
         move={pending} rooms={rooms} gridRows={roomGridRows}
-        onClose={closeMove} onSaved={completeMove} refresh={refreshAfterMove}
+        displayedMonthEnd={formatLocalDate(new Date(year, month + 1, 1))}
+        previewAnchorKey={
+          modalMovePreview
+            ? `${modalMovePreview.roomIds.join(",")}:${modalMovePreview.effective}`
+            : pending
+              ? `${pending.target}:${pending.earliest}`
+              : ""
+        }
+        onClose={closeMove} onSaved={completeMove} onPreviewChange={setModalMovePreview}
+        refresh={refreshAfterMove}
       />
       <ModalRoot
         open={!!viewBookingBooking}
@@ -1813,27 +1858,52 @@ const Calendar = () => {
             {roomBlockElements}
             {selectionGhostElements}
             {preview && (() => {
-              const { move, targetRow, sourceRow, conflict } = preview;
-              const start = calendarDayMeta.findIndex(({ dateKey }) => dateKey >= move.earliest);
+              const { move, targetRow, sourceRow } = preview;
+              const activeModalPreview = pending ? modalMovePreview : null;
+              const previewRoomIds = activeModalPreview?.roomIds ?? [];
+              const previewRowIndexes = previewRoomIds
+                .map((roomId) => rooms.findIndex((room) => room.roomId === roomId))
+                .filter((index) => index >= 0)
+                .sort((a, b) => a - b);
+              const isGroupPreview = previewRowIndexes.length > 1;
+              const conflict = activeModalPreview?.conflict ?? preview.conflict;
+              const effectiveStart = activeModalPreview?.effective ?? move.earliest;
+              const start = calendarDayMeta.findIndex(({ dateKey }) => dateKey >= effectiveStart);
+              if (start < 0) return null;
               const end = calendarDayMeta.findIndex(({ dateKey }) => dateKey >= move.to);
               const gridColumn = `${start + 2} / ${end < 0 ? -1 : end + 2}`;
               const span = (end < 0 ? calendarDayMeta.length : end) - start;
+              const isProposed = Boolean(pending);
+              const chipLabel = conflict
+                ? "ไม่ว่าง"
+                : isGroupPreview
+                  ? formatCompactRoomNames(previewRoomIds)
+                  : formatShortRoomName(move.target);
               return (
-                <div ref={attachBar} aria-hidden="true"
-                  className="timeline__item timeline__bookedRoomItem timeline__moveTarget"
+                <div
+                  key={isGroupPreview ? "group" : "single"}
+                  ref={isGroupPreview ? attachGroupBar : attachBar}
+                  data-move-preview="true"
+                  aria-hidden="true"
+                  className={`timeline__item timeline__bookedRoomItem timeline__moveTarget${
+                    isGroupPreview ? " timeline__moveTarget--group" : ""
+                  }${isProposed ? " timeline__moveTarget--proposed" : ""}`}
                   data-conflict={conflict}
                   style={{
                     gridColumn,
-                    gridRow: `${roomGridRows[sourceRow]} / span 1`,
+                    gridRow: isGroupPreview
+                      ? `${roomGridRows[previewRowIndexes[0]]} / span ${previewRowIndexes.length}`
+                      : `${roomGridRows[sourceRow]} / span 1`,
                     backgroundColor: conflict ? "var(--red)" : preview.color,
-                  }}>
+                  }}
+                >
                   <p className="timeline__itemText">
                     <span className="timeline__bookingName">
                       {conflict && span < 3 ? "ไม่ว่าง" : preview.name}
                     </span>
-                    {span >= 3 && targetRow >= 0 && (
+                    {span >= 3 && (targetRow >= 0 || isGroupPreview) && (
                       <span className="timeline__statusChip">
-                        {conflict ? "ไม่ว่าง" : formatShortRoomName(move.target)}
+                        {isProposed && !conflict ? `→ ${chipLabel}` : chipLabel}
                       </span>
                     )}
                   </p>

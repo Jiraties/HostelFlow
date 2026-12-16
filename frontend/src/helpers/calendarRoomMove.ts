@@ -90,3 +90,22 @@ export function applyRoomMove(
   }
   return [...before, moved, ...after];
 }
+
+export function getImmovableReason(
+  record: { status: booking["status"]; to: string | Date; move?: MovePeriod },
+  monthEndKey: string,
+  businessDay: string,
+): string | null {
+  if (record.status === "checkedOut") return "ย้ายห้องไม่ได้ (เช็คเอาท์แล้ว)";
+  if (record.status === "cancelled") return "ย้ายห้องไม่ได้ (ยกเลิกแล้ว)";
+  if (record.status === "noShow") return "ย้ายห้องไม่ได้ (No-show)";
+  if (
+    !record.move ||
+    monthEndKey <= businessDay ||
+    record.move.to <= businessDay ||
+    bangkokStayDate(record.to) <= businessDay
+  ) {
+    return "ย้ายห้องไม่ได้ (เลยช่วงเข้าพักแล้ว)";
+  }
+  return null;
+}

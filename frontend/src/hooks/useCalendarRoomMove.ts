@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import toast from "react-hot-toast";
 import { calendarDragHasMoved } from "../helpers/calendarSelection";
 import { bangkokStayDate } from "../helpers/checkoutNights";
 import type { MovePeriod, RoomMove } from "../helpers/calendarRoomMove";
@@ -10,6 +11,26 @@ type Row = {
   blocks?: Range[];
 };
 
+const AUTO_SCROLL_EDGE_PX = 64;
+const AUTO_SCROLL_MIN_PX_PER_SEC = 200;
+const AUTO_SCROLL_MAX_EXTRA_PX_PER_SEC = 960;
+const DROP_VERTICAL_GRACE_PX = 48;
+
+function findVerticalScrollContainer(wrapper: HTMLElement): HTMLElement {
+  let el: HTMLElement | null = wrapper;
+  while (el && el !== document.body && el !== document.documentElement) {
+    const style = getComputedStyle(el);
+    if (
+      /(auto|scroll|overlay)/.test(style.overflowY) &&
+      el.scrollHeight > el.clientHeight + 1
+    ) {
+      return el;
+    }
+    el = el.parentElement;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? wrapper;
+}
+
 export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
   const [preview, setPreview] = useState<{
     move: RoomMove; sourceRow: number; targetRow: number; conflict: boolean;
@@ -20,7 +41,10 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
   const offset = useRef(0);
   const attachBar = useCallback((node: HTMLDivElement | null) => {
     floating.current = node;
-    if (node) node.style.transform = `translateY(${offset.current}px)`;
+    if (node) node.style.transform = `translate3d(0, ${offset.current}px, 0)`;
+  }, []);
+  const attachGroupBar = useCallback((node: HTMLDivElement | null) => {
+    floating.current = node;
   }, []);
   const [pending, setPending] = useState<RoomMove | null>(null);
   const cancel = useRef<(() => void) | null>(null);
@@ -50,11 +74,24 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     if (drop.animation) return;
     // Start from the rendered position, even if the drop is still settling.
     const start = getComputedStyle(node).transform;
-    drop.animation = node.animate([
-      { transform: start },
-      { transform: "translateY(0)", opacity: 1, offset: 0.82 },
-      { transform: "translateY(0)", opacity: 0 },
-    ], { delay: 90, duration: 280, easing: "cubic-bezier(0.32, 0, 0.2, 1)", fill: "both" });
+    const isGroup = node.classList.contains("timeline__moveTarget--group");
+    const farAway = isGroup || Math.abs(offset.current) > window.innerHeight * 0.85;
+    drop.animation = farAway
+      ? node.animate(
+          [
+            { transform: start, opacity: 1 },
+            { transform: start, opacity: 0 },
+          ],
+          { duration: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "both" },
+        )
+      : node.animate(
+          [
+            { transform: start, opacity: 1 },
+            { transform: "translate3d(0, 0, 0)", opacity: 1, offset: 0.8 },
+            { transform: "translate3d(0, 0, 0)", opacity: 0 },
+          ],
+          { delay: 60, duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "both" },
+        );
     drop.animation.onfinish = () => {
       if (held.current === drop) release();
     };
@@ -64,6 +101,54 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
   useEffect(() => () => {
     if (held.current) release();
   }, [rooms, release]);
+
+  const rejectMove = useCallback((
+    event: ReactPointerEvent<HTMLElement>,
+    reason: string,
+  ) => {
+    if (!enabled || !event.isPrimary || event.button !== 0 ||
+        event.pointerType === "touch" || cancel.current) return;
+    const element: HTMLElement = event.currentTarget;
+    const { pointerId, clientX: startX, clientY: startY } = event;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    let blocked = false;
+
+    const cleanup = () => {
+      controller.abort();
+      element.classList.remove("timeline__moveBlocked");
+      if (cancel.current === cleanup) cancel.current = null;
+    };
+    cancel.current = cleanup;
+
+    element.setPointerCapture(pointerId);
+    element.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== pointerId || blocked) return;
+      if (!calendarDragHasMoved(startX, startY, e.clientX, e.clientY)) return;
+      blocked = true;
+      suppressClickRef.current = true;
+      element.classList.add("timeline__moveBlocked");
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        element.animate(
+          [
+            { transform: "translate3d(0, 0, 0)" },
+            { transform: "translate3d(-6px, 0, 0)", offset: 0.25 },
+            { transform: "translate3d(6px, 0, 0)", offset: 0.5 },
+            { transform: "translate3d(-4px, 0, 0)", offset: 0.75 },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: 240, easing: "ease-out" },
+        );
+      }
+      toast.error(reason, { id: "calendar-move-blocked" });
+    }, options);
+    element.addEventListener("pointerup", (e) => {
+      if (e.pointerId === pointerId) cleanup();
+    }, options);
+    element.addEventListener("lostpointercapture", cleanup, options);
+    element.addEventListener("pointercancel", cleanup, options);
+    window.addEventListener("blur", cleanup, options);
+  }, [enabled]);
 
   const beginMove = useCallback((
     event: ReactPointerEvent<HTMLElement>,
@@ -78,24 +163,39 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     if (earliest >= period.to || bangkokStayDate(bar.to) <= today) return;
     const element: HTMLElement = event.currentTarget;
     const wrapper = element.closest<HTMLElement>(".timeline__wrapper");
+    const timeline = wrapper?.querySelector<HTMLElement>(".timeline");
     const header = wrapper?.querySelector<HTMLElement>("[data-day]");
-    if (!wrapper || !header) return;
+    if (!wrapper || !timeline || !header) return;
     const labels = Array.from(wrapper.querySelectorAll<HTMLElement>("[data-selection-room-index]"));
-    const rowAt = (y: number) => labels.findIndex((label) => {
-      const rect = label.getBoundingClientRect();
-      return y >= rect.top && y < rect.bottom;
+    if (!labels.length) return;
+
+    // Snapshot row geometry once in timeline-local coordinates to avoid per-frame layout thrashing.
+    const timelineTop0 = timeline.getBoundingClientRect().top;
+    const rowMetrics = labels.map((label) => {
+      const r = label.getBoundingClientRect();
+      return { top: r.top - timelineTop0, bottom: r.bottom - timelineTop0 };
     });
+    const rowAtLocalY = (localY: number) =>
+      rowMetrics.findIndex((metric) => localY >= metric.top && localY < metric.bottom);
+
     const { pointerId, clientX: x, clientY: y } = event;
-    const sourceRow = rowAt(y);
+    const sourceRow = rowAtLocalY(y - timelineTop0);
     if (sourceRow < 0) return;
+
+    const scroller = findVerticalScrollContainer(wrapper);
     const source = rooms[sourceRow].roomId;
+    const origin = rowMetrics[sourceRow].top;
+    const minDy = rowMetrics[0].top - origin;
+    const maxDy = rowMetrics[rowMetrics.length - 1].top - origin;
+    const grabOffset = (y - timelineTop0) - origin;
+    const barColor = element.style.backgroundColor;
+
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const title = element.title;
     let dragging = false;
     let frame = 0;
-    const grabOffset = y - labels[sourceRow].getBoundingClientRect().top;
-    let settle = 0;
+    let lastTick = 0;
     let lastRow = -1;
     let candidate: RoomMove | null = null;
     let pointer = { clientX: x, clientY: y };
@@ -108,8 +208,9 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     const finish = () => {
       controller.abort();
       cancelAnimationFrame(frame);
-      window.clearTimeout(settle);
-      cancel.current = null;
+      frame = 0;
+      lastTick = 0;
+      if (cancel.current === finish) cancel.current = null;
       if (!held.current) {
         restore();
         setPreview(null);
@@ -117,16 +218,30 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     };
     cancel.current = finish;
 
+    const getVisibleBounds = () => {
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const headerBottom = header.getBoundingClientRect().bottom;
+      const isViewportScroller =
+        scroller === document.documentElement || scroller === document.body;
+      const scrollerRect = isViewportScroller
+        ? { top: 0, bottom: window.innerHeight }
+        : scroller.getBoundingClientRect();
+      return {
+        wrapperRect,
+        visibleTop: Math.max(scrollerRect.top, headerBottom),
+        visibleBottom: Math.min(scrollerRect.bottom, wrapperRect.bottom, window.innerHeight),
+      };
+    };
+
     const update = (dropping = false) => {
       const { clientX, clientY } = pointer;
-      const rect = wrapper.getBoundingClientRect();
-      const top = header.getBoundingClientRect().bottom;
-      const bottom = Math.min(rect.bottom, window.innerHeight);
-      const inside = clientX >= labels[0].getBoundingClientRect().right &&
-        clientX < rect.right && clientY >= top && clientY < bottom;
-      const targetRow = inside ? rowAt(clientY) : -1;
-      window.clearTimeout(settle);
-      if (!inside) {
+      const { wrapperRect, visibleTop, visibleBottom } = getVisibleBounds();
+      const horizontallyInside = clientX >= wrapperRect.left && clientX <= wrapperRect.right;
+      const verticallyInsideDrop =
+        clientY >= visibleTop - DROP_VERTICAL_GRACE_PX &&
+        clientY <= visibleBottom + DROP_VERTICAL_GRACE_PX;
+
+      if (!horizontallyInside || (dropping && !verticallyInsideDrop)) {
         labels[lastRow]?.classList.remove("timeline__dropRow");
         lastRow = -1;
         candidate = null;
@@ -134,21 +249,23 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
         return;
       }
 
-      // Keep the grab point under the pointer even when the grid scrolls.
-      // Pull toward the hovered row, then settle exactly when movement pauses.
-      const origin = labels[sourceRow].getBoundingClientRect().top;
-      const free = clientY - grabOffset - origin;
-      const snap = targetRow < 0 ? free : labels[targetRow].getBoundingClientRect().top - origin;
-      const position = (dy: number, settling: boolean) => {
-        offset.current = dy;
-        if (!floating.current) return;
-        floating.current.classList.toggle("timeline__settling", settling);
-        floating.current.style.transform = `translateY(${dy}px)`;
-      };
-      position(dropping ? snap : free + (snap - free) * 0.35, dropping);
-      if (!dropping && targetRow >= 0) {
-        settle = window.setTimeout(() => position(snap, true), 60);
+      // Clamp Y to the visible timeline viewport while dragging so edge auto-scrolling
+      // keeps the lifted bar visible instead of disappearing at the screen edge.
+      const effectiveY = Math.max(visibleTop + 1, Math.min(visibleBottom - 1, clientY));
+      const timelineTop = timeline.getBoundingClientRect().top;
+      const localY = effectiveY - timelineTop;
+      const targetRow = rowAtLocalY(localY);
+
+      const free = Math.max(minDy, Math.min(maxDy, localY - grabOffset - origin));
+      const snap = targetRow < 0 ? free : rowMetrics[targetRow].top - origin;
+      const dy = dropping ? snap : free;
+
+      offset.current = dy;
+      if (floating.current) {
+        floating.current.classList.toggle("timeline__settling", dropping);
+        floating.current.style.transform = `translate3d(0, ${dy}px, 0)`;
       }
+
       if (targetRow === lastRow) return;
       labels[lastRow]?.classList.remove("timeline__dropRow");
       lastRow = targetRow;
@@ -166,27 +283,63 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
       const duplicate = row.bookings.some((b) => b.bookingId === bar.bookingId && overlaps(b));
       const conflict = targetRow !== sourceRow && (row.bookings.some(overlaps) || !!row.blocks?.some(overlaps));
       const move = { ...period, earliest, source, target: row.roomId, bookingId: bar.bookingId };
-      setPreview({ move, targetRow, sourceRow, conflict, name: bar.name, color: element.style.backgroundColor });
+      setPreview({ move, targetRow, sourceRow, conflict, name: bar.name, color: barColor });
       // The monthly calendar is a hint only. Check the entire period on drop.
       if (targetRow !== sourceRow && !duplicate) candidate = move;
     };
-    const scroll = () => {
+
+    const tick = (now: number) => {
       frame = 0;
-      const rect = wrapper.getBoundingClientRect();
-      const top = header.getBoundingClientRect().bottom;
-      const bottom = Math.min(rect.bottom, window.innerHeight);
+      if (!dragging) return;
+
+      const { wrapperRect, visibleTop, visibleBottom } = getVisibleBounds();
       const { clientX, clientY } = pointer;
-      if (clientX < rect.left || clientX > rect.right || clientY < top || clientY > bottom) return;
-      // Accelerate only at the edge so the outermost rows remain easy to hit.
-      const edge = Math.min(clientY - top, bottom - clientY);
-      const speed = edge < 18 ? Math.ceil((18 - edge) / 3) * (clientY - top < 18 ? -1 : 1) : 0;
-      const previous = wrapper.scrollTop;
-      wrapper.scrollTop += speed;
-      if (previous !== wrapper.scrollTop) {
-        update();
-        frame = requestAnimationFrame(scroll);
+      let scrolled = false;
+
+      if (clientX >= wrapperRect.left - 48 && clientX <= wrapperRect.right + 48) {
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        let dir = 0;
+        let ratio = 0;
+        if (clientY < visibleTop + AUTO_SCROLL_EDGE_PX && scroller.scrollTop > 0) {
+          dir = -1;
+          ratio = Math.min(1, (visibleTop + AUTO_SCROLL_EDGE_PX - clientY) / AUTO_SCROLL_EDGE_PX);
+        } else if (clientY > visibleBottom - AUTO_SCROLL_EDGE_PX && scroller.scrollTop < maxScroll) {
+          dir = 1;
+          ratio = Math.min(1, (clientY - (visibleBottom - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX);
+        }
+
+        if (dir !== 0) {
+          const dt = lastTick ? Math.min(now - lastTick, 48) / 1000 : 1 / 60;
+          const speed = AUTO_SCROLL_MIN_PX_PER_SEC + ratio * ratio * AUTO_SCROLL_MAX_EXTRA_PX_PER_SEC;
+          const step = Math.max(1, Math.round(speed * dt)) * dir;
+          const previous = scroller.scrollTop;
+          scroller.scrollTop = Math.max(0, Math.min(maxScroll, previous + step));
+          scrolled = scroller.scrollTop !== previous;
+        }
+      }
+
+      update(false);
+
+      if (scrolled) {
+        lastTick = now;
+        frame = requestAnimationFrame(tick);
+      } else {
+        lastTick = 0;
       }
     };
+
+    const scheduleFrame = () => {
+      if (!frame && dragging) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+
+    // Keep the dragged bar synchronized when the user scrolls manually with wheel/trackpad.
+    scroller.addEventListener("scroll", scheduleFrame, { passive: true, signal: controller.signal });
+    if (wrapper !== scroller) {
+      wrapper.addEventListener("scroll", scheduleFrame, { passive: true, signal: controller.signal });
+    }
+
     element.setPointerCapture(pointerId);
     element.addEventListener("pointermove", (e) => {
       if (e.pointerId !== pointerId) return;
@@ -194,22 +347,32 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
       if (!dragging) {
         dragging = true;
         suppressClickRef.current = true;
+        if (document.activeElement === element) element.blur();
         element.removeAttribute("title");
         element.classList.add("timeline__moving");
       }
-      pointer = e;
-      update();
-      if (!frame) frame = requestAnimationFrame(scroll);
+      pointer = { clientX: e.clientX, clientY: e.clientY };
+      scheduleFrame();
     }, options);
     element.addEventListener("pointerup", (e) => {
       if (e.pointerId !== pointerId) return;
       if (dragging) {
-        pointer = e;
+        const preservedScrollTop = scroller.scrollTop;
+        if (document.activeElement === element) element.blur();
+        pointer = { clientX: e.clientX, clientY: e.clientY };
         update(true);
         if (candidate) {
           held.current = { release: restore };
           setPending(candidate);
         }
+        // Prevent the browser from scrolling back to the offscreen source bar on release/modal open.
+        const keepScroll = () => {
+          if (scroller.scrollTop !== preservedScrollTop) {
+            scroller.scrollTop = preservedScrollTop;
+          }
+        };
+        queueMicrotask(keepScroll);
+        requestAnimationFrame(keepScroll);
       }
       finish();
     }, options);
@@ -221,5 +384,5 @@ export function useCalendarRoomMove(rooms: Row[], enabled: boolean) {
     }, options);
   }, [rooms, enabled, release]);
 
-  return { beginMove, attachBar, preview, pending, close, complete, suppressClickRef };
+  return { beginMove, rejectMove, attachBar, attachGroupBar, preview, pending, close, complete, suppressClickRef };
 }
