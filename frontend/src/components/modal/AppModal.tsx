@@ -419,8 +419,8 @@ type ModalNoticeProps = {
 
 const DEFAULT_NOTICE_ICONS: Record<"info" | "warning" | "danger", string> = {
   info: "bx-info-circle",
-  warning: "bx-alert-triangle",
-  danger: "bx-error-circle",
+  warning: "bx-message-bubble-exclamation",
+  danger: "bx-message-bubble-exclamation",
 };
 
 export function ModalNotice({

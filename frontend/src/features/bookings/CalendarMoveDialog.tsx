@@ -264,11 +264,14 @@ function MoveForm({ move, rooms, gridRows, displayedMonthEnd, previewAnchorKey, 
                       <label className="formChoice" key={option}>
                         <input type="radio" name="moveScope" checked={chosen === option}
                           onChange={() => setScope(option)} />
+                        <i
+                          className={`bx ${all ? "bx-group" : "bx-bed"} calendarMove__scopeIcon`}
+                          aria-hidden="true"
+                        />
                         <span className="formChoice__copy">
-                          <span>{all ? "ย้ายทั้งกลุ่ม" : `ย้ายเฉพาะ ${move.source}`}</span>
+                          <strong>{all ? "ย้ายทั้งกลุ่ม" : `ย้ายเฉพาะ ${move.source}`}</strong>
                           <small>หลังย้าย · {label(all && group ? group : single)}</small>
                         </span>
-                        <span className="calendarMove__radio" aria-hidden />
                       </label>
                     );
                   })}
@@ -288,26 +291,48 @@ function MoveForm({ move, rooms, gridRows, displayedMonthEnd, previewAnchorKey, 
                   }} />
               </div>
             )}
-            {crossesIntoNextMonth && (
-              <ModalNotice tone="info">
-                ช่วงพักนี้ต่อเนื่องไปเดือนถัดไป การย้ายจะมีผลถึงวันที่ {date(move.to)}
-              </ModalNotice>
+            {!checked && <SquircleLoader label="กำลังตรวจสอบห้องว่าง" showLabel />}
+            {(crossesIntoNextMonth ||
+              plan.stays.length > 1 ||
+              changedType ||
+              (checked && (!checked.occupied || conflicts.length > 0)) ||
+              tooManyStays ||
+              saveError) && (
+              <div className="bookingNoticeStack calendarMove__notices">
+                {crossesIntoNextMonth && (
+                  <ModalNotice tone="info">
+                    ช่วงพักนี้ต่อเนื่องไปเดือนถัดไป การย้ายจะมีผลถึงวันที่ {date(move.to)}
+                  </ModalNotice>
+                )}
+                {plan.stays.length > 1 && (
+                  <ModalNotice tone="info">ช่วงพักอื่นยังใช้ห้องเดิม</ModalNotice>
+                )}
+                {changedType && (
+                  <ModalNotice tone="warning">
+                    ประเภทหรือความจุห้องเปลี่ยน โปรดตรวจสอบจำนวนผู้เข้าพัก ราคาจะคงเดิม
+                  </ModalNotice>
+                )}
+                {checked && !checked.occupied && (
+                  <ModalNotice tone="danger" role="alert">
+                    ตรวจสอบห้องว่างไม่สำเร็จ กรุณาลองใหม่
+                  </ModalNotice>
+                )}
+                {checked?.occupied && conflicts.length > 0 && (
+                  <ModalNotice tone="danger" role="alert">
+                    {label(conflicts)} ไม่ว่างตลอดช่วงนี้
+                    {canChooseDate ? " ลองเปลี่ยนวันย้ายหรือเลือกห้องอื่น" : " กรุณาเลือกห้องอื่น"}
+                  </ModalNotice>
+                )}
+                {tooManyStays && (
+                  <ModalNotice tone="danger" role="alert">
+                    การย้ายนี้จะเกิน 5 ช่วงพัก กรุณาตรวจสอบในจัดการช่วงการเข้าพัก
+                  </ModalNotice>
+                )}
+                {saveError && (
+                  <ModalNotice tone="danger" role="alert">{saveError}</ModalNotice>
+                )}
+              </div>
             )}
-            {plan.stays.length > 1 && (
-              <ModalNotice tone="info">ช่วงพักอื่นยังใช้ห้องเดิม</ModalNotice>
-            )}
-            {changedType && <ModalNotice tone="warning">
-              ประเภทหรือความจุห้องเปลี่ยน โปรดตรวจสอบจำนวนผู้เข้าพัก ราคาจะคงเดิม
-            </ModalNotice>}
-            {!checked ? <SquircleLoader label="กำลังตรวจสอบห้องว่าง" showLabel /> :
-              !checked.occupied ? <ModalNotice tone="danger" role="alert">ตรวจสอบห้องว่างไม่สำเร็จ กรุณาลองใหม่</ModalNotice> :
-              conflicts.length > 0 && <ModalNotice tone="danger" role="alert">
-                {label(conflicts)} ไม่ว่างตลอดช่วงนี้{canChooseDate ? " ลองเปลี่ยนวันย้ายหรือเลือกห้องอื่น" : " กรุณาเลือกห้องอื่น"}
-              </ModalNotice>}
-            {tooManyStays && <ModalNotice tone="danger" role="alert">
-              การย้ายนี้จะเกิน 5 ช่วงพัก กรุณาตรวจสอบในจัดการช่วงการเข้าพัก
-            </ModalNotice>}
-            {saveError && <ModalNotice tone="danger" role="alert">{saveError}</ModalNotice>}
           </>}
       </ModalBody>
       <ModalFooter>

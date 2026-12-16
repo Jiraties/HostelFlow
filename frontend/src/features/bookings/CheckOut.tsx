@@ -23,10 +23,7 @@ import "./CheckIn.css";
 import "./Cancellation.css";
 import "./CheckOut.css";
 
-import {
-  bangkokStayDate,
-  remainingStayNights,
-} from "../../helpers/checkoutNights";
+import { bangkokStayDate } from "../../helpers/checkoutNights";
 
 type CheckOutProps = {
   booking: booking;
@@ -61,16 +58,6 @@ const CheckOut = ({
   const [confirmedStillUnpaid, setConfirmedStillUnpaid] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [validationAttempted, setValidationAttempted] = useState(false);
-  const nights = remainingStayNights(booking.roomStays, today, departure);
-  const bookedCheckIn = bangkokStayDate(booking.checkIn);
-  const actualCheckIn = booking.checkedInAt
-    ? bangkokStayDate(booking.checkedInAt)
-    : bookedCheckIn;
-  const stayedNights = remainingStayNights(
-    booking.roomStays,
-    actualCheckIn > bookedCheckIn ? actualCheckIn : bookedCheckIn,
-    today,
-  );
   const formatCurrency = (num: number) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -347,45 +334,6 @@ const CheckOut = ({
                   <i className="bx bx-lock-keyhole" />
                   ไม่เปิดให้จอง
                 </button>
-              </div>
-              <div className="checkoutNights" aria-live="polite">
-                <div className="checkoutNights__status">
-                  <span>
-                    {nights.length === 0
-                      ? "ไม่มีคืนที่เหลือ"
-                      : releaseRemainingNights
-                        ? "เปิดให้จองใหม่"
-                        : "ไม่เปิดให้จอง"}
-                  </span>
-                  <span>{nights.length} คืน</span>
-                </div>
-                <div className="checkoutNights__bar" aria-hidden="true">
-                  {stayedNights.length > 0 && (
-                    <span
-                      className="checkoutNights__barStayed"
-                      style={{ flexGrow: stayedNights.length }}
-                    />
-                  )}
-                  {nights.length > 0 && (
-                    <span
-                      className={
-                        releaseRemainingNights
-                          ? "checkoutNights__barReleased"
-                          : "checkoutNights__barBlocked"
-                      }
-                      style={{ flexGrow: nights.length }}
-                    />
-                  )}
-                </div>
-                <div className="checkoutNights__legend">
-                  <span>เข้าพักแล้ว {stayedNights.length} คืน</span>
-                  <span>
-                    {releaseRemainingNights
-                      ? "เปิดให้จองใหม่"
-                      : "ไม่เปิดให้จอง"}{" "}
-                    {nights.length} คืน
-                  </span>
-                </div>
               </div>
             </section>
           )}

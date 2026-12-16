@@ -830,23 +830,47 @@
 .calendarMove__scope {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border-radius: 0.75rem;
-  background: #f3f4f6;
+  gap: 0.6rem;
 }
 
 .calendarMove__scope label.formChoice {
-  background: transparent;
-  box-shadow: none;
-  gap: 0.5rem;
-  padding: 0.75rem 0.9rem;
-  border-radius: 0.55rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  background: var(--background);
+  border: 0;
+  border-radius: 1rem;
+  box-shadow: var(--light-shadow);
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
   overflow-wrap: anywhere;
+}
+
+.calendarMove__scope .formChoice__copy strong {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.calendarMove__scope .formChoice__copy small {
+  color: #777777;
+}
+
+.calendarMove__scopeIcon {
+  flex: 0 0 auto;
+  font-size: 1.4rem;
+  color: #888888;
+}
+
+@media (hover: hover) {
+  .calendarMove__scope label.formChoice:hover:not(:has(input:checked)) {
+    background: var(--light-background);
+  }
 }
 
 .calendarMove .appModal__field .boxInput {
   padding: 0.8rem 0.95rem;
+}
+
+.calendarMove__notices {
+  margin: 0;
 }
 
 @media (max-width: 760px) {
@@ -876,19 +900,12 @@
 }
 
 .calendarMove__scope label.formChoice:has(input:checked) {
-  background: var(--background);
-  box-shadow: var(--light-shadow);
+  background: color-mix(in srgb, var(--primary-color) 9%, var(--background));
+  box-shadow: var(--main-shadow);
 }
 
-.calendarMove__radio {
-  width: 1.1rem;
-  height: 1.1rem;
-  border: 1px solid #b1b8c2;
-  border-radius: 50%;
-}
-
-.calendarMove__scope input:checked ~ .calendarMove__radio {
-  border: 0.32rem solid var(--primary-color);
+.calendarMove__scope input:checked ~ .calendarMove__scopeIcon {
+  color: var(--primary-color);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -903,5 +920,8 @@
   }
   .calendarMove__scope label.formChoice {
     transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
+  }
+  .calendarMove__scopeIcon {
+    transition: color 150ms ease-out;
   }
 }

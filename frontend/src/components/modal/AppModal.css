@@ -274,8 +274,9 @@
   display: flex;
   flex-direction: column;
   list-style: none;
-  padding: 0.25rem 1.1rem 0.5rem;
+  padding: 0;
   margin: 0;
+  overflow: hidden;
   border-radius: 1.1rem;
   background: var(--background);
   box-shadow:
@@ -297,9 +298,9 @@
   align-items: center;
   gap: 1.25rem;
   width: 100%;
-  padding: 0.95rem 0.35rem;
+  padding: 0.95rem 1.25rem;
   border: 0;
-  border-radius: 0.65rem;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -356,14 +357,15 @@
   }
 }
 
-/* Notices & inline alerts */
+/* Notices & inline alerts (aligned with bookingNoticeStack / reminder banners) */
 .appModal__notice {
   display: flex;
   align-items: flex-start;
   gap: 0.65rem;
   padding: 0.85rem 1rem;
   border-radius: 0.75rem;
-  font-size: 0.9rem;
+  color: var(--text);
+  font-size: 0.88rem;
   line-height: 1.45;
 }
 
@@ -374,30 +376,32 @@
 }
 
 .appModal__notice--info {
-  background: var(--light-background);
-  color: #4b5563;
+  background: #00000007;
 }
 
 .appModal__notice--info > i {
-  color: var(--primary-color);
+  color: var(--text);
 }
 
 .appModal__notice--warning {
-  background: color-mix(in srgb, #f59e0b 12%, #fff);
-  color: #854d0e;
+  background: #f4a90012;
 }
 
 .appModal__notice--warning > i {
-  color: #d97706;
+  color: #f4a900;
 }
 
 .appModal__notice--danger {
   background: var(--light-red);
-  color: var(--red);
 }
 
 .appModal__notice--danger > i {
   color: var(--red);
+}
+
+.bookingNoticeStack > .appModal__notice {
+  border-radius: 0;
+  margin: 0;
 }
 
 /* Footer */

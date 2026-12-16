@@ -140,6 +140,11 @@
   color: #8f8f94;
 }
 
+.bookingDateRangePicker__day--today {
+  color: var(--calendar-today-color);
+  font-weight: 700;
+}
+
 .bookingDateRangePicker__day--inRange {
   background: color-mix(in srgb, var(--primary-color) 18%, var(--background));
   border-radius: 0;
@@ -154,9 +159,12 @@
   font-weight: 600;
 }
 
-.bookingDateRangePicker__day--today {
-  color: color-mix(in srgb, var(--calendar-today-color) 65%, var(--text));
-  font-weight: 600;
+.bookingDateRangePicker__day--today:is(
+  .bookingDateRangePicker__day--start,
+  .bookingDateRangePicker__day--end,
+  .bookingDateRangePicker__day--inRange
+) {
+  font-weight: 700;
 }
 
 /* Join only within a week. Each row keeps rounded outer edges. */

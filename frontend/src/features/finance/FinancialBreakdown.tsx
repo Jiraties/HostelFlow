@@ -507,9 +507,6 @@ const BreakdownSection = ({
                             )}
                             {transaction.staff && (
                               <div className="financialBreakdown__transactionStaff">
-                                <span>
-                                  {transaction.staff.name || "ไม่ทราบชื่อพนักงาน"}
-                                </span>
                                 <img
                                   className="financialBreakdown__staffAvatar"
                                   src={profilePictureUrl(
@@ -517,6 +514,9 @@ const BreakdownSection = ({
                                   )}
                                   alt=""
                                 />
+                                <span>
+                                  {transaction.staff.name || "ไม่ทราบชื่อพนักงาน"}
+                                </span>
                               </div>
                             )}
                           </div>
@@ -734,10 +734,7 @@ const FinancialBreakdown = ({
             )}
           </div>
           {mode === "today" ? (
-            <p>
-              ค่าห้องจากการจองเดิมที่เริ่มเข้าพักวันนี้ รายการเพิ่มคืนที่เริ่มวันนี้
-              และบริการเสริมที่บันทึกวันนี้ หลังหักรายการลดรายได้
-            </p>
+            <p>รายได้สุทธิจากค่าห้อง เพิ่มคืน และบริการเสริมของวันนี้</p>
           ) : contextNote && <p>{contextNote}</p>}
         </div>
         {mode === "today" ? (

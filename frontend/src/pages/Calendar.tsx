@@ -1394,19 +1394,29 @@ const Calendar = () => {
   }, [getRooms, location, showCalendarLoadError]);
 
   const isfirstRun = useRef(true);
+  const hasRooms = rooms.length > 0;
   useEffect(() => {
     const el = timelineRef.current;
-    if (!el || loadedMonthKey !== activeMonthKey || targetDateParts) return;
+    if (!el || !hasRooms || loadedMonthKey !== activeMonthKey || targetDateParts || todayIndex < 0) {
+      return;
+    }
 
-    const todayEl = el.querySelector(`[data-day="${todayIndex}"]`);
-    if (!todayEl) return;
-
-    todayEl.scrollIntoView({
-      behavior: isfirstRun.current ? "instant" : "smooth",
-      inline: "start",
+    const frame = requestAnimationFrame(() => {
+      const todayEl = el.querySelector<HTMLElement>(`[data-day="${todayIndex}"]`);
+      if (!todayEl) return;
+      const roomColWidth =
+        el.querySelector<HTMLElement>(".timeline__roomIdItem")?.offsetWidth ?? 0;
+      const leadPadding = window.innerWidth <= 760 ? 12 : 40;
+      const targetLeft = Math.max(0, todayEl.offsetLeft - roomColWidth - leadPadding);
+      el.scrollTo({
+        left: targetLeft,
+        behavior: isfirstRun.current ? "instant" : "smooth",
+      });
+      isfirstRun.current = false;
     });
-    isfirstRun.current = false;
-  }, [activeMonthKey, loadedMonthKey, targetDateParts, todayIndex]);
+
+    return () => cancelAnimationFrame(frame);
+  }, [activeMonthKey, hasRooms, loadedMonthKey, targetDateParts, todayIndex]);
 
   useEffect(() => {
     if (!targetDateParts) return;

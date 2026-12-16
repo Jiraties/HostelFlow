@@ -153,56 +153,55 @@ body {
   font-weight: 500;
 }
 
-/* Only room availability uses semantic color; the raised segment still marks selection. */
-.cancellation__segment[data-room-availability="available"][aria-pressed="true"] {
+/* Only room availability icons use semantic color; active text stays dark on the raised segment. */
+.cancellation__segment[data-room-availability="available"][aria-pressed="true"],
+.cancellation__segment[data-room-availability="blocked"][aria-pressed="true"] {
+  color: var(--text);
+}
+
+.cancellation__segment[data-room-availability="available"][aria-pressed="true"] > i {
   color: #087443;
 }
 
-.cancellation__segment[data-room-availability="blocked"][aria-pressed="true"] {
-  color: #c42c4b;
-}
-
-/* The remaining-nights room status uses the original white split control. */
-.roomStatusSegmentedControl.cancellation__segmentedControl {
-  gap: 0;
-  padding: 0;
-  border-radius: 0.5rem;
-  background: var(--background);
-  box-shadow: var(--main-shadow);
-}
-
-.roomStatusSegmentedControl .cancellation__segment {
-  min-height: 3.35rem;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  box-shadow: none;
-}
-
-.roomStatusSegmentedControl .cancellation__segment[aria-pressed="true"] {
-  background: transparent;
-  box-shadow: none;
-}
-
-.roomStatusSegmentedControl .cancellation__segment:first-child {
-  border-radius: 0.5rem 0 0 0.5rem;
-  box-shadow: inset -1px 0 #eee;
-}
-
-.roomStatusSegmentedControl .cancellation__segment:last-child {
-  border-radius: 0 0.5rem 0.5rem 0;
-}
-
-.roomStatusSegmentedControl .cancellation__segment[data-room-availability="available"][aria-pressed="true"] {
-  color: var(--green);
-}
-
-.roomStatusSegmentedControl .cancellation__segment[data-room-availability="blocked"][aria-pressed="true"] {
+.cancellation__segment[data-room-availability="blocked"][aria-pressed="true"] > i {
   color: var(--red);
 }
 
-.roomStatusSegmentedControl .cancellation__segment:focus-visible {
-  outline-offset: -2px;
+/* Remaining-nights room status uses the shared pill segmented control with colored active icons. */
+.roomStatusSegmentedControl.cancellation__segmentedControl {
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: #f3f4f6;
+  box-shadow: none;
+}
+
+.roomStatusSegmentedControl .cancellation__segment {
+  min-height: 2.85rem;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: #6b7280;
+  font-weight: 500;
+  transition: background-color 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.roomStatusSegmentedControl .cancellation__segment > i {
+  font-size: 1.05rem;
+  transition: color 150ms ease-out;
+}
+
+.roomStatusSegmentedControl .cancellation__segment[aria-pressed="true"] {
+  background: var(--background);
+  box-shadow: var(--light-shadow);
+  color: var(--text);
+}
+
+.roomStatusSegmentedControl .cancellation__segment[data-room-availability="available"][aria-pressed="true"] > i {
+  color: #087443;
+}
+
+.roomStatusSegmentedControl .cancellation__segment[data-room-availability="blocked"][aria-pressed="true"] > i {
+  color: var(--red);
 }
 
 :is(.cancellation__segment, .extendBooking__placement button, .addBooking__advanceModeButton):focus-visible {
