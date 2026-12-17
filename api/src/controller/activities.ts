@@ -146,23 +146,15 @@ export const adminActivityStats = async (req: Request, res: Response) => {
               .slice(0, 10),
     });
 
-    const [{ byStaff, byAction }] = await Activity.aggregate<{
-      byStaff: { _id: string; count: number }[];
-      byAction: { _id: actionType; count: number }[];
-    }>([
+    // Parallel groups outperform a single facet on the activity workload.
+    const groupBy = (field: string) => Activity.aggregate<{ _id: string; count: number }>([
       { $match: activityQuery },
-      {
-        $facet: {
-          byStaff: [
-            { $group: { _id: "$staffUsername", count: { $sum: 1 } } },
-            { $sort: { count: -1, _id: 1 } },
-          ],
-          byAction: [
-            { $group: { _id: "$action", count: { $sum: 1 } } },
-            { $sort: { count: -1, _id: 1 } },
-          ],
-        },
-      },
+      { $group: { _id: field, count: { $sum: 1 } } },
+      { $sort: { count: -1, _id: 1 } },
+    ]);
+    const [byStaff, byAction] = await Promise.all([
+      groupBy("$staffUsername"),
+      groupBy("$action"),
     ]);
     const totalActions = byAction.reduce((total, item) => total + item.count, 0);
 
