@@ -1436,7 +1436,7 @@ export const getTodayBookings = async (req: Request, res: Response) => {
     }
 
     // Dashboard departures share the occupancy supplied with arrivals.
-    const occupancy = req.query.occupancy === "omit"
+    const occupancy = req.query?.occupancy === "omit"
       ? undefined
       : await getGuestsInHouse();
 
