@@ -12,13 +12,13 @@ import {
   ZoomiesLoader,
 } from "../components/loading/LoadingPrimitives";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API_URL } from "../config/api";
 import { bookingIdSegment } from "../helpers/bookingPaths.ts";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
 import { ModalRoot } from "../components/modal/AppModal";
-import type { actionType, activity } from "../types/activitiesTypes";
+import type { actionType } from "../types/activitiesTypes";
 import CreateNewUser from "../components/CreateNewUser";
 import ManageUser from "../components/ManageUser";
 import { useAuth } from "../context/AuthContext";
@@ -792,7 +792,7 @@ const CashCloseAudit = ({
         aria-label="คิวอนุมัติ"
         hidden={section !== "reviews"}
       >
-        <CorrectionRequests />
+        {section === "reviews" && <CorrectionRequests />}
         <section className="manage__reviewQueueSection manage__datedReviewQueue" aria-labelledby="manage-transaction-review-title">
           <div className="manage__financePanelHeader">
             <div>
@@ -936,7 +936,6 @@ const Manage = () => {
   const { user: currentUser, resolveStaffName } = useAuth();
   const dateFormat = currentUser?.settings.dateFormat || "dd/MM/yyyy";
   const [users, setUsers] = useState<StaffUser[]>([]);
-  const [activities, setActivities] = useState<activity[]>([]);
   const [stats, setStats] = useState<ActivityStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [createNewUserIsOpen, setCreateNewUserIsOpen] = useState(false);
@@ -956,118 +955,60 @@ const Manage = () => {
   const [cashShiftAudit, setCashShiftAudit] = useState<CashShiftAudit | null>(
     null,
   );
+  const [auditDate, setAuditDate] = useState("");
+  const [reviewsDate, setReviewsDate] = useState("");
   const [reviewEvents, setReviewEvents] = useState<ReviewTransaction[]>([]);
   const [approvingTransactionId, setApprovingTransactionId] = useState<
     string | null
   >(null);
 
-  const fetchManageData = async () => {
-    const [
-      usersResponse,
-      activitiesResponse,
-      statsResponse,
-      reviewEventsResponse,
-      cashShiftAuditResponse,
-    ] = await Promise.all([
-      axios.get(`${API_URL}/auth/users`, { withCredentials: true }),
-      axios.get(`${API_URL}/activities/admin`, { withCredentials: true }),
-      axios.get(`${API_URL}/activities/admin/stats`, {
-        withCredentials: true,
-      }),
-      axios.get(`${API_URL}/finance/review-events`, {
-        params: { date: financeDate },
-        withCredentials: true,
-      }),
-      axios.get(`${API_URL}/finance/cash-shift-audit`, {
-        params: { date: financeDate },
-        withCredentials: true,
-      }),
-    ]);
-
-    setUsers(usersResponse.data.users);
-    setActivities(activitiesResponse.data.activities);
-    setStats(statsResponse.data);
-    setReviewEvents(reviewEventsResponse.data.transactions);
-    setCashShiftAudit(cashShiftAuditResponse.data);
-    setLastUpdated(new Date());
-  };
-
-  useEffect(() => {
+  const activeLoad = useRef<AbortController | null>(null);
+  const fetchManageData = useCallback(async () => {
+    activeLoad.current?.abort();
     const controller = new AbortController();
-
-    const loadCore = async () => {
-      try {
-        const [usersResponse, activitiesResponse, statsResponse] =
-          await Promise.all([
-            axios.get(`${API_URL}/auth/users`, {
-              withCredentials: true,
-              signal: controller.signal,
-            }),
-            axios.get(`${API_URL}/activities/admin`, {
-              withCredentials: true,
-              signal: controller.signal,
-            }),
-            axios.get(`${API_URL}/activities/admin/stats`, {
-              withCredentials: true,
-              signal: controller.signal,
-            }),
-          ]);
-
+    activeLoad.current = controller;
+    const options = { signal: controller.signal, withCredentials: true };
+    try {
+      if (section === "staff") {
+        const [accounts, summary] = await Promise.all([
+          axios.get(API_URL + "/auth/users", options),
+          axios.get<ActivityStats>(API_URL + "/activities/admin/stats", options),
+        ]);
         if (controller.signal.aborted) return;
-        setUsers(usersResponse.data.users);
-        setActivities(activitiesResponse.data.activities);
-        setStats(statsResponse.data);
-        setLastUpdated(new Date());
-      } catch (err) {
-        if (!axios.isCancel(err)) {
-          toast.error("ไม่สามารถโหลดข้อมูลพนักงานและกิจกรรมได้");
+        setUsers(accounts.data.users);
+        setStats(summary.data);
+      } else {
+        const path = section === "cash" ? "cash-shift-audit" : "review-events";
+        const { data } = await axios.get(API_URL + "/finance/" + path, {
+          ...options,
+          params: { date: financeDate },
+        });
+        if (controller.signal.aborted) return;
+        if (section === "cash") {
+          setCashShiftAudit(data);
+          setAuditDate(financeDate);
+        } else {
+          setReviewEvents(data.transactions);
+          setReviewsDate(financeDate);
         }
       }
-    };
-
-    void loadCore();
-    return () => controller.abort();
-  }, []);
+      setLastUpdated(new Date());
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [section, financeDate]);
 
   useEffect(() => {
-    const controller = new AbortController();
-
-    const loadFinance = async () => {
-      setLoading(true);
-      try {
-        const [reviewEventsResponse, cashShiftAuditResponse] =
-          await Promise.all([
-            axios.get(`${API_URL}/finance/review-events`, {
-              params: { date: financeDate },
-              withCredentials: true,
-              signal: controller.signal,
-            }),
-            axios.get(`${API_URL}/finance/cash-shift-audit`, {
-              params: { date: financeDate },
-              withCredentials: true,
-              signal: controller.signal,
-            }),
-          ]);
-
-        if (controller.signal.aborted) return;
-        setReviewEvents(reviewEventsResponse.data.transactions);
-        setCashShiftAudit(cashShiftAuditResponse.data);
-        setLastUpdated(new Date());
-      } catch (err) {
-        if (!axios.isCancel(err)) {
-          toast.error("ไม่สามารถโหลดข้อมูลการเงินในวันที่เลือกได้");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-
-    void loadFinance();
-
-    return () => {
-      controller.abort();
-    };
-  }, [financeDate]);
+    setLoading(true);
+    void fetchManageData().catch(() => {
+      toast.error(section === "staff"
+        ? "ไม่สามารถโหลดข้อมูลพนักงานและกิจกรรมได้"
+        : "ไม่สามารถโหลดข้อมูลการเงินในวันที่เลือกได้");
+    });
+    return () => activeLoad.current?.abort();
+  }, [fetchManageData, section]);
 
   const mostActiveStaff = stats?.byStaff[0];
   const mostCommonAction = stats?.byAction[0];
@@ -1125,16 +1066,10 @@ const Manage = () => {
       );
       setNewUserForm(emptyNewUserForm);
 
-      void Promise.all([
-        axios.get(`${API_URL}/activities/admin`, { withCredentials: true }),
-        axios.get<ActivityStats>(`${API_URL}/activities/admin/stats`, {
-          withCredentials: true,
-        }),
-      ])
-        .then(([activitiesResponse, statsResponse]) => {
-          setActivities(activitiesResponse.data.activities);
-          setStats(statsResponse.data);
-        })
+      void axios.get<ActivityStats>(API_URL + "/activities/admin/stats", {
+        withCredentials: true,
+      })
+        .then(({ data }) => setStats(data))
         .catch(() => {
           toast.error("อัปเดตกิจกรรมล่าสุดไม่สำเร็จ กรุณารีเฟรชหน้า");
         });
@@ -1142,6 +1077,12 @@ const Manage = () => {
       setCreatingUser(false);
     }
   };
+
+  // Mutations may finish after a tab or date change. Refresh the current view.
+  const currentRefresh = useRef(fetchManageData);
+  useEffect(() => {
+    currentRefresh.current = fetchManageData;
+  }, [fetchManageData]);
 
   const updateUserHandler = async (
     user: StaffUser,
@@ -1154,7 +1095,7 @@ const Manage = () => {
         updates,
         { withCredentials: true },
       );
-      await fetchManageData();
+      await currentRefresh.current();
       setManagedUser(response.data.user);
     } finally {
       setSavingUserId(null);
@@ -1169,7 +1110,7 @@ const Manage = () => {
         { password },
         { withCredentials: true },
       );
-      await fetchManageData();
+      await currentRefresh.current();
     } finally {
       setResettingPasswordUserId(null);
     }
@@ -1198,7 +1139,7 @@ const Manage = () => {
       setReviewEvents((prev) =>
         prev.filter((event) => event._id !== transaction._id),
       );
-      await fetchManageData();
+      await currentRefresh.current();
       notifyReviewQueueUpdated();
       toast.success("อนุมัติรายการสำเร็จ");
     } catch (err) {
@@ -1219,7 +1160,7 @@ const Manage = () => {
         { note },
         { withCredentials: true },
       );
-      await fetchManageData();
+      await currentRefresh.current();
       notifyReviewQueueUpdated();
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -1233,7 +1174,6 @@ const Manage = () => {
 
   const manageApi = {
     actionMap,
-    activities,
     createUserHandler,
     creatingUser,
     fetchManageData,
@@ -1308,7 +1248,7 @@ const Manage = () => {
         title="จัดการระบบ"
         onRefresh={async () => {
           notifyReviewQueueUpdated();
-          await fetchManageData();
+          await currentRefresh.current();
         }}
         lastUpdated={lastUpdated}
       />
@@ -1333,8 +1273,8 @@ const Manage = () => {
 
       <CashCloseAudit
         section={section}
-        audit={cashShiftAudit}
-        reviewEvents={reviewEvents}
+        audit={auditDate === financeDate ? cashShiftAudit : null}
+        reviewEvents={reviewsDate === financeDate ? reviewEvents : []}
         financeDate={financeDate}
         onDateChange={setFinanceDate}
         onApproveTransaction={approveTransactionHandler}
