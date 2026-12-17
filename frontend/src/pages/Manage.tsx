@@ -974,7 +974,7 @@ const Manage = () => {
   const loading = !current;
   const ready = !!current?.updated;
   const activeLoad = useRef<AbortController | null>(null);
-  const fetchManageData = useCallback(async () => {
+  const fetchManageData = useCallback(async (manual = false) => {
     activeLoad.current?.abort();
     setResult(null);
     const controller = new AbortController();
@@ -986,7 +986,7 @@ const Manage = () => {
           axios.get(API_URL + "/auth/users", options),
           axios.get<ActivityStats>(API_URL + "/activities/admin/stats", options),
         ]);
-        if (controller.signal.aborted) return;
+        controller.signal.throwIfAborted();
         setUsers(accounts.data.users);
         setStats(summary.data);
       } else {
@@ -995,7 +995,7 @@ const Manage = () => {
           ...options,
           params: { date: financeDate },
         });
-        if (controller.signal.aborted) return;
+        controller.signal.throwIfAborted();
         if (section === "cash") {
           setCashShiftAudit(data);
           setAuditDate(financeDate);
@@ -1005,8 +1005,10 @@ const Manage = () => {
         }
       }
       setResult({ visit, updated: new Date() });
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted) setResult({ visit, updated: null });
+      // Only a manual refresh has a header toast waiting for this outcome.
+      if (manual) throw controller.signal.aborted ? new axios.CanceledError() : error;
     }
   }, [section, financeDate, visit]);
 
@@ -1270,7 +1272,7 @@ const Manage = () => {
         title="จัดการระบบ"
         onRefresh={async () => {
           notifyReviewQueueUpdated();
-          await fetchManageData();
+          await fetchManageData(true);
         }}
         lastUpdated={current?.updated ?? null}
       />

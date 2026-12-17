@@ -341,7 +341,7 @@ export const updateUser = async (req: Request, res: Response) => {
     const conflict = () => res.status(409).json({
       message: "ข้อมูลบัญชีเปลี่ยนไปแล้ว กรุณาเปิดบัญชีอีกครั้ง",
     });
-    // Older clients omit the snapshot. Still protect the read-to-write window.
+    // Legacy editors submit both flags even when only the name was edited.
     const { expected } = req.body;
     if (expected !== undefined && (
       !expected || expected.name !== existingUser.name ||
@@ -399,6 +399,10 @@ export const updateUser = async (req: Request, res: Response) => {
         unsets.currentSessionId = "";
         unsets.currentSessionIssuedAt = "";
       }
+    }
+
+    if (expected === undefined && (updates.admin !== undefined || updates.active !== undefined)) {
+      return conflict();
     }
 
     if (Object.keys(updates).length === 0 && Object.keys(unsets).length === 0) {

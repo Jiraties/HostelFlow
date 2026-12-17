@@ -125,6 +125,11 @@ test("stale edits cannot restore permissions and concurrent snapshots have one w
   assert.equal((await patch({ name: "Denied" }, staffCookie)).status, 403);
   const disabled = { ...original, active: false, admin: false };
   assert.equal((await patch({ ...disabled, expected: original })).status, 200);
+  // Already-open older editors submit both flags even for a name-only edit.
+  for (const stale of [{ ...original, name: "Stale" }, { admin: true }, { active: true }]) {
+    assert.equal((await patch(stale, otherAdminCookie)).status, 409);
+  }
+  assert.equal((await patch(disabled)).status, 200);
   assert.equal((await patch({ ...original, name: "Stale", expected: original }, otherAdminCookie)).status, 409);
   const edits = await Promise.all([
     patch({ name: "First", expected: disabled }),
@@ -136,6 +141,13 @@ test("stale edits cannot restore permissions and concurrent snapshots have one w
   assert.equal(saved?.admin, false);
   assert.equal(saved?.active, false);
   assert.equal(saved?.name, "Legacy");
+  assert.equal((await patch({
+    expected: { ...disabled, name: "Legacy" }, admin: true, active: true,
+  })).status, 200);
+  assert.equal((await patch(disabled, otherAdminCookie)).status, 409);
+  const restored = await User.findById(target._id).lean();
+  assert.equal(restored?.active, true);
+  assert.equal(restored?.admin, true);
 });
 
 test("finance failure preserves independent counts and finance-only failure returns 503", async t => {

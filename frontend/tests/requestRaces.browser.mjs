@@ -4,6 +4,8 @@ import { after, test } from "node:test";
 import { build } from "vite";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+// Measure production requests even when the parent test runner sets NODE_ENV=test.
+process.env.NODE_ENV = "production";
 const { output } = await build({
   configLoader: "runner", envFile: false, build: { write: false }, logLevel: "error",
 });
@@ -74,6 +76,39 @@ test("failed reviews have retry instead of a false empty state", async t => {
   await page.getByText("ลองอีกครั้ง", { exact: true }).first().click();
   await page.getByText("ไม่มีรายการที่ต้องตรวจ").waitFor();
   assert.equal(attempts, 2);
+});
+
+test("manual Cash refresh reports failure and succeeds on retry", async t => {
+  let reads = 0;
+  const page = await open(t, "manage", key => {
+    if (key === "finance/cash-shift-audit" && ++reads === 2) return { status: 503, json: {} };
+  });
+  await page.locator(".manage__cashChain:not([aria-busy])").waitFor();
+  await page.click(refresh);
+  await page.getByText("โหลดข้อมูลไม่สำเร็จ", { exact: true }).waitFor();
+  const success = page.getByText("อัปเดตข้อมูลสำเร็จ", { exact: true });
+  await page.getByText("เกิดข้อผิดพลาดในการอัปเดตข้อมูล", { exact: true }).waitFor();
+  assert.equal(await success.count(), 0);
+  await page.click(refresh);
+  await success.waitFor();
+  await page.locator(".manage__cashChain:not([aria-busy])").waitFor();
+  assert.equal(reads, 3);
+});
+
+test("leaving Cash during a manual refresh dismisses its toast", async t => {
+  const pending = delay();
+  let reads = 0;
+  const page = await open(t, "manage", key => {
+    if (key === "finance/cash-shift-audit" && ++reads === 2) return pending.promise;
+  });
+  await page.locator(".manage__cashChain:not([aria-busy])").waitFor();
+  await page.click(refresh);
+  await page.getByText("กำลังอัปเดตข้อมูล...", { exact: true }).waitFor();
+  await tab(page, "staff");
+  await page.waitForSelector(".manage__user");
+  pending.resolve({ json: { shifts: [], gaps: [] } });
+  await page.getByText("กำลังอัปเดตข้อมูล...", { exact: true }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByText(/อัปเดตข้อมูลสำเร็จ|เกิดข้อผิดพลาดในการอัปเดตข้อมูล/).count(), 0);
 });
 
 test("old approval controls stay unavailable during rapid section changes", async t => {
