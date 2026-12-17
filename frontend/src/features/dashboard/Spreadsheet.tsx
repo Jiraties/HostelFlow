@@ -671,6 +671,7 @@ const Spreadsheet = ({
     });
   };
 
+  const saveFailed = useRef(false);
   const saveColumnOrder = useCallback(() => {
     const api = gridApiRef.current;
     if (!api || !user) return;
@@ -678,11 +679,19 @@ const Spreadsheet = ({
     const columnOrder = api
       .getAllDisplayedColumns()
       .map((column) => column.getColId());
+    const saved = user.settings.spreadsheetColumnOrders[status];
+    if (
+      !saveFailed.current &&
+      saved?.length === columnOrder.length &&
+      saved.every((id, index) => id === columnOrder[index])
+    ) return;
+
     const spreadsheetColumnOrders = {
       ...user.settings.spreadsheetColumnOrders,
       [status]: columnOrder,
     };
 
+    saveFailed.current = false;
     login({
       ...user,
       settings: { ...user.settings, spreadsheetColumnOrders },
@@ -695,12 +704,13 @@ const Spreadsheet = ({
         { withCredentials: true },
       )
       .catch((error: unknown) => {
+        saveFailed.current = true;
         console.error("Failed to save spreadsheet column order", error);
       });
   }, [login, status, user]);
 
   const handleColumnMoved = useCallback((event: ColumnMovedEvent) => {
-    if (!event.finished) return;
+    if (!event.finished || event.source === "api" || event.source === "gridInitializing") return;
     saveColumnOrder();
   }, [saveColumnOrder]);
 
