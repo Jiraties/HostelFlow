@@ -3440,6 +3440,45 @@ export const getReviewEvents = async (req: Request, res: Response) => {
   }
 };
 
+export const countReviewEvents = async () => {
+  const [reconciliation, correctionReviews] = await Promise.all([
+    getTransactionsForBusinessDate(),
+    getCorrectionReviewEventsForBusinessDate(),
+  ]);
+  if (!reconciliation || !correctionReviews) {
+    return null;
+  }
+
+  const transactionReviewCount = reconciliation.transactions.reduce(
+    (total, transaction) =>
+      total + (transactionRequiresReview(transaction) ? 1 : 0),
+    0,
+  );
+  const cashAuditReviewCount = await CashShift.countDocuments({
+    businessDate: reconciliation.businessDate,
+    status: "closed",
+    $and: [
+      {
+        $or: [
+          { operatingVariance: { $gt: CASH_VARIANCE_THRESHOLD } },
+          { operatingVariance: { $lt: -CASH_VARIANCE_THRESHOLD } },
+        ],
+      },
+      {
+        $or: [
+          { auditResolution: { $exists: false } },
+          { auditResolution: null },
+        ],
+      },
+    ],
+  });
+  const count =
+    transactionReviewCount +
+    correctionReviews.transactions.length +
+    cashAuditReviewCount;
+  return { businessDate: reconciliation.businessDate, count };
+};
+
 export const getReviewEventCount = async (req: Request, res: Response) => {
   try {
     if (!req.user?.admin) {
@@ -3448,48 +3487,9 @@ export const getReviewEventCount = async (req: Request, res: Response) => {
       });
     }
 
-    const [reconciliation, correctionReviews] = await Promise.all([
-      getTransactionsForBusinessDate(),
-      getCorrectionReviewEventsForBusinessDate(),
-    ]);
-    if (!reconciliation || !correctionReviews) {
-      return res
-        .status(500)
-        .json({ message: "Unable to resolve business date" });
-    }
-
-    const transactionReviewCount = reconciliation.transactions.reduce(
-      (total, transaction) =>
-        total + (transactionRequiresReview(transaction) ? 1 : 0),
-      0,
-    );
-    const cashAuditReviewCount = await CashShift.countDocuments({
-      businessDate: reconciliation.businessDate,
-      status: "closed",
-      $and: [
-        {
-          $or: [
-            { operatingVariance: { $gt: CASH_VARIANCE_THRESHOLD } },
-            { operatingVariance: { $lt: -CASH_VARIANCE_THRESHOLD } },
-          ],
-        },
-        {
-          $or: [
-            { auditResolution: { $exists: false } },
-            { auditResolution: null },
-          ],
-        },
-      ],
-    });
-    const count =
-      transactionReviewCount +
-      correctionReviews.transactions.length +
-      cashAuditReviewCount;
-
-    return res.status(200).json({
-      businessDate: reconciliation.businessDate,
-      count,
-    });
+    const result = await countReviewEvents();
+    if (!result) return res.status(500).json({ message: "Unable to resolve business date" });
+    return res.status(200).json(result);
   } catch (err) {
     return res.status(500).json({ error: (err as Error).message });
   }

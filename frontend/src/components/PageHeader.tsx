@@ -98,7 +98,10 @@ const PageHeader = ({
     const task = Promise.resolve(onRefresh()).finally(() => {
       setRefreshing(false);
     });
-    toast.promise(task, refreshMessages);
+    toast.promise(task, {
+      ...refreshMessages,
+      error: (error) => axios.isCancel(error) ? null : refreshMessages.error,
+    });
   };
 
   const handleLogout = async () => {

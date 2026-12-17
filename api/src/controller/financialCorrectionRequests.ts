@@ -62,10 +62,12 @@ export const listCorrectionRequests = async (req: Request, res: Response) => {
     .sort({ requestedAt: 1 })
     .limit(req.query.status === "pending" ? 0 : 200)
     .lean();
-  const pendingCount = await FinancialCorrectionRequest.countDocuments({
-    ...filter,
-    status: "pending",
-  });
+  const pendingCount = req.query.status === "pending"
+    ? requests.length
+    : await FinancialCorrectionRequest.countDocuments({
+        ...filter,
+        status: "pending",
+      });
   return res.json({ requests, pendingCount });
 };
 

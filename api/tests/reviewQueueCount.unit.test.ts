@@ -48,7 +48,7 @@ test("booking review badge counts late check-ins and late check-outs", () => {
   );
   assert.match(
     bookingController,
-    /count: lateCheckInCount \+ lateCheckOutCount/,
+    /return arrivals \+ departures/,
   );
   assert.match(
     bookingRoutes,

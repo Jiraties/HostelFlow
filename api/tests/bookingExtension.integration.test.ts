@@ -1144,6 +1144,7 @@ test("calendar and daily revenue split the extension without a false arrival", a
     { params: { type: "departures" } } as any,
     departuresResponse as any,
   );
+  assert.equal(departuresResponse.statusCode, 200);
   assert.equal(
     departuresResponse.body.bookings.some(
       (current: any) => current.bookingId === "EXT-REPORT",

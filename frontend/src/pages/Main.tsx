@@ -1,3 +1,4 @@
+import { offerDashboardCount } from "../helpers/reviewQueue";
 import axios from "axios";
 import { ModalRoot } from "../components/modal/AppModal";
 import { useLocation, useNavigate } from "react-router";
@@ -372,6 +373,11 @@ const Main = () => {
     const requestId = ++opsRequestIdRef.current;
     setLoading(true);
     try {
+      const reviewList = axios.get<NeedsReviewResponse>(
+        API_URL + "/bookings/getNeedsReviewBookings",
+        { withCredentials: true },
+      );
+      if (user?.userId) offerDashboardCount(user.userId, reviewList);
       const [
         arrivalsResponse,
         departuresResponse,
@@ -381,14 +387,10 @@ const Main = () => {
           withCredentials: true,
         }),
         axios.get(`${API_URL}/bookings/getTodayBookings/departures`, {
+          params: { occupancy: "omit" },
           withCredentials: true,
         }),
-        axios.get<NeedsReviewResponse>(
-          `${API_URL}/bookings/getNeedsReviewBookings`,
-          {
-            withCredentials: true,
-          },
-        ),
+        reviewList,
       ]);
 
       if (requestId !== opsRequestIdRef.current) return;
@@ -424,7 +426,7 @@ const Main = () => {
         setLoading(false);
       }
     }
-  }, []);
+  }, [user?.userId]);
 
   const fetchTodayRevenue = useCallback(async () => {
     const requestId = ++todayRevenueRequestIdRef.current;

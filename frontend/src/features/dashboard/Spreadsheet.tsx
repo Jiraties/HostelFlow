@@ -28,8 +28,6 @@ import { roomChargeDisplayPaymentMethod } from "../../helpers/bookingHelpers.ts"
 import { formatRoomStayRooms } from "../../helpers/roomStayHelpers.ts";
 import { useAuth } from "../../context/AuthContext.tsx";
 import { formatDisplayDate } from "../../helpers/displayDate.ts";
-import { API_URL } from "../../config/api.ts";
-import axios from "axios";
 
 type SpreadsheetStatus = "arrivals" | "departures" | "master";
 
@@ -221,7 +219,7 @@ const Spreadsheet = ({
   showMasterTodaySeparator?: boolean;
   status: SpreadsheetStatus;
 }) => {
-  const { user, login, resolveStaffName } = useAuth();
+  const { user, saveColumnOrders, resolveStaffName } = useAuth();
   const isMaster = status === "master";
   const tableDensity = user?.settings.tableDensity || "comfortable";
   const dateFormat = user?.settings.dateFormat || "dd/MM/yyyy";
@@ -656,6 +654,7 @@ const Spreadsheet = ({
     const api = params.api;
     gridApiRef.current = api;
 
+    saveColumnOrders(); // Retry only an explicitly failed save from this session.
     const savedColumnOrder = user?.settings.spreadsheetColumnOrders[status];
     if (savedColumnOrder?.length) {
       api.applyColumnState({
@@ -678,29 +677,22 @@ const Spreadsheet = ({
     const columnOrder = api
       .getAllDisplayedColumns()
       .map((column) => column.getColId());
+    const saved = user.settings.spreadsheetColumnOrders[status];
+    if (
+      saved?.length === columnOrder.length &&
+      saved.every((id, index) => id === columnOrder[index])
+    ) return;
+
     const spreadsheetColumnOrders = {
       ...user.settings.spreadsheetColumnOrders,
       [status]: columnOrder,
     };
 
-    login({
-      ...user,
-      settings: { ...user.settings, spreadsheetColumnOrders },
-    });
-
-    axios
-      .patch(
-        `${API_URL}/auth/me/settings`,
-        { spreadsheetColumnOrders },
-        { withCredentials: true },
-      )
-      .catch((error: unknown) => {
-        console.error("Failed to save spreadsheet column order", error);
-      });
-  }, [login, status, user]);
+    saveColumnOrders(spreadsheetColumnOrders);
+  }, [saveColumnOrders, status, user]);
 
   const handleColumnMoved = useCallback((event: ColumnMovedEvent) => {
-    if (!event.finished) return;
+    if (!event.finished || event.source === "api" || event.source === "gridInitializing") return;
     saveColumnOrder();
   }, [saveColumnOrder]);
 

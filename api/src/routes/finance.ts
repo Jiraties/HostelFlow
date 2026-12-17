@@ -1,3 +1,4 @@
+import { getAdminSidebarCounts } from "../controller/sidebar";
 import { runTransactionCorrection } from "../controller/transactionCorrections";
 import { reconcileHistoricalCorrection, correctionRequestsEnabled, previewCorrectionRequest, submitCorrectionRequest, listCorrectionRequests, decideCorrectionRequest } from "../controller/financialCorrectionRequests";
 import express from "express";
@@ -49,6 +50,7 @@ financeRouter.get(
 );
 financeRouter.get("/today-revenue-breakdown", getTodayRevenueBreakdown);
 financeRouter.get("/today-revenue-summary", getTodayRevenueSummary);
+financeRouter.get("/sidebar-counts", getAdminSidebarCounts);
 financeRouter.get("/review-events", getReviewEvents);
 financeRouter.get("/review-events/count", getReviewEventCount);
 financeRouter.patch(

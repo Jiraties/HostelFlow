@@ -8,7 +8,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCommandPalette } from "../context/commandPalette";
 import { navigationItems } from "./navigationItems";
 import { API_URL } from "../config/api";
-import { REVIEW_QUEUE_UPDATED_EVENT } from "../helpers/reviewQueue";
+import { observeDashboardReads, openingDashboardCount, REVIEW_QUEUE_UPDATED_EVENT } from "../helpers/reviewQueue";
 
 const usesAppleKeyboard = () => {
   if (typeof navigator === "undefined") return false;
@@ -75,109 +75,118 @@ const Sidebar = () => {
   const searchShortcutLabel = isAppleKeyboard ? "⌘ K" : "Ctrl K";
 
   useEffect(() => {
-    let active = true;
-    let controller: AbortController | null = null;
+    let controller: AbortController | undefined;
+    let focusTimer: number | undefined;
+    let generation = 0;
+    let trailing = false;
+    let started = false;
 
-    const refreshBookingReviewCount = async () => {
-      controller?.abort();
-      const nextController = new AbortController();
-      controller = nextController;
-      try {
-        const response = await axios.get<{ count: number }>(
-          `${API_URL}/bookings/getNeedsReviewBookings/count`,
-          { withCredentials: true, signal: nextController.signal },
-        );
-        if (
-          active &&
-          !nextController.signal.aborted &&
-          Number.isFinite(response.data.count)
-        ) {
-          setBookingReviewCount(Math.max(0, response.data.count));
+    const bookingCount = async (signal: AbortSignal, shared?: Promise<number | null>) => {
+      const request = ++generation;
+      let count: number | null = null;
+      if (shared) {
+        // A stalled Dashboard must not prevent the count-only fallback.
+        let timer: number | undefined;
+        try {
+          count = await Promise.race([
+            shared,
+            new Promise<null>(resolve => {
+              timer = window.setTimeout(() => resolve(null), 5000);
+            }),
+          ]);
+        } finally {
+          window.clearTimeout(timer);
         }
-      } catch {
-        // The badge is supplementary; keep the last known count on failure.
+      }
+      if (signal.aborted || request !== generation) return;
+      if (count === null) {
+        const { data } = await axios.get(API_URL + "/bookings/getNeedsReviewBookings/count", {
+          signal, withCredentials: true, timeout: 8000,
+        });
+        count = data.count;
+      }
+      if (!signal.aborted && request === generation && count !== null && Number.isFinite(count))
+        setBookingReviewCount(Math.max(0, count));
+    };
+
+    const financeCount = async (signal: AbortSignal) => {
+      const { data } = await axios.get(API_URL + "/finance/sidebar-counts?booking=omit", {
+        signal, withCredentials: true, timeout: 8000,
+      });
+      if (!signal.aborted && Number.isFinite(data.finance))
+        setReviewQueueCount(Math.max(0, data.finance));
+    };
+
+    const refresh = (initial = false) => {
+      if (document.hidden) return;
+      if (controller) {
+        trailing = true;
+        return;
+      }
+      started = true;
+      const next = new AbortController();
+      controller = next;
+      const shared = initial && user?.userId ? openingDashboardCount(user.userId) : undefined;
+      // Publish independently. A failed read leaves only its own previous badge intact.
+      void Promise.allSettled([
+        bookingCount(next.signal, shared),
+        user?.admin && financeCount(next.signal),
+      ]).then(() => {
+        if (controller !== next) return;
+        controller = undefined;
+        if (trailing) {
+          trailing = false;
+          refresh();
+        }
+      });
+    };
+
+    const lifetime = new AbortController();
+    const unsubscribe = observeDashboardReads(({ userId, count }) => {
+      if (started && !document.hidden && userId === user?.userId)
+        void bookingCount(lifetime.signal, count).catch(() => {});
+    });
+
+    const invalidate = () => {
+      trailing = false;
+      generation++;
+      window.clearTimeout(initial);
+      window.clearTimeout(focusTimer);
+      controller?.abort();
+      controller = undefined;
+      refresh();
+    };
+    const onFocus = () => {
+      window.clearTimeout(focusTimer);
+      if (document.hidden) {
+        generation++;
+        trailing = false;
+        controller?.abort();
+        controller = undefined;
+      } else {
+        focusTimer = window.setTimeout(refresh, 50);
       }
     };
-    const refresh = () => void refreshBookingReviewCount();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
 
-    refresh();
-    const interval = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-
+    // Let the Dashboard start its list request in this render first.
+    const initial = window.setTimeout(() => refresh(true), 0);
+    // A stalled request must not suppress polling indefinitely.
+    const interval = window.setInterval(invalidate, 60_000);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, invalidate);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
-      active = false;
+      unsubscribe();
+      lifetime.abort();
       controller?.abort();
+      window.clearTimeout(focusTimer);
+      window.clearTimeout(initial);
       window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, invalidate);
+      document.removeEventListener("visibilitychange", onFocus);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!user?.admin) return;
-
-    let active = true;
-    let controller: AbortController | null = null;
-
-    const refreshReviewQueueCount = async () => {
-      controller?.abort();
-      const nextController = new AbortController();
-      controller = nextController;
-      try {
-        const [response, requests] = await Promise.all([
-          axios.get<{ count: number }>(
-            `${API_URL}/finance/review-events/count`,
-            { withCredentials: true, signal: nextController.signal },
-          ),
-          axios.get<{ pendingCount: number }>(
-            `${API_URL}/finance/correction-requests`,
-            {
-              params: { status: "pending" },
-              withCredentials: true,
-              signal: nextController.signal,
-            },
-          ),
-        ]);
-        if (
-          active &&
-          !nextController.signal.aborted &&
-          Number.isFinite(response.data.count)
-        ) {
-          setReviewQueueCount(
-            Math.max(0, response.data.count) +
-              (requests.data.pendingCount || 0),
-          );
-        }
-      } catch {
-        // The badge is supplementary; keep the last known count on failure.
-      }
-    };
-    const refresh = () => void refreshReviewQueueCount();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-
-    refresh();
-    const interval = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-
-    return () => {
-      active = false;
-      controller?.abort();
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
-  }, [user?.admin]);
+  }, [user?.admin, user?.userId]);
 
   useEffect(() => {
     if (!isMoreOpen) return;
