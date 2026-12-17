@@ -8,7 +8,7 @@ export const getAdminSidebarCounts = async (req: Request, res: Response) => {
 
   // Keep the badges independent. An unavailable count must never read as zero.
   const [booking, finance] = await Promise.allSettled([
-    countOverdueBookings(),
+    req.query.booking === "omit" ? null : countOverdueBookings(),
     Promise.all([
       countReviewEvents().then((result) => {
         if (!result) throw new Error("Unable to resolve business date");
