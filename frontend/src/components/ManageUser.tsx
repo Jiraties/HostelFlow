@@ -20,15 +20,12 @@ export type ManagedStaffUser = {
   profilePictureUrl: string;
 };
 
-type UserUpdate = {
-  name: string;
-  admin: boolean;
-  active: boolean;
-};
+type UserUpdate = Partial<Pick<ManagedStaffUser, "name" | "admin" | "active">>;
 
 type ManageUserProps = {
   user: ManagedStaffUser;
   currentUserId?: string;
+  verified: boolean;
   onClose: () => void;
   onSave: (updates: UserUpdate) => Promise<void>;
   onResetPassword: (password: string) => Promise<void>;
@@ -70,9 +67,9 @@ const EditUserModal = ({
     if (!name.trim()) throw new Error("กรุณากรอกชื่อพนักงาน");
 
     await onSave({
-      name: name.trim(),
-      admin,
-      active,
+      ...(name.trim() !== user.name && { name: name.trim() }),
+      ...(admin !== user.admin && { admin }),
+      ...(active !== user.active && { active }),
     });
     onClose();
   };
@@ -290,6 +287,7 @@ const ResetPasswordModal = ({
 const ManageUser = ({
   user,
   currentUserId,
+  verified,
   onClose,
   onSave,
   onResetPassword,
@@ -378,7 +376,7 @@ const ManageUser = ({
 
             <section className="manageUser__accountSection manageUser__controlsSection">
               <div className="manageUser__actionPanel">
-                <button type="button" onClick={() => setEditModalIsOpen(true)}>
+                <button type="button" disabled={!verified} onClick={() => setEditModalIsOpen(true)}>
                   <div className="manageUser__actionMain">
                     <i className="bx bx-cog" aria-hidden="true" />
                     <strong>แก้ไขข้อมูลผู้ใช้</strong>
@@ -387,6 +385,7 @@ const ManageUser = ({
                 </button>
                 <button
                   type="button"
+                  disabled={!verified}
                   onClick={() => setPasswordModalIsOpen(true)}
                 >
                   <div className="manageUser__actionMain">

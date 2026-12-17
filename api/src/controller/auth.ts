@@ -338,6 +338,17 @@ export const updateUser = async (req: Request, res: Response) => {
       return res.status(404).json({ message: "ไม่พบผู้ใช้" });
     }
 
+    const conflict = () => res.status(409).json({
+      message: "ข้อมูลบัญชีเปลี่ยนไปแล้ว กรุณาเปิดบัญชีอีกครั้ง",
+    });
+    // Older clients omit the snapshot. Still protect the read-to-write window.
+    const { expected } = req.body;
+    if (expected !== undefined && (
+      !expected || expected.name !== existingUser.name ||
+      expected.admin !== existingUser.admin ||
+      expected.active !== (existingUser.active !== false)
+    )) return conflict();
+
     const isSelf = req.user.userId === userId;
     if (isSelf && admin === false) {
       return res.status(400).json({
@@ -397,8 +408,13 @@ export const updateUser = async (req: Request, res: Response) => {
       });
     }
 
-    const updatedUser = await User.findByIdAndUpdate(
-      userId,
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: existingUser._id,
+        name: existingUser.name,
+        admin: existingUser.admin,
+        active: existingActive ? { $ne: false } : false,
+      },
       {
         ...(Object.keys(updates).length ? { $set: updates } : {}),
         ...(Object.keys(unsets).length ? { $unset: unsets } : {}),
@@ -406,9 +422,7 @@ export const updateUser = async (req: Request, res: Response) => {
       { returnDocument: "after" },
     ).select("_id username name admin active profilePictureUrl");
 
-    if (!updatedUser) {
-      return res.status(404).json({ message: "ไม่พบผู้ใช้" });
-    }
+    if (!updatedUser) return conflict();
 
     const action =
       updates.active === false
