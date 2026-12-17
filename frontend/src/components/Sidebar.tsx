@@ -79,21 +79,19 @@ const Sidebar = () => {
     let focusTimer: number | undefined;
 
     const load = async (signal: AbortSignal) => {
-      const get = (path: string) =>
-        axios.get(API_URL + path, { withCredentials: true, signal });
-      const booking = get("/bookings/getNeedsReviewBookings/count")
-        .then(({ data }) => {
-          if (!signal.aborted && Number.isFinite(data.count))
-            setBookingReviewCount(Math.max(0, data.count));
-        });
-      const finance = user?.admin && Promise.all([
-        get("/finance/review-events/count"),
-        get("/finance/correction-requests?status=pending"),
-      ]).then(([review, pending]) => {
-        if (!signal.aborted && Number.isFinite(review.data.count))
-          setReviewQueueCount(Math.max(0, review.data.count) + (pending.data.pendingCount || 0));
-      });
-      await Promise.allSettled([booking, finance]);
+      const path = user?.admin
+        ? "/finance/sidebar-counts"
+        : "/bookings/getNeedsReviewBookings/count";
+      try {
+        const { data } = await axios.get(API_URL + path, { withCredentials: true, signal });
+        if (signal.aborted) return;
+        const booking = user?.admin ? data.booking : data.count;
+        if (Number.isFinite(booking)) setBookingReviewCount(Math.max(0, booking));
+        if (user?.admin && Number.isFinite(data.finance))
+          setReviewQueueCount(Math.max(0, data.finance));
+      } catch {
+        // Keep the last known counts until the next refresh.
+      }
     };
 
     const refresh = () => {

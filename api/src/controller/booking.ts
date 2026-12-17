@@ -4305,18 +4305,21 @@ export const getNeedsReviewBookings = async (req: Request, res: Response) => {
   }
 };
 
+export const countOverdueBookings = async () => {
+  const filters = needsReviewBookingFilters();
+  const [arrivals, departures] = await Promise.all([
+    Booking.countDocuments(filters.lateCheckIns),
+    Booking.countDocuments(filters.lateCheckOuts),
+  ]);
+  return arrivals + departures;
+};
+
 export const getNeedsReviewBookingCount = async (
   req: Request,
   res: Response,
 ) => {
   try {
-    const filters = needsReviewBookingFilters();
-    const [lateCheckInCount, lateCheckOutCount] = await Promise.all([
-      Booking.countDocuments(filters.lateCheckIns),
-      Booking.countDocuments(filters.lateCheckOuts),
-    ]);
-
-    res.status(200).json({ count: lateCheckInCount + lateCheckOutCount });
+    res.status(200).json({ count: await countOverdueBookings() });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
