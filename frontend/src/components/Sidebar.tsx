@@ -8,7 +8,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCommandPalette } from "../context/commandPalette";
 import { navigationItems } from "./navigationItems";
 import { API_URL } from "../config/api";
-import { openingDashboardCount, REVIEW_QUEUE_UPDATED_EVENT } from "../helpers/reviewQueue";
+import { observeDashboardReads, openingDashboardCount, REVIEW_QUEUE_UPDATED_EVENT } from "../helpers/reviewQueue";
 
 const usesAppleKeyboard = () => {
   if (typeof navigator === "undefined") return false;
@@ -77,47 +77,79 @@ const Sidebar = () => {
   useEffect(() => {
     let controller: AbortController | undefined;
     let focusTimer: number | undefined;
+    let generation = 0;
+    let trailing = false;
+    let started = false;
 
-    const load = async (signal: AbortSignal, shared?: Promise<number | null>) => {
-      const options = { withCredentials: true, signal };
-      const countPath = "/bookings/getNeedsReviewBookings/count";
-      const updateBooking = (count: number) => {
-        if (!signal.aborted && Number.isFinite(count))
-          setBookingReviewCount(Math.max(0, count));
-      };
-      const fromList = shared?.then(async (count) => {
-        if (signal.aborted) return;
-        if (count !== null) updateBooking(count);
-        else updateBooking((await axios.get(API_URL + countPath, options)).data.count);
-      }).catch(() => { /* retain the previous count */ });
-      if (shared && !user?.admin) return fromList;
-      const path = user?.admin
-        ? "/finance/sidebar-counts" + (shared ? "?booking=omit" : "")
-        : countPath;
-      try {
-        const { data } = await axios.get(API_URL + path, options);
-        if (signal.aborted) return;
-        const booking = user?.admin ? data.booking : data.count;
-        if (!shared) updateBooking(booking);
-        if (user?.admin && Number.isFinite(data.finance))
-          setReviewQueueCount(Math.max(0, data.finance));
-      } catch {
-        // Keep the last known counts until the next refresh.
-      } finally {
-        await fromList;
+    const bookingCount = async (signal: AbortSignal, shared?: Promise<number | null>) => {
+      const request = ++generation;
+      let count: number | null = null;
+      if (shared) {
+        // A stalled Dashboard must not prevent the count-only fallback.
+        let timer: number | undefined;
+        try {
+          count = await Promise.race([
+            shared,
+            new Promise<null>(resolve => {
+              timer = window.setTimeout(() => resolve(null), 5000);
+            }),
+          ]);
+        } finally {
+          window.clearTimeout(timer);
+        }
       }
+      if (signal.aborted || request !== generation) return;
+      if (count === null) {
+        const { data } = await axios.get(API_URL + "/bookings/getNeedsReviewBookings/count", {
+          signal, withCredentials: true, timeout: 8000,
+        });
+        count = data.count;
+      }
+      if (!signal.aborted && request === generation && count !== null && Number.isFinite(count))
+        setBookingReviewCount(Math.max(0, count));
+    };
+
+    const financeCount = async (signal: AbortSignal) => {
+      const { data } = await axios.get(API_URL + "/finance/sidebar-counts?booking=omit", {
+        signal, withCredentials: true, timeout: 8000,
+      });
+      if (!signal.aborted && Number.isFinite(data.finance))
+        setReviewQueueCount(Math.max(0, data.finance));
     };
 
     const refresh = (initial = false) => {
-      if (document.hidden || controller) return;
+      if (document.hidden) return;
+      if (controller) {
+        trailing = true;
+        return;
+      }
+      started = true;
       const next = new AbortController();
       controller = next;
       const shared = initial && user?.userId ? openingDashboardCount(user.userId) : undefined;
-      void load(next.signal, shared).finally(() => {
-        if (controller === next) controller = undefined;
+      // Publish independently. A failed read leaves only its own previous badge intact.
+      void Promise.allSettled([
+        bookingCount(next.signal, shared),
+        user?.admin && financeCount(next.signal),
+      ]).then(() => {
+        if (controller !== next) return;
+        controller = undefined;
+        if (trailing) {
+          trailing = false;
+          refresh();
+        }
       });
     };
+
+    const lifetime = new AbortController();
+    const unsubscribe = observeDashboardReads(({ userId, count }) => {
+      if (started && !document.hidden && userId === user?.userId)
+        void bookingCount(lifetime.signal, count).catch(() => {});
+    });
+
     const invalidate = () => {
+      trailing = false;
+      generation++;
       window.clearTimeout(initial);
       window.clearTimeout(focusTimer);
       controller?.abort();
@@ -127,6 +159,8 @@ const Sidebar = () => {
     const onFocus = () => {
       window.clearTimeout(focusTimer);
       if (document.hidden) {
+        generation++;
+        trailing = false;
         controller?.abort();
         controller = undefined;
       } else {
@@ -142,6 +176,8 @@ const Sidebar = () => {
     window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, invalidate);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
+      unsubscribe();
+      lifetime.abort();
       controller?.abort();
       window.clearTimeout(focusTimer);
       window.clearTimeout(initial);

@@ -5,9 +5,16 @@ export const notifyReviewQueueUpdated = () => {
   window.dispatchEvent(new Event(REVIEW_QUEUE_UPDATED_EVENT));
 };
 
-// Shared only during the initial render. Never reuse a settled count or
-// satisfy a mutation, focus refresh or poll from an earlier list request.
-let openingList: { userId: string; count: Promise<number | null> } | undefined;
+type DashboardRead = { userId: string; count: Promise<number | null> };
+const listeners = new Set<(read: DashboardRead) => void>();
+
+export function observeDashboardReads(listener: (read: DashboardRead) => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+// Only keep the in-flight list for siblings mounting in the same render.
+let openingList: DashboardRead | undefined;
 
 export const offerDashboardCount = (
   userId: string,
@@ -19,6 +26,7 @@ export const offerDashboardCount = (
       : null,
   ).catch(() => null);
   openingList = { userId, count };
+  for (const listener of listeners) listener(openingList);
   void count.then(() => {
     if (openingList?.count === count) openingList = undefined;
   });
