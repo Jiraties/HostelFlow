@@ -1,16 +1,19 @@
 import axios from "axios";
+import toast from "react-hot-toast";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useState,
+  useRef,
 } from "react";
 
 import { API_URL } from "../config/api";
 import {
   normalizeUserSettings,
   type UserSettings,
+  type SpreadsheetColumnOrders,
 } from "../types/userSettings";
 import { clearRecentBookings } from "../helpers/recentBookings";
 import { invalidateQueryCache } from "../helpers/queryCache";
@@ -34,6 +37,7 @@ type AuthContextType = {
   user: userType | null;
   login: (user: AuthUserPayload) => void;
   logout: () => void;
+  saveColumnOrders: (orders?: SpreadsheetColumnOrders) => void;
   resolveStaffName: (username?: string | null) => string;
 };
 
@@ -42,6 +46,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   login: () => {},
   logout: () => {},
+  saveColumnOrders: () => {},
   resolveStaffName: () => "ไม่ทราบชื่อพนักงาน",
 });
 
@@ -75,7 +80,43 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => controller.abort();
   }, [loggedInUsername]);
 
+  // The grid unmounts during navigation. Keep the latest unconfirmed layout
+  // with the session, and serialize writes so an older save cannot finish last.
+  const layout = useRef<{
+    orders: SpreadsheetColumnOrders;
+    failed: boolean;
+  } | null>(null);
+  const writes = useRef(Promise.resolve());
+  const saveColumnOrders = useCallback((orders?: SpreadsheetColumnOrders) => {
+    if (!user) return;
+    const pending = layout.current;
+    if (!orders && (!pending?.failed || pending.orders !== user.settings.spreadsheetColumnOrders)) return;
+    const next = { orders: orders ?? user.settings.spreadsheetColumnOrders, failed: false };
+    layout.current = next;
+    if (orders) {
+      setUser(current => current && ({
+        ...current,
+        settings: { ...current.settings, spreadsheetColumnOrders: orders },
+      }));
+    }
+    writes.current = writes.current.then(async () => {
+      if (layout.current !== next) return;
+      try {
+        await axios.patch(API_URL + "/auth/me/settings",
+          { spreadsheetColumnOrders: next.orders }, { withCredentials: true });
+        if (layout.current === next) layout.current = null;
+      } catch {
+        if (layout.current !== next) return;
+        next.failed = true;
+        toast.error("บันทึกลำดับคอลัมน์ไม่สำเร็จ จะลองอีกครั้งเมื่อเปิดตาราง");
+      }
+    });
+  }, [user]);
+
   const login = (userData: AuthUserPayload) => {
+    if (userData.userId !== user?.userId ||
+        userData.settings?.spreadsheetColumnOrders !== layout.current?.orders)
+      layout.current = null;
     setUser({
       ...userData,
       settings: normalizeUserSettings(userData.settings),
@@ -85,6 +126,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const logout = () => {
     clearRecentBookings(user?.userId);
     invalidateQueryCache();
+    layout.current = null;
     setUser(null);
     setStaffNames({});
   };
@@ -102,7 +144,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <AuthContext.Provider
-      value={{ isAuthenticated: !!user, user, login, logout, resolveStaffName }}
+      value={{ isAuthenticated: !!user, user, login, logout, saveColumnOrders, resolveStaffName }}
     >
       {children}
     </AuthContext.Provider>
