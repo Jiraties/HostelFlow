@@ -75,109 +75,65 @@ const Sidebar = () => {
   const searchShortcutLabel = isAppleKeyboard ? "⌘ K" : "Ctrl K";
 
   useEffect(() => {
-    let active = true;
-    let controller: AbortController | null = null;
+    let controller: AbortController | undefined;
+    let focusTimer: number | undefined;
 
-    const refreshBookingReviewCount = async () => {
-      controller?.abort();
-      const nextController = new AbortController();
-      controller = nextController;
-      try {
-        const response = await axios.get<{ count: number }>(
-          `${API_URL}/bookings/getNeedsReviewBookings/count`,
-          { withCredentials: true, signal: nextController.signal },
-        );
-        if (
-          active &&
-          !nextController.signal.aborted &&
-          Number.isFinite(response.data.count)
-        ) {
-          setBookingReviewCount(Math.max(0, response.data.count));
-        }
-      } catch {
-        // The badge is supplementary; keep the last known count on failure.
-      }
+    const load = async (signal: AbortSignal) => {
+      const get = (path: string) =>
+        axios.get(API_URL + path, { withCredentials: true, signal });
+      const booking = get("/bookings/getNeedsReviewBookings/count")
+        .then(({ data }) => {
+          if (!signal.aborted && Number.isFinite(data.count))
+            setBookingReviewCount(Math.max(0, data.count));
+        });
+      const finance = user?.admin && Promise.all([
+        get("/finance/review-events/count"),
+        get("/finance/correction-requests?status=pending"),
+      ]).then(([review, pending]) => {
+        if (!signal.aborted && Number.isFinite(review.data.count))
+          setReviewQueueCount(Math.max(0, review.data.count) + (pending.data.pendingCount || 0));
+      });
+      await Promise.allSettled([booking, finance]);
     };
-    const refresh = () => void refreshBookingReviewCount();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
+
+    const refresh = () => {
+      if (document.hidden || controller) return;
+      const next = new AbortController();
+      controller = next;
+      void load(next.signal).finally(() => {
+        if (controller === next) controller = undefined;
+      });
+    };
+    const invalidate = () => {
+      window.clearTimeout(focusTimer);
+      controller?.abort();
+      controller = undefined;
+      refresh();
+    };
+    const onFocus = () => {
+      window.clearTimeout(focusTimer);
+      if (document.hidden) {
+        controller?.abort();
+        controller = undefined;
+      } else {
+        focusTimer = window.setTimeout(refresh, 50);
+      }
     };
 
     refresh();
     const interval = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-
+    window.addEventListener("focus", onFocus);
+    window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, invalidate);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
-      active = false;
       controller?.abort();
+      window.clearTimeout(focusTimer);
       window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, invalidate);
+      document.removeEventListener("visibilitychange", onFocus);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!user?.admin) return;
-
-    let active = true;
-    let controller: AbortController | null = null;
-
-    const refreshReviewQueueCount = async () => {
-      controller?.abort();
-      const nextController = new AbortController();
-      controller = nextController;
-      try {
-        const [response, requests] = await Promise.all([
-          axios.get<{ count: number }>(
-            `${API_URL}/finance/review-events/count`,
-            { withCredentials: true, signal: nextController.signal },
-          ),
-          axios.get<{ pendingCount: number }>(
-            `${API_URL}/finance/correction-requests`,
-            {
-              params: { status: "pending" },
-              withCredentials: true,
-              signal: nextController.signal,
-            },
-          ),
-        ]);
-        if (
-          active &&
-          !nextController.signal.aborted &&
-          Number.isFinite(response.data.count)
-        ) {
-          setReviewQueueCount(
-            Math.max(0, response.data.count) +
-              (requests.data.pendingCount || 0),
-          );
-        }
-      } catch {
-        // The badge is supplementary; keep the last known count on failure.
-      }
-    };
-    const refresh = () => void refreshReviewQueueCount();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-
-    refresh();
-    const interval = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-
-    return () => {
-      active = false;
-      controller?.abort();
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener(REVIEW_QUEUE_UPDATED_EVENT, refresh);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
-  }, [user?.admin]);
+  }, [user?.admin, user?.userId]);
 
   useEffect(() => {
     if (!isMoreOpen) return;
