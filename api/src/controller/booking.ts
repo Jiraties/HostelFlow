@@ -1435,7 +1435,10 @@ export const getTodayBookings = async (req: Request, res: Response) => {
           .json({ error: "Please specify the type of query" });
     }
 
-    const occupancy = await getGuestsInHouse();
+    // Dashboard departures share the occupancy supplied with arrivals.
+    const occupancy = req.query.occupancy === "omit"
+      ? undefined
+      : await getGuestsInHouse();
 
     res.status(200).json({ bookings, occupancy });
   } catch (err) {

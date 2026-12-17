@@ -381,6 +381,7 @@ const Main = () => {
           withCredentials: true,
         }),
         axios.get(`${API_URL}/bookings/getTodayBookings/departures`, {
+          params: { occupancy: "omit" },
           withCredentials: true,
         }),
         axios.get<NeedsReviewResponse>(
