@@ -1,0 +1,285 @@
+// Run from frontend with Node and Playwright installed, or set PLAYWRIGHT_MODULE.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { build } from "vite";
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+const { output } = await build({
+  configLoader: "runner", envFile: false, build: { write: false }, logLevel: "error",
+});
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+after(() => browser.close());
+
+const account = { userId: "other", name: "Demo", username: "demo", admin: true, active: true };
+const review = { _id: "review", bookingId: "example", amount: 20, type: "Cash" };
+const delay = () => Promise.withResolvers();
+const refresh = '[aria-label="อัปเดตข้อมูล"]';
+const approve = '[aria-label="อนุมัติรายการ"]';
+const tab = (page, section) => page.click('.manage__navigation a[href*="section=' + section + '"]');
+
+async function open(t, path, respond, admin = true) {
+  const page = await browser.newPage({ timezoneId: "Asia/Bangkok" });
+  page.setDefaultTimeout(3500);
+  const errors = [];
+  page.on("pageerror", err => errors.push(err.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  await page.route("**/*", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.hostname !== "example.invalid") return route.abort();
+    const path = url.pathname;
+    if (path.startsWith("/api/")) {
+      const key = path.slice(5);
+      const result = await respond(key, request);
+      if (result) return route.fulfill(result);
+      const json = key === "auth/me"
+        ? { user: { ...account, userId: "self", admin, settings: { initialPage: "/", spreadsheetColumnOrders: {} } } }
+        : { staff: [], bookings: [], requests: [], booking: 0, finance: 0, count: 0,
+            lateCheckIns: [], lateCheckOuts: [], users: [account], activities: [],
+            byStaff: [], byAction: [], transactions: [], shifts: [], gaps: [],
+            current: { operatingCash: 0 }, handoff: { operatingCash: 0 }, occupancy: 0, totalActions: 0 };
+      return route.fulfill({ json });
+    }
+    const file = output.find(o => o.fileName === path.slice(1)) ?? output.find(o => o.fileName === "index.html");
+    return route.fulfill({ body: file.code ?? file.source,
+      contentType: file.fileName.endsWith("js") ? "application/javascript" :
+        file.fileName.endsWith("css") ? "text/css" : "text/html" });
+  });
+  await page.goto("http://example.invalid/" + path);
+  return page;
+}
+
+test("staff cannot edit the old list during a return visit", async t => {
+  const pending = delay();
+  let visits = 0;
+  const page = await open(t, "manage?section=staff", key => {
+    if (key === "auth/users" && ++visits === 2) return pending.promise;
+  });
+  await page.waitForSelector(".manage__user");
+  await tab(page, "cash");
+  await tab(page, "staff");
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".manage__user:enabled:visible").count(), 0);
+  pending.resolve({ json: { users: [] } });
+});
+
+test("failed reviews have retry instead of a false empty state", async t => {
+  let attempts = 0;
+  const page = await open(t, "manage?section=reviews", key => {
+    if (key === "finance/review-events" && ++attempts === 1) return { status: 500, json: {} };
+  });
+  await page.getByText("ลองอีกครั้ง", { exact: true }).first().click();
+  await page.getByText("ไม่มีรายการที่ต้องตรวจ").waitFor();
+  assert.equal(attempts, 2);
+});
+
+test("old approval controls stay unavailable during rapid section changes", async t => {
+  let calls = 0;
+  const pending = delay();
+  const page = await open(t, "manage?section=reviews", key => {
+    if (key === "finance/review-events") return ++calls === 1
+      ? { json: { transactions: [review] } } : pending.promise;
+    if (key === "finance/cash-shift-audit") return pending.promise;
+  });
+  await page.waitForSelector(approve);
+  await tab(page, "cash");
+  await tab(page, "reviews");
+  assert.equal(await page.locator(approve + ":visible:enabled").count(), 0);
+  pending.resolve({ json: { transactions: [] } });
+});
+
+test("approval succeeds even when its refresh fails", async t => {
+  let reads = 0, badges = 0;
+  const page = await open(t, "manage?section=reviews", key => {
+    if (key === "finance/sidebar-counts") badges++;
+    if (key === "finance/review-events") return ++reads === 1
+      ? { json: { transactions: [review] } } : { status: 500, json: {} };
+  });
+  await page.click(approve);
+  await page.getByText("อนุมัติรายการสำเร็จ").waitFor();
+  await page.getByText("ลองอีกครั้ง", { exact: true }).first().waitFor();
+  assert.equal(badges, 2);
+});
+
+test("focus during a slow count schedules a fresh count", async t => {
+  const first = delay();
+  let calls = 0;
+  const page = await open(t, "arrivals", key => {
+    if (key === "bookings/getNeedsReviewBookings/count") return ++calls === 1
+      ? first.promise : { json: { count: 8 } };
+  }, false);
+  await page.waitForSelector(".ag-root");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(120);
+  first.resolve({ json: { count: 1 } });
+  await page.waitForSelector('[aria-label="8 รายการจองที่ต้องตรวจสอบ"]');
+  assert.equal(calls, 2);
+});
+
+test("a delayed Dashboard list cannot overwrite a newer count", async t => {
+  const first = delay();
+  let calls = 0;
+  const page = await open(t, "", key => {
+    if (key === "bookings/getNeedsReviewBookings" && ++calls === 1) return first.promise;
+  }, false);
+  await page.click(refresh);
+  await page.waitForTimeout(200);
+  first.resolve({ json: { lateCheckIns: [{}], lateCheckOuts: [] } });
+  await page.waitForTimeout(250);
+  assert.equal(calls, 2);
+  assert.equal(await page.locator('[aria-label="1 รายการจองที่ต้องตรวจสอบ"]').count(), 0);
+});
+
+test("a name edit sends only that change and the original account snapshot", async t => {
+  let sent;
+  const page = await open(t, "manage?section=staff", (key, req) => {
+    if (key === "auth/users/other" && req.method() === "PATCH") {
+      sent = req.postDataJSON();
+      return { json: { user: { ...account, name: "Edited" } } };
+    }
+  });
+  await page.click(".manage__user");
+  await page.getByText("แก้ไขข้อมูลผู้ใช้", { exact: true }).click();
+  await page.fill('[aria-label="ชื่อ-นามสกุล"]', "Edited");
+  await page.getByText("บันทึก", { exact: true }).click();
+  await page.waitForTimeout(250);
+  assert.deepEqual(sent, { name: "Edited", expected: { name: account.name, admin: true, active: true } });
+});
+
+test("creation supersedes the initial staff read", async t => {
+  const first = delay();
+  const added = { ...account, userId: "new", name: "Synthetic New", username: "synthetic-new" };
+  let lists = 0;
+  const page = await open(t, "manage?section=staff", key => {
+    if (key === "auth/users") return ++lists === 1
+      ? first.promise : { json: { users: [added] } };
+    if (key === "auth/admin/createUser") return { json: { user: added } };
+  });
+  await page.getByText("สร้างบัญชีผู้ใช้ใหม่", { exact: true }).click();
+  await page.fill('[aria-label="Username"]', added.username);
+  await page.fill('[aria-label="ชื่อ-นามสกุล"]', added.name);
+  const input = crypto.randomUUID();
+  for (const label of ["รหัสผ่าน", "ยืนยันรหัสผ่าน"])
+    await page.fill('[aria-label="' + label + '"]', input);
+  await page.getByText("สร้างผู้ใช้", { exact: true }).click();
+  await page.locator(".manage__user").filter({ hasText: added.name }).waitFor();
+  first.resolve({ json: { users: [] } });
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator(".manage__user").count(), 1);
+  assert.equal(lists, 2);
+});
+
+test("stalled admin finance does not delay overdue badges", async t => {
+  const stalled = delay();
+  const page = await open(t, "arrivals", key => {
+    if (key === "finance/sidebar-counts") return stalled.promise;
+    if (key.endsWith("getNeedsReviewBookings/count")) return { json: { count: 7 } };
+  });
+  await page.waitForSelector('[aria-label="7 รายการจองที่ต้องตรวจสอบ"]');
+  stalled.resolve({ json: { finance: 9 } });
+});
+
+test("failed layout persists across navigation for one retry, successful restore never writes", async t => {
+  const saves = [];
+  const page = await open(t, "arrivals", (key, req) => {
+    if (key === "auth/me/settings") {
+      saves.push(req.postDataJSON());
+      return { status: saves.length === 1 ? 500 : 200, json: {} };
+    }
+  });
+  const headers = page.locator(".ag-header-cell:not(.ag-hidden)");
+  const a = await headers.nth(0).boundingBox(), b = await headers.nth(2).boundingBox();
+  await page.mouse.move(a.x + 20, a.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 55, b.y + 20, { steps: 18 });
+  await page.mouse.up();
+  await page.getByText(/บันทึกลำดับคอลัมน์ไม่สำเร็จ/).waitFor();
+  for (const route of ["departures", "arrivals"]) {
+    await page.locator('a[href="/' + route + '"]:visible').first().click();
+    await page.waitForTimeout(350);
+  }
+  assert.equal(saves.length, 2);
+  assert.deepEqual(saves[1], saves[0]);
+});
+
+test("returning to a previously loaded date does not reveal stale approvals", async t => {
+  const pending = delay();
+  let calls = 0;
+  const page = await open(t, "manage?section=reviews", key => {
+    if (key === "finance/review-events") return ++calls === 1
+      ? { json: { transactions: [review] } } : pending.promise;
+  });
+  await page.waitForSelector(approve);
+  const date = page.locator(".manage__datedReviewQueue .manage__dateInput").first();
+  await date.click();
+  const today = await page.locator('[data-date][aria-pressed="true"]').getAttribute("data-date");
+  await page.locator('[data-date][aria-pressed="false"]:not(.bookingDateRangePicker__day--adjacent)').first().click();
+  await date.click();
+  await page.locator('[data-date="' + today + '"]').click();
+  await page.waitForTimeout(150);
+  assert.equal(calls, 3);
+  assert.equal(await page.locator(approve + ":enabled:visible").count(), 0);
+  pending.resolve({ json: { transactions: [] } });
+});
+
+test("navigation during approval does not refetch unrelated staff or suppress badge updates", async t => {
+  const approval = delay();
+  let lists = 0, badges = 0;
+  const page = await open(t, "manage?section=reviews", key => {
+    if (key.endsWith("/approve")) return approval.promise;
+    if (key === "finance/sidebar-counts") badges++;
+    if (key === "finance/review-events") return { json: { transactions: [review] } };
+    if (key === "auth/users") {
+      lists++;
+      return { status: 500, json: {} };
+    }
+  });
+  await page.click(approve);
+  await tab(page, "staff");
+  await page.getByText("ลองอีกครั้ง", { exact: true }).waitFor();
+  approval.resolve({ json: {} });
+  await page.getByText("อนุมัติรายการสำเร็จ").waitFor();
+  await page.waitForTimeout(150);
+  assert.equal(lists, 1);
+  assert.equal(badges, 2);
+});
+
+test("only visible Management resources load and hidden tabs do not poll", async t => {
+  let requests = [];
+  const page = await open(t, "manage", key => {
+    if (!["auth/me", "auth/staff-directory"].includes(key) && !key.startsWith("uploads/"))
+      requests.push(key);
+  });
+  const badges = ["bookings/getNeedsReviewBookings/count", "finance/sidebar-counts"];
+  await page.waitForSelector(".manage__cashAuditHero");
+  await page.waitForTimeout(250);
+  assert.deepEqual(requests.sort(), [...badges, "finance/cash-shift-audit"].sort());
+  requests = [];
+  await tab(page, "reviews");
+  await page.getByText("ไม่มีรายการที่ต้องตรวจ").waitFor();
+  await page.waitForTimeout(100);
+  assert.deepEqual(requests.sort(), ["finance/correction-requests", "finance/review-events"]);
+  requests = [];
+  await tab(page, "staff");
+  await page.waitForSelector(".manage__user");
+  assert.deepEqual(requests.sort(), ["activities/admin/stats", "auth/users"]);
+  requests = [];
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("hostelflow:review-queue-updated"));
+  });
+  await page.waitForTimeout(200);
+  assert.deepEqual(requests, []);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.waitForTimeout(200);
+  assert.deepEqual(requests.sort(), badges);
+});
