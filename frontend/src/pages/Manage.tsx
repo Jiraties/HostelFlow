@@ -937,7 +937,7 @@ const Manage = () => {
   const dateFormat = currentUser?.settings.dateFormat || "dd/MM/yyyy";
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [stats, setStats] = useState<ActivityStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedView, setLoadedView] = useState("");
   const [createNewUserIsOpen, setCreateNewUserIsOpen] = useState(false);
   const [createNewUserIsDirty, setCreateNewUserIsDirty] = useState(false);
   const [pendingUnsavedClose, setPendingUnsavedClose] = useState<
@@ -962,6 +962,8 @@ const Manage = () => {
     string | null
   >(null);
 
+  const viewKey = section + "/" + financeDate;
+  const loading = loadedView !== viewKey;
   const activeLoad = useRef<AbortController | null>(null);
   const fetchManageData = useCallback(async () => {
     activeLoad.current?.abort();
@@ -996,18 +998,24 @@ const Manage = () => {
     } catch (error) {
       if (!controller.signal.aborted) throw error;
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) setLoadedView(viewKey);
     }
-  }, [section, financeDate]);
+  }, [section, financeDate, viewKey]);
 
   useEffect(() => {
-    setLoading(true);
-    void fetchManageData().catch(() => {
-      toast.error(section === "staff"
-        ? "ไม่สามารถโหลดข้อมูลพนักงานและกิจกรรมได้"
-        : "ไม่สามารถโหลดข้อมูลการเงินในวันที่เลือกได้");
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      void fetchManageData().catch(() => {
+        if (active) toast.error(section === "staff"
+          ? "ไม่สามารถโหลดข้อมูลพนักงานและกิจกรรมได้"
+          : "ไม่สามารถโหลดข้อมูลการเงินในวันที่เลือกได้");
+      });
     });
-    return () => activeLoad.current?.abort();
+    return () => {
+      active = false;
+      activeLoad.current?.abort();
+    };
   }, [fetchManageData, section]);
 
   const mostActiveStaff = stats?.byStaff[0];
