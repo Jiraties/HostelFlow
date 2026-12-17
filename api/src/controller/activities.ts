@@ -146,19 +146,25 @@ export const adminActivityStats = async (req: Request, res: Response) => {
               .slice(0, 10),
     });
 
-    const [byStaff, byAction, totalActions] = await Promise.all([
-      Activity.aggregate([
-        { $match: activityQuery },
-        { $group: { _id: "$staffUsername", count: { $sum: 1 } } },
-        { $sort: { count: -1, _id: 1 } },
-      ]),
-      Activity.aggregate([
-        { $match: activityQuery },
-        { $group: { _id: "$action", count: { $sum: 1 } } },
-        { $sort: { count: -1, _id: 1 } },
-      ]),
-      Activity.countDocuments(activityQuery),
+    const [{ byStaff, byAction }] = await Activity.aggregate<{
+      byStaff: { _id: string; count: number }[];
+      byAction: { _id: actionType; count: number }[];
+    }>([
+      { $match: activityQuery },
+      {
+        $facet: {
+          byStaff: [
+            { $group: { _id: "$staffUsername", count: { $sum: 1 } } },
+            { $sort: { count: -1, _id: 1 } },
+          ],
+          byAction: [
+            { $group: { _id: "$action", count: { $sum: 1 } } },
+            { $sort: { count: -1, _id: 1 } },
+          ],
+        },
+      },
     ]);
+    const totalActions = byAction.reduce((total, item) => total + item.count, 0);
 
     res.status(200).json({
       totalActions,
