@@ -97,7 +97,7 @@ test("admin Manage navigation shows the canonical review queue badge", () => {
   const styles = source("components/Sidebar.css");
   const manage = source("pages/Manage.tsx");
 
-  assert.match(sidebar, /finance\/review-events\/count/);
+  assert.match(sidebar, /finance\/sidebar-counts/);
   assert.match(sidebar, /item\.link === "\/manage"/);
   assert.match(sidebar, /sidebar__notificationBadge/);
   assert.match(sidebar, /reviewQueueCount > 99 \? "99\+"/);
