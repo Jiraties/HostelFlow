@@ -31,6 +31,7 @@ import ClosedRoomAvailability from "./ClosedRoomAvailability.tsx";
 import ReceiveRoomPayment from "./ReceiveRoomPayment.tsx";
 
 import { Fragment, useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router";
 import { API_URL } from "../../config/api.ts";
 import { bookingDetailsPath, bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { platformMap } from "../../helpers/maps.ts";
@@ -176,6 +177,7 @@ const ViewBooking = ({
   initialAction?: "addTransaction";
   onInitialActionConsumed?: () => void;
 }) => {
+  const navigate = useNavigate();
   const [data, setData] = useState<booking | null>(
     booking ? formatBookingDates(booking) : null,
   );
@@ -2469,6 +2471,36 @@ const ViewBooking = ({
                     >
                       <i className="bx bx-edit" />
                       แก้ไข
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        Boolean(data.voided) ||
+                        data.status === "cancelled" ||
+                        data.status === "noShow"
+                      }
+                      title={
+                        data.voided ||
+                        data.status === "cancelled" ||
+                        data.status === "noShow"
+                          ? "การจองที่ยกเลิก / No-show / void ไม่แสดงในปฏิทิน"
+                          : undefined
+                      }
+                      onClick={() => {
+                        const firstStayDate =
+                          data.roomStays?.[0]?.from ?? data.checkIn;
+                        const calendarDateKey = bangkokStayDate(firstStayDate);
+                        const params = new URLSearchParams({
+                          booking: data.bookingId,
+                          date: calendarDateKey,
+                        });
+                        setMoreActionsIsOpen(false);
+                        onClose?.();
+                        navigate(`/calendar?${params.toString()}`);
+                      }}
+                    >
+                      <i className="bx bx-calendar" />
+                      แสดงในปฏิทิน
                     </button>
                     {!data.voided &&
                       (data.status === "booked" ||

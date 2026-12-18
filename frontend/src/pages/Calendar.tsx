@@ -288,6 +288,7 @@ const Calendar = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const targetRoomId = searchParams.get("room")?.trim() || "";
+  const targetBookingId = searchParams.get("booking")?.trim() || "";
   const targetDate = searchParams.get("date")?.trim() || "";
   const targetDateParts = useMemo(
     () => targetDate.match(/^(\d{4})-(\d{2})-(\d{2})$/),
@@ -375,6 +376,7 @@ const Calendar = () => {
   } = useRecentCalendarMoves();
   const [pulsingBookingId, setPulsingBookingId] = useState<string | null>(null);
   const pulseTimerRef = useRef<number | undefined>(undefined);
+  const handledBookingTargetRef = useRef("");
 
   useEffect(() => {
     return () => {
@@ -1767,6 +1769,54 @@ const Calendar = () => {
       window.clearTimeout(highlightTimeoutId);
     };
   }, [month, rooms, targetDate, targetDateParts, targetRoomId, year]);
+
+  useEffect(() => {
+    const targetKey = `${location.key}::${targetBookingId}::${targetDate}`;
+    if (
+      !targetBookingId ||
+      rooms.length === 0 ||
+      loadedMonthKey !== activeMonthKey ||
+      handledBookingTargetRef.current === targetKey ||
+      (targetDateParts &&
+        (year !== Number(targetDateParts[1]) ||
+          month !== Number(targetDateParts[2]) - 1))
+    ) {
+      return;
+    }
+
+    handledBookingTargetRef.current = targetKey;
+    const animationFrame = requestAnimationFrame(() => {
+      const target = timelineRef.current?.querySelector<HTMLElement>(
+        `.timeline__bookedRoomItem[data-booking-id="${CSS.escape(targetBookingId)}"]`,
+      );
+      if (!target) {
+        toast("ไม่พบการจองนี้ในปฏิทินของเดือนที่เลือก");
+        return;
+      }
+      target.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+        inline: "center",
+      });
+      setPulsingBookingId(targetBookingId);
+      window.clearTimeout(pulseTimerRef.current);
+      pulseTimerRef.current = window.setTimeout(() => {
+        setPulsingBookingId(null);
+      }, 1500);
+    });
+
+    return () => cancelAnimationFrame(animationFrame);
+  }, [
+    activeMonthKey,
+    loadedMonthKey,
+    location.key,
+    month,
+    rooms,
+    targetBookingId,
+    targetDate,
+    targetDateParts,
+    year,
+  ]);
 
   const closeAllModals = () => {
     setViewBookingBooking(null);
