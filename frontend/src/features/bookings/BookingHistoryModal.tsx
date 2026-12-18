@@ -156,7 +156,7 @@ const getActivityMeta = (item: BookingActivityItem): TimelineMeta => {
     case "NEW_BOOKING":
       return { icon: "bx-plus", label: "สร้างการจอง", tone: "brand" };
     case "MANAGE_ROOM_STAYS":
-      return { icon: "bx-bed", label: "ย้าย / จัดการห้องพัก", tone: "brand" };
+      return { icon: "bx-calendar-cog", label: "แก้ช่วงการเข้าพัก", tone: "brand" };
     case "EXTEND_BOOKING":
       return { icon: "bx-calendar-plus", label: "เพิ่มจำนวนคืน", tone: "brand" };
     case "CHECK_IN":
@@ -488,64 +488,63 @@ const BookingHistoryModal = ({
           </div>
         ) : (
           <>
-            <ol className="bookingHistory__timeline">
+            <ol className="bookingHistory__list">
               {visibleEntries.map(({ item, meta, rows }) => (
                 <li key={item._id} className="bookingHistory__entry">
-                  <span
-                    className={`bookingHistory__node bookingHistory__node--${meta.tone}`}
-                    aria-hidden="true"
-                  >
-                    <i className={`bx ${meta.icon}`} />
-                  </span>
-                  <div className="bookingHistory__card">
-                    <div className="bookingHistory__entryHead">
-                      <strong className="bookingHistory__actionLabel">
-                        {meta.label}
-                      </strong>
-                      <span className="bookingHistory__time">
-                        {formatDisplayDateTime(item.timestamp, dateFormat)}
-                      </span>
-                    </div>
-                    <p className="bookingHistory__staff">
-                      <img
-                        className="bookingHistory__avatar"
-                        src={profilePictureUrl(
-                          resolveStaffAvatar(item.staffUsername),
-                        )}
-                        alt=""
-                      />
-                      <span>{resolveStaffName(item.staffUsername)}</span>
-                    </p>
-                    {rows.length > 0 && (
-                      <div className="bookingHistory__diffs">
-                        {rows.map((row, idx) => (
-                          <div className="bookingHistory__diffRow" key={`${row.label}-${idx}`}>
-                            <span className="bookingHistory__diffLabel">
-                              {row.label}
-                            </span>
-                            {row.single !== undefined ? (
-                              <span className="bookingHistory__diffSingle">
-                                {row.single}
-                              </span>
-                            ) : (
-                              <span className="bookingHistory__diffChange">
-                                <span className="bookingHistory__diffBefore">
-                                  {row.before}
-                                </span>
-                                <i
-                                  className="bx bx-arrow-right-stroke"
-                                  aria-hidden="true"
-                                />
-                                <span className="bookingHistory__diffAfter">
-                                  {row.after}
-                                </span>
-                              </span>
+                  <div className="bookingHistory__header">
+                    <i
+                      className={`bx ${meta.icon} bookingHistory__icon bookingHistory__icon--${meta.tone}`}
+                      aria-hidden="true"
+                    />
+                    <div className="bookingHistory__headerText">
+                      <h3>{meta.label}</h3>
+                      <div className="bookingHistory__meta">
+                        <span className="bookingHistory__staff">
+                          <img
+                            className="bookingHistory__avatar"
+                            src={profilePictureUrl(
+                              resolveStaffAvatar(item.staffUsername),
                             )}
-                          </div>
-                        ))}
+                            alt=""
+                          />
+                          <span>{resolveStaffName(item.staffUsername)}</span>
+                        </span>
+                        <span className="bookingHistory__dot" aria-hidden="true">·</span>
+                        <span className="bookingHistory__time">
+                          {formatDisplayDateTime(item.timestamp, dateFormat)}
+                        </span>
                       </div>
-                    )}
+                    </div>
                   </div>
+                  {rows.length > 0 && (
+                    <div className="bookingHistory__details">
+                      {rows.map((row, idx) => (
+                        <div className="bookingHistory__diffRow" key={`${row.label}-${idx}`}>
+                          <span className="bookingHistory__diffLabel">
+                            {row.label}
+                          </span>
+                          {row.single !== undefined ? (
+                            <span className="bookingHistory__diffSingle">
+                              {row.single}
+                            </span>
+                          ) : (
+                            <span className="bookingHistory__diffChange">
+                              <span className="bookingHistory__diffBefore">
+                                {row.before}
+                              </span>
+                              <i
+                                className="bx bx-arrow-right-stroke"
+                                aria-hidden="true"
+                              />
+                              <span className="bookingHistory__diffAfter">
+                                {row.after}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </li>
               ))}
             </ol>
