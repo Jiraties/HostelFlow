@@ -2156,72 +2156,77 @@ const Calendar = () => {
         </div>
       )}
 
-      {selectionChooser && !syncFailure && (
-        <div
-          className="calendar__selectionChooser"
-          ref={selectionChooserRef}
-          role="menu"
-          aria-label="เลือกการทำงานสำหรับช่วงวันที่"
-          style={{ left: selectionChooser.x, top: selectionChooser.y }}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            ref={selectionChooserFirstActionRef}
-            onClick={() => handleAddBookingRange(selectionChooser.selection)}
+      {selectionChooser && !syncFailure && (() => {
+        const selected = selectionDates(selectionChooser.selection);
+        const rangeLabel = `${formatDisplayDate(
+          calendarBoundaries[Math.min(
+            selectionChooser.selection.startIndex,
+            selectionChooser.selection.endIndex,
+          )],
+          dateFormat,
+          { includeYear: false },
+        )}–${formatDisplayDate(
+          calendarBoundaries[Math.max(
+            selectionChooser.selection.startIndex,
+            selectionChooser.selection.endIndex,
+          )],
+          dateFormat,
+          { includeYear: false },
+        )}`;
+        return (
+          <div
+            className="calendar__selectionChooser"
+            ref={selectionChooserRef}
+            role="menu"
+            aria-label="เลือกการทำงานสำหรับช่วงวันที่"
+            style={{ left: selectionChooser.x, top: selectionChooser.y }}
           >
-            <i
-              className="bx bx-calendar-plus"
-              style={{ color: "var(--primary-color)" }}
-              aria-hidden="true"
-            />
-            เพิ่มการจอง
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => handleCreateRoomBlock(selectionChooser.selection)}
-          >
-            <i
-              className="bx bx-block"
-              style={{ color: "var(--primary-color)" }}
-              aria-hidden="true"
-            />
-            บล็อก วันที่{" "}
-            {formatDisplayDate(
-              calendarBoundaries[Math.min(
-                selectionChooser.selection.startIndex,
-                selectionChooser.selection.endIndex,
-              )],
-              dateFormat,
-              { includeYear: false },
-            )}
-            –
-            {formatDisplayDate(
-              calendarBoundaries[Math.max(
-                selectionChooser.selection.startIndex,
-                selectionChooser.selection.endIndex,
-              )],
-              dateFormat,
-              { includeYear: false },
-            )}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() =>
-              handleCreateExtraSaleAnnotation(selectionChooser.selection)
-            }
-          >
-            <i
-              className="bx bx-highlight"
-              aria-hidden="true"
-              style={{ color: "var(--primary-color)" }}
-            />
-            เพิ่มหมายเหตุ
-          </button>
-        </div>
-      )}
+            <div className="calendar__selectionChooserHead">
+              <strong>{formatCompactRoomNames(selected.roomIds)}</strong>
+              <span>{rangeLabel}</span>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              ref={selectionChooserFirstActionRef}
+              onClick={() => handleAddBookingRange(selectionChooser.selection)}
+            >
+              <i
+                className="bx bx-calendar-plus"
+                style={{ color: "var(--primary-color)" }}
+                aria-hidden="true"
+              />
+              เพิ่มการจอง
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleCreateRoomBlock(selectionChooser.selection)}
+            >
+              <i
+                className="bx bx-block"
+                style={{ color: "#64748b" }}
+                aria-hidden="true"
+              />
+              บล็อกห้อง
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() =>
+                handleCreateExtraSaleAnnotation(selectionChooser.selection)
+              }
+            >
+              <i
+                className="bx bx-highlight"
+                aria-hidden="true"
+                style={{ color: "#ffbf00" }}
+              />
+              เพิ่มหมายเหตุ
+            </button>
+          </div>
+        );
+      })()}
 
       <div
         className="timeline__wrapper"

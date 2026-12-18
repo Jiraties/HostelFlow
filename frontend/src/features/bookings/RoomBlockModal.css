@@ -1,8 +1,7 @@
 .roomBlockModal__bookingCard {
-  background: #fff;
-
+  background: var(--background);
   border-radius: 1rem;
-  box-shadow: var(--main-shadow);
+  box-shadow: var(--light-shadow);
   overflow: hidden;
 }
 
@@ -114,11 +113,12 @@
 }
 
 .roomBlockModal__dateRail span {
-  background: #fff;
-  border: 1px solid #d7dce2;
-  border-radius: 999px;
+  background: var(--light-background);
+  border: 0;
+  border-radius: 10rem;
   font-size: 0.75rem;
-  padding: 0.15rem 0.5rem;
+  font-weight: 500;
+  padding: 0.18rem 0.55rem;
   position: relative;
   white-space: nowrap;
   z-index: 1;
