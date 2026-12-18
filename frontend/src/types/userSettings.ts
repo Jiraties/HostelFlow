@@ -2,6 +2,12 @@ import type { PaymentMethod, PlatformId } from "./bookingTypes";
 
 export type CalendarColorMode = "status" | "source";
 export type Density = "compact" | "comfortable" | "spacious";
+export type CalendarDensity = Density;
+export const CALENDAR_DENSITY_LEVELS: readonly CalendarDensity[] = [
+  "compact",
+  "comfortable",
+  "spacious",
+] as const;
 export type DateFormatPreference = "dd/MM/yyyy" | "d MMM yyyy";
 export type InitialPage =
   | "/"
@@ -20,7 +26,8 @@ const ADMIN_ONLY_INITIAL_PAGES = new Set<string>(["/analytics", "/manage"]);
 export interface UserSettings {
   initialPage: InitialPage;
   calendarColorMode: CalendarColorMode;
-  calendarDensity: Density;
+  calendarDensity: CalendarDensity;
+  calendarBookingPeek: boolean;
   tableDensity: Density;
   defaultPlatformId: PlatformId | "";
   defaultPaymentMethod: PaymentMethod | "";
@@ -30,8 +37,9 @@ export interface UserSettings {
 
 export const defaultUserSettings: UserSettings = {
   initialPage: "/",
-  calendarColorMode: "status",
+  calendarColorMode: "source",
   calendarDensity: "comfortable",
+  calendarBookingPeek: true,
   tableDensity: "comfortable",
   defaultPlatformId: "",
   defaultPaymentMethod: "",

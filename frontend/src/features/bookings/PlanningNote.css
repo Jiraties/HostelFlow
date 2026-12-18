@@ -1,111 +1,103 @@
-/* Sibling grid items keep the bar's click, keyboard and pointer capture separate. */
-.timeline .timeline__bookedRoomItem[data-note-space="normal"] {
-  padding-right: 2rem;
-}
-.timeline .timeline__bookedRoomItem[data-note-space="short"] {
-  padding-inline: .45rem;
-}
-.timeline .timeline__bookedRoomItem--unpaid[data-note-space="short"] {
-  padding-left: .85rem;
-}
+/* Sibling grid item keeps the note corner click target separate from bar drag/click. */
 .timeline .timelineNote {
-  place-self: center end;
+  place-self: start end;
   position: relative;
-  z-index: 2;
-  display: grid;
-  place-items: center;
+  z-index: 3;
+  display: block;
   background: transparent;
   border: 0;
-  border-radius: .45rem;
-  width: 1.75rem;
-  height: 1.9rem;
+  border-top-right-radius: 0.5rem;
+  width: 1.4rem;
+  height: 1.4rem;
   padding: 0;
-  margin-right: .15rem;
-  color: white;
-  font-size: 1.05rem;
+  overflow: hidden;
   cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
 }
-.timeline .timelineNote[data-short] {
-  align-self: start;
-  margin-right: 0;
-  width: 1.15rem;
-  height: 1.05rem;
-  font-size: .85rem;
-}
-.timeline .timelineNote:is([data-filled], :focus-visible) {
-  opacity: 1;
-  pointer-events: auto;
+.timeline .timelineNote svg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 13px;
+  height: 13px;
+  fill: #ffcb2b;
+  transform-origin: top right;
+  transition: transform 140ms ease, fill 140ms ease;
 }
 @media (hover: hover) {
-  .timeline .timeline__bookedRoomItem:hover + .timelineNote,
-  .timeline .timelineNote:hover {
-    opacity: 1;
-    pointer-events: auto;
+  .timeline .timelineNote:hover svg {
+    transform: scale(1.15);
+    fill: #ffd84d;
   }
-  .timeline .timelineNote:hover { background: #0002; }
 }
 .timeline .timelineNote:focus-visible { outline: 2px solid white; outline-offset: -2px; }
 .timeline[data-notes-disabled] .timelineNote {
   visibility: hidden;
   pointer-events: none;
 }
-/* The dot belongs only to bookings with a note. Empty bars reveal a plus on hover. */
-.timelineNote[data-filled] span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.timelineNote:not([data-filled]) span::before { content: "+"; }
-.timeline .timelineNote { transition: opacity 150ms ease-out; }
-.timeline[data-notes-disabled] .timelineNote { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .timeline .timelineNote { transition: none; }
+  .timeline .timelineNote svg { transition: none; }
 }
 .planningNotePaper.MuiPaper-root {
   border-radius: 1rem;
-  box-shadow: var(--main-shadow);
-  width: min(24rem, calc(100vw - 2rem));
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.04);
+  width: min(19.5rem, calc(100vw - 1.5rem));
 }
 .planningNotePaper .planningNote {
   width: 100%;
-  padding: 1.25rem;
+  padding: .9rem 1rem;
   box-shadow: none;
   max-height: calc(100dvh - 2rem);
 }
-.planningNote.appModal { gap: .85rem; overflow-wrap: anywhere; }
-.planningNote .appModal__title { font-size: 1.15rem; }
-.planningNote__meta { font-size: .84rem; color: #656970; }
-.planningNote .appModal__header + .planningNote__meta { margin-top: -.7rem; }
+.planningNote.appModal { gap: .65rem; overflow-wrap: anywhere; }
+.planningNote .appModal__title { font-size: 1rem; line-height: 1.3; }
+.planningNote__title {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.planningNote__icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: #ffbf00;
+  flex: none;
+}
+.planningNote__meta { font-size: .78rem; color: #7c828d; line-height: 1.4; }
+.planningNote .appModal__header + .planningNote__meta { margin-top: -.45rem; }
 .planningNote textarea.boxInput {
   width: 100%;
-  background-color: #ffbf0010;
+  background-color: #fff;
   resize: vertical;
-  min-height: 7rem;
+  min-height: 5.5rem;
   font: inherit;
+  font-size: .86rem;
   line-height: 1.5;
-  border: 1px solid #e7e7e7;
-  padding: .85rem;
-  box-shadow: none;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: .7rem;
+  padding: .65rem .75rem;
+  box-shadow: var(--light-shadow);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
-.planningNote textarea:focus { outline: 1px solid var(--primary-color); }
-.planningNote__actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-.planningNote__actions .home__action { padding: .6rem .9rem; width: auto; }
+.planningNote textarea.boxInput:focus {
+  border-color: var(--primary-color);
+  outline: 1px solid var(--primary-color);
+  outline-offset: 0;
+}
+.planningNote__actions { display: flex; gap: .4rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.planningNote__actions .home__action { padding: .42rem .75rem; width: auto; font-size: .83rem; }
 .planningNote__actions .home__action i { display: none; }
-.planningNote__actions button[aria-pressed], .planningNote__conflict button {
+.planningNote__conflict button {
   font: inherit;
+  font-size: .83rem;
+  color: #4b5563;
   border: 0;
-  padding: .4rem 0;
+  padding: .3rem 0;
   background: transparent;
   cursor: pointer;
   display: inline-flex;
-  gap: .3rem;
+  gap: .28rem;
   align-items: center;
-  margin-right: auto;
 }
-.planningNote__actions [aria-pressed="true"] svg { color: var(--primary-color); }
 .planningNote__conflict { background: #fff9e5; border-radius: .75rem; padding: .8rem; }
 .planningNote__conflict p { white-space: pre-wrap; }
 .planningNote__conflict button { text-decoration: underline; margin-right: .75rem; }

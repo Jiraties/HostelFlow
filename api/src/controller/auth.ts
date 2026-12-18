@@ -45,6 +45,10 @@ const normalizeUserSettings = (
     calendarColorMode:
       settings?.calendarColorMode || defaultUserSettings.calendarColorMode,
     calendarDensity: settings?.calendarDensity || defaultUserSettings.calendarDensity,
+    calendarBookingPeek:
+      typeof settings?.calendarBookingPeek === "boolean"
+        ? settings.calendarBookingPeek
+        : defaultUserSettings.calendarBookingPeek,
     tableDensity: settings?.tableDensity || defaultUserSettings.tableDensity,
     defaultPlatformId:
       settings?.defaultPlatformId ?? defaultUserSettings.defaultPlatformId,
@@ -82,7 +86,10 @@ const sanitizeUser = (user: {
   };
 };
 
-type ScalarUserSetting = Exclude<keyof UserSettings, "spreadsheetColumnOrders">;
+type ScalarUserSetting = Exclude<
+  keyof UserSettings,
+  "spreadsheetColumnOrders" | "calendarBookingPeek"
+>;
 
 const settingsOptions = {
   initialPage: [
@@ -155,6 +162,13 @@ const normalizeSettingsUpdate = (
 
     updates[key] = value as never;
   });
+
+  if (body.calendarBookingPeek !== undefined) {
+    if (typeof body.calendarBookingPeek !== "boolean") {
+      throw new Error("ค่าการตั้งค่าไม่ถูกต้อง");
+    }
+    updates.calendarBookingPeek = body.calendarBookingPeek;
+  }
 
   if (body.spreadsheetColumnOrders !== undefined) {
     updates.spreadsheetColumnOrders = normalizeSpreadsheetColumnOrders(

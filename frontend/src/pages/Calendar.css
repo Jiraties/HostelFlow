@@ -178,6 +178,35 @@
   outline-offset: -3px;
 }
 
+.timeline__bookedRoomItem[data-recently-moved="true"] {
+  outline: 1.5px dashed rgba(255, 255, 255, 0.82);
+  outline-offset: -3.5px;
+}
+
+.timeline__bookedRoomItem[data-recent-pulse="true"] {
+  contain: layout style;
+  z-index: 4;
+  animation: timelineRecentMovePulse 1.2s ease-out;
+}
+
+@keyframes timelineRecentMovePulse {
+  0% {
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 5px var(--primary-color),
+      0 0 0 10px rgba(81, 209, 220, 0.3);
+  }
+  100% {
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline__bookedRoomItem[data-recent-pulse="true"] {
+    animation: none;
+  }
+}
+
 .timeline__bookedRoomItem--unpaid {
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.14),
@@ -241,10 +270,55 @@
   padding: 0.2rem 0.35rem;
 }
 
+.calendar__appearancePicker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .calendar__densitySelector {
   border: 0;
   cursor: pointer;
   font: inherit;
+}
+
+.calendar__densitySelector--open {
+  background: #51d1dc20;
+  color: var(--primary-color);
+}
+
+.calendar__appearancePanel {
+  position: absolute;
+  top: calc(100% + 0.55rem);
+  left: 0;
+  z-index: 20;
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 1rem;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04);
+  padding: 0.95rem 1rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.calendar__appearanceHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid #f0f1f4;
+  color: #111827;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.calendar__appearanceHeader i {
+  color: var(--primary-color);
+  font-size: 1.1rem;
 }
 
 .calendar__densitySelector p {
@@ -540,8 +614,15 @@
   position: relative;
 }
 
-.calendar__refreshIndicator {
+.calendar__legendActions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.calendar__refreshIndicator {
+  margin-left: 0;
 }
 
 .calendar__initialLoading {
@@ -624,6 +705,12 @@
     max-width: calc(100vw - 2rem);
     transform: none;
     box-shadow: var(--mobile-shadow-strong, var(--main-shadow));
+  }
+
+  .calendar__appearancePanel {
+    left: auto;
+    right: 0;
+    max-width: calc(100vw - 2rem);
   }
 
   .timeline__wrapper {

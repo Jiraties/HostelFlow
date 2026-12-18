@@ -44,24 +44,30 @@
   border-radius: 0.9rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  margin-top: 0.5rem;
+  gap: 1.25rem;
 }
 
 .settings__sectionHeader {
-  align-items: flex-start;
+  align-items: center;
   display: flex;
   justify-content: space-between;
   gap: 0.75rem;
-  padding-bottom: 0.35rem;
 }
 
 .settings__sectionHeader h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: #111827;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: 0;
   line-height: 1.25;
+}
+
+.settings__sectionHeader h2 i {
+  color: var(--primary-color);
+  font-size: 1.2rem;
 }
 
 .settings__sectionHeader p {
@@ -89,7 +95,7 @@
 .settings__fields {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 1.25rem;
 }
 
 .settings__field {

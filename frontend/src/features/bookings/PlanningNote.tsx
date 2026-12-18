@@ -1,4 +1,4 @@
-import PinAlt from "@boxicons/react/PinAlt";
+import Note from "@boxicons/react/Note";
 import { useState } from "react";
 import Popover from "@mui/material/Popover";
 import SurfaceTransition from "../../components/SurfaceTransition";
@@ -21,10 +21,10 @@ export type NoteDetails = {
 };
 
 export type NoteTarget = {
-  anchor: HTMLButtonElement;
+  anchor: HTMLElement;
+  position?: { top: number; left: number };
   bookingId: string;
   name: string;
-  context: string;
   details: NoteDetails;
 };
 
@@ -49,7 +49,7 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
   const [open, setOpen] = useState(true);
   const [saved, setSaved] = useState(target.details);
   const [draft, setDraft] = useState(saved.note);
-  const [busy, setBusy] = useState<"pin" | "note" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -67,22 +67,18 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
     onChange(target.bookingId, details);
   };
 
-  const save = async (action: "pin" | "note") => {
-    if (!open || busy || (action === "note" && (!dirty || conflict))) return;
-    const pin = action === "pin";
-    setBusy(action);
+  const save = async () => {
+    if (!open || busy || !dirty || conflict) return;
+    setBusy(true);
     setError("");
     try {
       const { data } = await updateBookingNoteOrPin(
         target.bookingId,
-        pin ? { pinned: !saved.pinned, expectedPinned: saved.pinned }
-          : { note: draft, expectedNote: saved.note },
+        { note: draft, expectedNote: saved.note },
       );
       const { note = "", pinned = false, noteUpdatedBy, noteUpdatedAt } = data.booking;
       apply({ note, pinned, noteUpdatedBy, noteUpdatedAt });
-      if (!pin) setOpen(false);
-      else if (!dirty) setDraft(note);
-      else if (note !== saved.note) setConflict(true);
+      setOpen(false);
     } catch (err) {
       const response = axios.isAxiosError(err) ? err.response : undefined;
       const latest: NoteDetails | undefined = response?.data?.latest;
@@ -93,14 +89,20 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
       }
       setError(response?.data?.message || "บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   const editor = (
     <ModalSurface size="compact" spacing="tight" className="planningNote" onClose={dismiss}>
-      <ModalHeader title={target.name} />
-      <p className="planningNote__meta">{target.context}</p>
+      <ModalHeader
+        title={
+          <span className="planningNote__title">
+            <Note className="planningNote__icon" aria-hidden="true" />
+            <span>{target.name}</span>
+          </span>
+        }
+      />
       {conflict && (
         <div className="planningNote__conflict" role="alert">
           <strong>โน้ตล่าสุด</strong>
@@ -121,32 +123,23 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
         aria-label="โน้ตการจอง"
         placeholder="เพิ่มโน้ต..."
         autoFocus
-        rows={4}
+        rows={3}
         value={draft}
-        readOnly={!!busy}
+        readOnly={busy}
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            void save("note");
+            void save();
           }
         }}
       />
       <Attribution details={saved} />
       {error && <p role="alert" className="formField__error">{error}</p>}
       <div className="planningNote__actions">
-        <button
-          type="button" aria-pressed={saved.pinned}
-          disabled={!!busy || conflict}
-          onClick={() => void save("pin")}
-          title="ปักหมุดการจองในตาราง"
-        >
-          <PinAlt pack={saved.pinned ? "filled" : "basic"} size="sm" aria-hidden="true" />
-          {saved.pinned ? "ปักแล้ว" : "ปักหมุด"}
-        </button>
-        <ActionButton icon="bx-x" text="ยกเลิก" disabled={!!busy} onClick={dismiss} />
-        <ActionButton icon="bx-check" text="บันทึก" highlight disabled={!dirty || !!busy || conflict}
-          loading={busy === "note"} onClick={() => void save("note")} />
+        <ActionButton icon="bx-x" text="ยกเลิก" disabled={busy} onClick={dismiss} />
+        <ActionButton icon="bx-check" text="บันทึก" highlight disabled={!dirty || busy || conflict}
+          loading={busy} onClick={() => void save()} />
       </div>
     </ModalSurface>
   );
@@ -156,10 +149,16 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
       {mobile ? (
         <ModalRoot open={open} onTransitionExited={onClose} onClose={dismiss}>{editor}</ModalRoot>
       ) : (
-        <Popover open={open} anchorEl={target.anchor} onClose={dismiss}
-          closeAfterTransition onTransitionExited={onClose}
-          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-          transformOrigin={{ vertical: -6, horizontal: "right" }}
+        <Popover
+          open={open}
+          anchorReference={target.position ? "anchorPosition" : "anchorEl"}
+          anchorEl={target.position ? undefined : target.anchor}
+          anchorPosition={target.position}
+          onClose={dismiss}
+          closeAfterTransition
+          onTransitionExited={onClose}
+          anchorOrigin={target.position ? undefined : { vertical: "bottom", horizontal: "right" }}
+          transformOrigin={target.position ? { vertical: "top", horizontal: "left" } : { vertical: -6, horizontal: "right" }}
           slots={{ transition: SurfaceTransition }}
           slotProps={{ paper: { className: "planningNotePaper", role: "dialog", "aria-label": "โน้ตการจอง" } }}
         >{editor}</Popover>

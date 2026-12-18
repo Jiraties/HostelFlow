@@ -22,6 +22,7 @@ export interface UserSettings {
   initialPage: InitialPage;
   calendarColorMode: CalendarColorMode;
   calendarDensity: Density;
+  calendarBookingPeek: boolean;
   tableDensity: Density;
   defaultPlatformId: PlatformId | "";
   defaultPaymentMethod: PaymentMethod | "";
@@ -47,8 +48,9 @@ export interface userType extends Document {
 
 export const defaultUserSettings: UserSettings = {
   initialPage: "/",
-  calendarColorMode: "status",
+  calendarColorMode: "source",
   calendarDensity: "comfortable",
+  calendarBookingPeek: true,
   tableDensity: "comfortable",
   defaultPlatformId: "",
   defaultPaymentMethod: "",
@@ -80,6 +82,10 @@ const userSettingsSchema = new mongoose.Schema<UserSettings>(
       type: String,
       enum: ["compact", "comfortable", "spacious"],
       default: defaultUserSettings.calendarDensity,
+    },
+    calendarBookingPeek: {
+      type: Boolean,
+      default: defaultUserSettings.calendarBookingPeek,
     },
     tableDensity: {
       type: String,

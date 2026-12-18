@@ -1,6 +1,15 @@
 import BookingPeek, { type StaySummary } from "../features/bookings/BookingPeek";
 import { useBookingPeek } from "../hooks/useBookingPeek";
 import PlanningNote, { type NoteDetails, type NoteTarget } from "../features/bookings/PlanningNote";
+import CalendarAppearanceControls from "../features/calendar/CalendarAppearanceControls";
+import RecentMovesPopover from "../features/calendar/RecentMovesPopover";
+import { useRecentCalendarMoves } from "../features/calendar/useRecentCalendarMoves";
+import {
+  defaultUserSettings,
+  type CalendarColorMode,
+  type CalendarDensity,
+  type UserSettings,
+} from "../types/userSettings";
 import { useImmediateRoomMove } from "../hooks/useImmediateRoomMove";
 import { useRoomSwap } from "../hooks/useRoomSwap";
 import { projectSavedMoves, projectSwapBar, type SavedMoves } from "../helpers/calendarSwap";
@@ -107,18 +116,37 @@ type SelectionChooser = {
   y: number;
 };
 
-type CalendarDensity = "compact" | "comfortable" | "spacious";
-
-const calendarDensityCycle: CalendarDensity[] = [
-  "comfortable",
-  "compact",
-  "spacious",
-];
-
-const calendarDensityIcons: Record<CalendarDensity, string> = {
-  compact: "bx-grid-9",
-  comfortable: "bx-grid",
-  spacious: "bx-square",
+const calendarDensityMetrics: Record<
+  CalendarDensity,
+  {
+    dayColumnWidth: string;
+    roomRowHeight: string;
+    showWeekday: boolean;
+    minNightsPillSpan: number;
+    minStatusChipSpan: number;
+  }
+> = {
+  compact: {
+    dayColumnWidth: "2.75rem",
+    roomRowHeight: "2.75rem",
+    showWeekday: false,
+    minNightsPillSpan: 4,
+    minStatusChipSpan: 5,
+  },
+  comfortable: {
+    dayColumnWidth: "4rem",
+    roomRowHeight: "3rem",
+    showWeekday: true,
+    minNightsPillSpan: 3,
+    minStatusChipSpan: 4,
+  },
+  spacious: {
+    dayColumnWidth: "4.8rem",
+    roomRowHeight: "3rem",
+    showWeekday: true,
+    minNightsPillSpan: 3,
+    minStatusChipSpan: 4,
+  },
 };
 
 const statusLabelMap: Record<booking["status"], string> = {
@@ -220,25 +248,30 @@ const Calendar = () => {
   usePageTitle("HostelFlow · ปฏิทิน");
   const { user, login } = useAuth();
   const today = calendarDate(new Date());
-  const calendarColorMode = user?.settings.calendarColorMode || "status";
-  const calendarDensity = user?.settings.calendarDensity || "comfortable";
+  const calendarColorMode =
+    user?.settings.calendarColorMode || defaultUserSettings.calendarColorMode;
+  const calendarDensity: CalendarDensity =
+    user?.settings.calendarDensity &&
+    user.settings.calendarDensity in calendarDensityMetrics
+      ? user.settings.calendarDensity
+      : defaultUserSettings.calendarDensity;
+  const calendarBookingPeek =
+    user?.settings.calendarBookingPeek ?? defaultUserSettings.calendarBookingPeek;
   const calendarLegend = [
     ...(calendarColorMode === "source"
       ? sourceLegendItems
       : calendarLegendItems),
     { label: "บล็อกห้อง", color: "#64748b" },
   ];
-  const dayColumnWidth =
-    calendarDensity === "compact"
-      ? "2.75rem"
-      : calendarDensity === "spacious"
-        ? "4.8rem"
-        : "4rem";
-  const roomRowHeight = calendarDensity === "compact" ? "2.75rem" : "3rem";
+  const densityMetrics = calendarDensityMetrics[calendarDensity];
+  const { dayColumnWidth, roomRowHeight } = densityMetrics;
   const dateFormat = user?.settings.dateFormat || "dd/MM/yyyy";
 
   const timelineRef = useRef<HTMLDivElement>(null);
   const monthPickerRef = useRef<HTMLSpanElement>(null);
+  const appearancePickerRef = useRef<HTMLSpanElement>(null);
+  const densitySaveTimerRef = useRef<number | undefined>(undefined);
+  const densityRollbackUserRef = useRef<typeof user>(null);
   const selectionChooserRef = useRef<HTMLDivElement>(null);
   const selectionChooserFirstActionRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{
@@ -277,7 +310,7 @@ const Calendar = () => {
   const [month, setMonth] = useState(today.getMonth()); // JS MONTH 0=Jan 1=Feb 4=May
   const [year, setYear] = useState(today.getFullYear());
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
-  const [isCalendarDensitySaving, setIsCalendarDensitySaving] = useState(false);
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [highlightedRoomDate, setHighlightedRoomDate] = useState("");
   const [searchAnnouncement, setSearchAnnouncement] = useState("");
@@ -329,6 +362,43 @@ const Calendar = () => {
   );
 
   const [rooms, setRooms] = useState<Room[]>([]);
+  const roomsRef = useRef<Room[]>(rooms);
+  roomsRef.current = rooms;
+
+  const {
+    recentMoves,
+    recentMoveMap,
+    highlightMoves,
+    setHighlightMoves,
+    recordMoves,
+    clearMoves,
+  } = useRecentCalendarMoves();
+  const [pulsingBookingId, setPulsingBookingId] = useState<string | null>(null);
+  const pulseTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
+
+  const focusMovedBooking = useCallback((bookingId: string) => {
+    const wrapper = timelineRef.current;
+    if (!wrapper) return;
+    const target = wrapper.querySelector<HTMLElement>(
+      `.timeline__bookedRoomItem[data-booking-id="${CSS.escape(bookingId)}"]`,
+    );
+    if (!target) {
+      toast("การจองนี้ไม่ได้อยู่ในเดือนที่กำลังแสดง");
+      return;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+    setPulsingBookingId(bookingId);
+    window.clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = window.setTimeout(() => {
+      setPulsingBookingId(null);
+    }, 1250);
+  }, []);
 
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
   const { peek, bindPeek, leavePeek, keepPeek, dismiss: dismissPeek } = useBookingPeek();
@@ -419,10 +489,20 @@ const Calendar = () => {
   }, []);
 
   const refreshAfterMove = useCallback(async (saved?: SavedMoves) => {
+    if (saved?.length) {
+      const currentRooms = roomsRef.current;
+      recordMoves(saved, (bookingId) => {
+        for (const room of currentRooms) {
+          const match = room.bookings.find((bar) => bar.bookingId === bookingId);
+          if (match) return match.name;
+        }
+        return undefined;
+      });
+    }
     invalidateOperationalCaches();
     // Save and refresh are separate outcomes. Only retry the read.
     await getRooms({ force: true, saved }).catch(() => undefined);
-  }, [getRooms]);
+  }, [getRooms, recordMoves]);
 
   const retryCalendar = useCallback(() => {
     void getRooms({ force: true }).catch(() => undefined);
@@ -709,7 +789,7 @@ const Calendar = () => {
             <p style={i === todayIndex ? { color: "var(--calendar-today-color)" } : undefined}>
               {dateLabel}
             </p>
-            {calendarDensity !== "compact" && (
+            {densityMetrics.showWeekday && (
               <p
                 style={
                   i === todayIndex
@@ -723,7 +803,7 @@ const Calendar = () => {
           </div>
         );
       }),
-    [calendarDays, calendarDensity, todayIndex],
+    [calendarDays, densityMetrics.showWeekday, todayIndex],
   );
 
   const calendarDayMeta = useMemo(
@@ -1021,8 +1101,7 @@ const Calendar = () => {
         const gridRow = `${nextRoomGridRows[group.roomIndexes[0]]} / span ${
           group.roomIndexes.length
         }`;
-        const minNightsPillSpan = calendarDensity === "compact" ? 4 : 3;
-        const minStatusChipSpan = calendarDensity === "compact" ? 5 : 4;
+        const { minNightsPillSpan, minStatusChipSpan } = densityMetrics;
         const showStatusChip = position.span >= minStatusChipSpan;
         const showNightsPill = position.span >= minNightsPillSpan;
 
@@ -1034,23 +1113,21 @@ const Calendar = () => {
         const movable = immovableReason === null;
         const details = notes.get(booking.bookingId) ?? { note: "", pinned: false };
         const hasNote = Boolean(details.note.trim());
-        const narrow = position.span === 1;
         const gridColumn = `${position.startingDate + 2} / span ${position.span}`;
         const roomNames = () => formatCompactRoomNames(group.roomIndexes.map(i => rooms[i].roomId));
-        const noteFor = (anchor: HTMLButtonElement): NoteTarget => ({
+        const noteFor = (anchor: HTMLElement): NoteTarget => ({
           anchor, details, name: booking.name, bookingId: booking.bookingId,
-          context: [
-            roomNames(),
-            formatDisplayDate(booking.from, dateFormat) + " – " + formatDisplayDate(booking.to, dateFormat),
-            !booking.singleAssignment && "โน้ตของทั้งการจอง",
-          ].filter(Boolean).join(" · "),
         });
-        const hover = booking.swapDisplay ? {} : bindPeek(() => ({
+        const movedEntry = recentMoveMap.get(booking.bookingId);
+        const isRecentlyMoved = !booking.swapDisplay && highlightMoves && Boolean(movedEntry);
+        const isMovePulsing = !booking.swapDisplay && pulsingBookingId === booking.bookingId;
+        const hover = booking.swapDisplay || !calendarBookingPeek ? {} : bindPeek(() => ({
           name: booking.name, bookingId: booking.bookingId, details, noteFor,
-          rooms: roomNames(), status: statusLabelMap[booking.status],
+          rooms: roomNames(), status: statusLabelMap[booking.status], statusKey: booking.status,
           channel: platformMap[booking.platformId].label,
           from: bangkokStayDate(booking.from), to: bangkokStayDate(booking.to), nights,
           stay: stays.get(booking.bookingId), unpaid: booking.isUnpaid,
+          movedFrom: movedEntry?.fromRooms,
         }));
         nextMergedBookingBlocks.push(
           <div
@@ -1063,7 +1140,8 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
-            data-note-space={booking.swapDisplay ? undefined : narrow ? "short" : "normal"}
+            data-recently-moved={isRecentlyMoved ? "true" : undefined}
+            data-recent-pulse={isMovePulsing ? "true" : undefined}
             data-swap-display={booking.swapDisplay}
             data-move-preview={booking.swapDisplay === "changed" && booking.bookingId === swapAnchor || undefined}
             aria-hidden={booking.swapDisplay ? true : undefined}
@@ -1110,16 +1188,14 @@ const Calendar = () => {
             </p>
           </div>,
         );
-        if (!booking.swapDisplay) {
+        if (!booking.swapDisplay && hasNote) {
           nextMergedBookingBlocks.push(
             <button
               key={`note-${segmentKey}-${groupIndex}`}
               type="button"
               className="timelineNote"
-              data-filled={hasNote || undefined}
-              data-short={narrow || undefined}
               style={{ gridColumn, gridRow }}
-              aria-label={`${hasNote ? "ดูโน้ต" : "เพิ่มโน้ต"} ${booking.name}`}
+              aria-label={`ดูโน้ต ${booking.name}`}
               aria-haspopup="dialog"
               {...hover}
               onPointerDown={event => event.stopPropagation()}
@@ -1128,7 +1204,9 @@ const Calendar = () => {
                 setNoteTarget(noteFor(event.currentTarget));
               }}
             >
-              <span aria-hidden="true" />
+              <svg viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M0 0h14v14z" />
+              </svg>
             </button>,
           );
         }
@@ -1152,7 +1230,11 @@ const Calendar = () => {
     rejectMove,
     businessDay,
     calendarColorMode,
-    calendarDensity,
+    calendarBookingPeek,
+    densityMetrics,
+    recentMoveMap,
+    highlightMoves,
+    pulsingBookingId,
     dateFormat,
     month,
     roomRowHeight,
@@ -1356,10 +1438,54 @@ const Calendar = () => {
     setMonth(11);
   };
 
-  const updateCalendarDensity = async (nextDensity: CalendarDensity) => {
-    if (!user || nextDensity === calendarDensity) return;
+  const updateCalendarSetting = async <
+    K extends "calendarBookingPeek" | "calendarColorMode",
+  >(
+    key: K,
+    value: UserSettings[K],
+  ) => {
+    if (!user || user.settings[key] === value) return;
+    if (key === "calendarBookingPeek" && !value) {
+      dismissPeek();
+    }
 
     const previousUser = user;
+    login({
+      ...user,
+      settings: {
+        ...user.settings,
+        [key]: value,
+      },
+    });
+
+    try {
+      const response = await axios.patch(
+        `${API_URL}/auth/me/settings`,
+        { [key]: value },
+        { withCredentials: true },
+      );
+      login({
+        ...response.data.user,
+        settings: {
+          ...(response.data.user?.settings || {}),
+          [key]: value,
+        },
+      });
+    } catch (error) {
+      login(previousUser);
+      const message = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data.message
+        : null;
+      toast.error(message || "ไม่สามารถบันทึกการตั้งค่าปฏิทินได้");
+    }
+  };
+
+  const updateCalendarDensity = (nextDensity: CalendarDensity) => {
+    if (!user || nextDensity === calendarDensity) return;
+    if (!densityRollbackUserRef.current) {
+      densityRollbackUserRef.current = user;
+    }
+
     login({
       ...user,
       settings: {
@@ -1367,33 +1493,59 @@ const Calendar = () => {
         calendarDensity: nextDensity,
       },
     });
-    setIsCalendarDensitySaving(true);
 
-    try {
-      const response = await axios.patch(
-        `${API_URL}/auth/me/settings`,
-        { calendarDensity: nextDensity },
-        { withCredentials: true },
-      );
-      login(response.data.user);
-      // toast.success("บันทึกความหนาแน่นปฏิทินแล้ว");
-    } catch (error) {
-      login(previousUser);
-      const message = axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data.message
-        : null;
-      toast.error(message || "ไม่สามารถบันทึกความหนาแน่นปฏิทินได้");
-    } finally {
-      setIsCalendarDensitySaving(false);
-    }
+    window.clearTimeout(densitySaveTimerRef.current);
+    densitySaveTimerRef.current = window.setTimeout(async () => {
+      const rollbackUser = densityRollbackUserRef.current;
+      densityRollbackUserRef.current = null;
+      try {
+        const response = await axios.patch(
+          `${API_URL}/auth/me/settings`,
+          { calendarDensity: nextDensity },
+          { withCredentials: true },
+        );
+        login({
+          ...response.data.user,
+          settings: {
+            ...(response.data.user?.settings || {}),
+            calendarDensity: nextDensity,
+          },
+        });
+      } catch (error) {
+        if (rollbackUser) login(rollbackUser);
+        const message = axios.isAxiosError<{ message?: string }>(error)
+          ? error.response?.data.message
+          : null;
+        toast.error(message || "ไม่สามารถบันทึกขนาดปฏิทินได้");
+      }
+    }, 220);
   };
 
-  const cycleCalendarDensity = () => {
-    const currentIndex = calendarDensityCycle.indexOf(calendarDensity);
-    const nextDensity =
-      calendarDensityCycle[(currentIndex + 1) % calendarDensityCycle.length];
-    updateCalendarDensity(nextDensity);
-  };
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(densitySaveTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAppearanceOpen) return;
+
+    const closeAppearance = (event: MouseEvent) => {
+      if (!appearancePickerRef.current?.contains(event.target as Node)) {
+        setIsAppearanceOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsAppearanceOpen(false);
+    };
+
+    document.addEventListener("mousedown", closeAppearance);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeAppearance);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isAppearanceOpen]);
 
   const selectMonth = (selectedMonth: number) => {
     setMonth(selectedMonth);
@@ -1663,15 +1815,15 @@ const Calendar = () => {
       <p className="calendar__searchAnnouncement" aria-live="polite">
         {searchAnnouncement}
       </p>
-      {peek && !noteTarget && !preview && !pending && !calendarLoading && peek.anchor.isConnected &&
+      {calendarBookingPeek && peek && !noteTarget && !preview && !pending && !calendarLoading && peek.anchor.isConnected &&
         <BookingPeek key={peek.bookingId + peek.from + peek.rooms} target={peek}
           onPointerEnter={keepPeek} onPointerLeave={leavePeek}
-          onEdit={() => {
-            const button = peek.anchor.nextElementSibling;
-            if (button instanceof HTMLButtonElement && button.matches(".timelineNote")) {
-              dismissPeek();
-              setNoteTarget(peek.noteFor(button));
-            }
+          onEdit={(rect) => {
+            dismissPeek();
+            setNoteTarget({
+              ...peek.noteFor(peek.anchor),
+              position: rect ? { top: Math.round(rect.top), left: Math.round(rect.left) } : undefined,
+            });
           }} />}
       {noteTarget && (
         <PlanningNote target={noteTarget} onClose={() => setNoteTarget(null)} onChange={updateNote} />
@@ -1816,7 +1968,10 @@ const Calendar = () => {
                 type="button"
                 aria-expanded={isMonthPickerOpen}
                 aria-haspopup="dialog"
-                onClick={() => setIsMonthPickerOpen((isOpen) => !isOpen)}
+                onClick={() => {
+                  setIsAppearanceOpen(false);
+                  setIsMonthPickerOpen((isOpen) => !isOpen);
+                }}
               >
                 {activeMonthLabel}
                 <i className="bx bx-chevron-down" aria-hidden="true" />
@@ -1850,19 +2005,49 @@ const Calendar = () => {
             >
               <i className="bx bx-caret-right" aria-hidden="true" />
             </button>
-            <button
-              className="calendar__densitySelector home__action home__actionIconOnly"
-              type="button"
-              aria-label="เปลี่ยนความหนาแน่นปฏิทิน"
-              title="เปลี่ยนความหนาแน่นปฏิทิน"
-              disabled={isCalendarDensitySaving}
-              onClick={cycleCalendarDensity}
-            >
-              <i
-                className={`bx ${calendarDensityIcons[calendarDensity]}`}
-                aria-hidden="true"
-              />
-            </button>
+            <span className="calendar__appearancePicker" ref={appearancePickerRef}>
+              <button
+                className={`calendar__densitySelector home__action home__actionIconOnly${
+                  isAppearanceOpen ? " calendar__densitySelector--open" : ""
+                }`}
+                type="button"
+                aria-label="ตั้งค่าการแสดงผลปฏิทิน"
+                title="ตั้งค่าการแสดงผลปฏิทิน"
+                aria-expanded={isAppearanceOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setIsMonthPickerOpen(false);
+                  setIsAppearanceOpen((isOpen) => !isOpen);
+                }}
+              >
+                <i className="bx bx-slider-alt" aria-hidden="true" />
+              </button>
+              <MotionDropdown open={isAppearanceOpen} origin="top-left">
+                <div
+                  role="dialog"
+                  aria-label="การแสดงผลปฏิทิน"
+                  className="calendar__appearancePanel"
+                >
+                  <div className="calendar__appearanceHeader">
+                    <i className="bx bx-calendar" aria-hidden="true" />
+                    <span>การแสดงผลปฏิทิน</span>
+                  </div>
+                  <CalendarAppearanceControls
+                    variant="popover"
+                    bookingPeek={calendarBookingPeek}
+                    colorMode={calendarColorMode}
+                    density={calendarDensity}
+                    onBookingPeekChange={(enabled) =>
+                      updateCalendarSetting("calendarBookingPeek", enabled)
+                    }
+                    onColorModeChange={(mode: CalendarColorMode) =>
+                      updateCalendarSetting("calendarColorMode", mode)
+                    }
+                    onDensityChange={updateCalendarDensity}
+                  />
+                </div>
+              </MotionDropdown>
+            </span>
           </span>
         }
         lastUpdated={lastUpdated}
@@ -1885,19 +2070,28 @@ const Calendar = () => {
           <span className="calendar__legendExtraSale" aria-hidden="true" />
           <p>หมายเหตุ</p>
         </div>
-        {calendarLoading && rooms.length > 0 && (
-          <ZoomiesLoader
-            active={calendarLoading}
-            width="md"
-            delayMs={130}
-            label={
-              loadedMonthKey !== activeMonthKey
-                ? `กำลังโหลด ${activeMonthLabel}...`
-                : "กำลังอัปเดตปฏิทิน..."
-            }
-            className="calendar__refreshIndicator"
+        <div className="calendar__legendActions">
+          {calendarLoading && rooms.length > 0 && (
+            <ZoomiesLoader
+              active={calendarLoading}
+              width="md"
+              delayMs={130}
+              label={
+                loadedMonthKey !== activeMonthKey
+                  ? `กำลังโหลด ${activeMonthLabel}...`
+                  : "กำลังอัปเดตปฏิทิน..."
+              }
+              className="calendar__refreshIndicator"
+            />
+          )}
+          <RecentMovesPopover
+            moves={recentMoves}
+            highlight={highlightMoves}
+            onHighlightChange={setHighlightMoves}
+            onClear={clearMoves}
+            onSelectBooking={focusMovedBooking}
           />
-        )}
+        </div>
       </div>
 
       {syncFailure && (
@@ -2004,6 +2198,7 @@ const Calendar = () => {
         ) : (
           <div
             className={`timeline ${calendarLoading && loadedMonthKey !== activeMonthKey ? "timeline--stale" : ""}`.trim()}
+            data-density={calendarDensity}
             style={{
               gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
               gridTemplateRows: timelineGridRows.join(" "),

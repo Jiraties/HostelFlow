@@ -6,16 +6,21 @@ import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router";
 import { API_URL } from "../config/api";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SquircleLoader } from "../components/loading/LoadingPrimitives";
 import RecentActivities from "../features/activities/RecentActivities";
 import PageHeader from "../components/PageHeader";
 import usePageTitle from "../hooks/useTitle";
 import SettingsItem from "../features/settings/SettingsItem";
+import CalendarAppearanceControls from "../features/calendar/CalendarAppearanceControls";
 import toast from "react-hot-toast";
 import { paymentMethodOptions, platformOptions } from "../helpers/options";
 import { navigationItems } from "../components/navigationItems";
-import type { UserSettings } from "../types/userSettings";
+import {
+  defaultUserSettings,
+  type CalendarDensity,
+  type UserSettings,
+} from "../types/userSettings";
 
 const baseSelectStyles = customStyles<OptionType>();
 const settingsSelectStyles: ReturnType<typeof customStyles<OptionType>> = {
@@ -32,15 +37,6 @@ const settingsSelectStyles: ReturnType<typeof customStyles<OptionType>> = {
 };
 
 const settingsSelectOptions = {
-  calendarColorMode: [
-    { value: "status", label: "สีตาม Status" },
-    { value: "source", label: "สีตาม Platform" },
-  ],
-  calendarDensity: [
-    { value: "compact", label: "กระชับ" },
-    { value: "comfortable", label: "ปกติ" },
-    { value: "spacious", label: "กว้าง" },
-  ],
   tableDensity: [
     { value: "compact", label: "กระชับ" },
     { value: "comfortable", label: "ปกติ" },
@@ -57,16 +53,6 @@ const settingsFields: {
   label: string;
   options: { value: string; label: string }[];
 }[] = [
-  {
-    key: "calendarColorMode",
-    label: "สีในปฏิทิน",
-    options: settingsSelectOptions.calendarColorMode,
-  },
-  {
-    key: "calendarDensity",
-    label: "ความหนาแน่นปฏิทิน",
-    options: settingsSelectOptions.calendarDensity,
-  },
   {
     key: "tableDensity",
     label: "ความหนาแน่นตาราง",
@@ -107,6 +93,14 @@ const Settings = () => {
   const navigate = useNavigate();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const densitySaveTimerRef = useRef<number | undefined>(undefined);
+  const densityRollbackUserRef = useRef<typeof user>(null);
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(densitySaveTimerRef.current);
+    };
+  }, []);
 
   const initialPageOptions = navigationItems
     .filter((item) => item.link !== "/settings" && (!item.adminOnly || Boolean(user?.admin)))
@@ -229,6 +223,48 @@ const Settings = () => {
     }
   };
 
+  const updateCalendarDensity = (nextDensity: CalendarDensity) => {
+    if (!user) return;
+    if (!densityRollbackUserRef.current) {
+      densityRollbackUserRef.current = user;
+    }
+
+    login({
+      ...user,
+      settings: {
+        ...user.settings,
+        calendarDensity: nextDensity,
+      },
+    });
+
+    window.clearTimeout(densitySaveTimerRef.current);
+    densitySaveTimerRef.current = window.setTimeout(async () => {
+      const rollbackUser = densityRollbackUserRef.current;
+      densityRollbackUserRef.current = null;
+      try {
+        const response = await axios.patch(
+          `${API_URL}/auth/me/settings`,
+          { calendarDensity: nextDensity },
+          { withCredentials: true },
+        );
+        login({
+          ...response.data.user,
+          settings: {
+            ...(response.data.user?.settings || {}),
+            calendarDensity: nextDensity,
+          },
+        });
+        toast.success("บันทึกการตั้งค่าแล้ว");
+      } catch (err) {
+        if (rollbackUser) login(rollbackUser);
+        const errorMessage = axios.isAxiosError(err)
+          ? err.response?.data?.message || "บันทึกการตั้งค่าไม่สำเร็จ"
+          : "บันทึกการตั้งค่าไม่สำเร็จ";
+        toast.error(errorMessage);
+      }
+    }, 220);
+  };
+
   return (
     <main className="settings">
       <PageHeader title="ตั้งค่า และ ประวัติ" />
@@ -284,38 +320,79 @@ const Settings = () => {
 
           <hr className="settings__separator" />
 
-          {/* <div className="settings__fields"> */}
-          {visibleSettingsFields.map((field) => (
-            <label className="settings__field" key={field.key} htmlFor={`setting-${field.key}`}>
-              <span className="settings__fieldCopy">
-                <span className="settings__fieldLabel">{field.label}</span>
-              </span>
-              <span className="settings__selectWrap">
-                <Select<OptionType>
-                  inputId={`setting-${field.key}`}
-                  instanceId={`setting-${field.key}`}
-                  className="settings__select"
-                  classNamePrefix="settingsSelect"
-                  styles={settingsSelectStyles}
-                  options={field.options}
-                  value={field.options.find((option) => option.value === String(user?.settings[field.key] ?? "")) || null}
-                  isSearchable={false}
-                  menuPortalTarget={document.body}
-                  onChange={(option) => {
-                    if (option) updateSetting(field.key, option.value as UserSettings[typeof field.key]);
-                  }}
-                />
-              </span>
-            </label>
-          ))}
-          <SettingsItem
-            label="รูปแบบคอลัมน์ตาราง"
-            buttonLabel="คืนค่าเริ่มต้น"
-            action={() => updateSetting("spreadsheetColumnOrders", {})}
-            icon="bx-reset"
-            buttonClassName="settings__resetLayout"
-          />
-          {/* </div> */}
+          <section className="settings__section" aria-labelledby="calendar-appearance-heading">
+            <div className="settings__sectionHeader">
+              <h2 id="calendar-appearance-heading">
+                <i className="bx bx-calendar" aria-hidden="true" />
+                การแสดงผลปฏิทิน
+              </h2>
+            </div>
+            <CalendarAppearanceControls
+              variant="settings"
+              bookingPeek={
+                user?.settings.calendarBookingPeek ??
+                defaultUserSettings.calendarBookingPeek
+              }
+              colorMode={
+                user?.settings.calendarColorMode ||
+                defaultUserSettings.calendarColorMode
+              }
+              density={
+                user?.settings.calendarDensity ||
+                defaultUserSettings.calendarDensity
+              }
+              onBookingPeekChange={(enabled) =>
+                updateSetting("calendarBookingPeek", enabled)
+              }
+              onColorModeChange={(mode) =>
+                updateSetting("calendarColorMode", mode)
+              }
+              onDensityChange={updateCalendarDensity}
+            />
+          </section>
+
+          <hr className="settings__separator" />
+
+          <section className="settings__section" aria-labelledby="general-settings-heading">
+            <div className="settings__sectionHeader">
+              <h2 id="general-settings-heading">
+                <i className="bx bx-slider-alt" aria-hidden="true" />
+                การตั้งค่าทั่วไป
+              </h2>
+            </div>
+            <div className="settings__fields">
+              {visibleSettingsFields.map((field) => (
+                <label className="settings__field" key={field.key} htmlFor={`setting-${field.key}`}>
+                  <span className="settings__fieldCopy">
+                    <span className="settings__fieldLabel">{field.label}</span>
+                  </span>
+                  <span className="settings__selectWrap">
+                    <Select<OptionType>
+                      inputId={`setting-${field.key}`}
+                      instanceId={`setting-${field.key}`}
+                      className="settings__select"
+                      classNamePrefix="settingsSelect"
+                      styles={settingsSelectStyles}
+                      options={field.options}
+                      value={field.options.find((option) => option.value === String(user?.settings[field.key] ?? "")) || null}
+                      isSearchable={false}
+                      menuPortalTarget={document.body}
+                      onChange={(option) => {
+                        if (option) updateSetting(field.key, option.value as UserSettings[typeof field.key]);
+                      }}
+                    />
+                  </span>
+                </label>
+              ))}
+              <SettingsItem
+                label="รูปแบบคอลัมน์ตาราง"
+                buttonLabel="คืนค่าเริ่มต้น"
+                action={() => updateSetting("spreadsheetColumnOrders", {})}
+                icon="bx-reset"
+                buttonClassName="settings__resetLayout"
+              />
+            </div>
+          </section>
         </div>
         <RecentActivities />
       </div>

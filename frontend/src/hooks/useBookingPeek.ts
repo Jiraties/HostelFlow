@@ -7,9 +7,14 @@ type Peek = PeekContent & {
   closing: boolean;
 };
 
+const COLD_OPEN_DELAY = 350;
+const WARM_OPEN_DELAY = 80;
+const WARM_WINDOW_MS = 350;
+
 export const useBookingPeek = () => {
   const [peek, setPeek] = useState<Peek | null>(null);
   const active = useRef<HTMLElement | null>(null);
+  const lastClosedAt = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   const crossingTimer = useRef<number | undefined>(undefined);
   const exitTimer = useRef<number | undefined>(undefined);
@@ -19,6 +24,7 @@ export const useBookingPeek = () => {
     window.clearTimeout(crossingTimer.current);
     window.clearTimeout(exitTimer.current);
     active.current = null;
+    lastClosedAt.current = 0;
     setPeek(null);
   }, []);
 
@@ -56,9 +62,11 @@ export const useBookingPeek = () => {
     keepPeek();
     const next = event.relatedTarget;
     if (next instanceof Element && (bar.contains(next) ||
-        bar.nextElementSibling?.contains(next) || next.closest(".bookingPeek"))) return;
+        (bar.nextElementSibling?.matches(".timelineNote") && bar.nextElementSibling.contains(next)) ||
+        next.closest(".bookingPeek"))) return;
     const close = () => {
       active.current = null;
+      lastClosedAt.current = Date.now();
       setPeek(previous => previous && { ...previous, closing: true });
       exitTimer.current = window.setTimeout(() => setPeek(null), 150);
     };
@@ -77,6 +85,8 @@ export const useBookingPeek = () => {
       if (!(anchor instanceof HTMLElement)) return;
       if (active.current === anchor) return keepPeek();
       const x = event.clientX;
+      const isWarm = active.current !== null || Date.now() - lastClosedAt.current < WARM_WINDOW_MS;
+      const delay = isWarm ? WARM_OPEN_DELAY : COLD_OPEN_DELAY;
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => {
         if (!anchor.isConnected || anchor.closest("[data-notes-disabled]") ||
@@ -85,7 +95,7 @@ export const useBookingPeek = () => {
         window.clearTimeout(exitTimer.current);
         active.current = anchor;
         setPeek({ ...content(), anchor, x, closing: false });
-      }, 80);
+      }, delay);
     };
     return { onPointerEnter: hover, onPointerMove: hover, onPointerLeave: leavePeek };
   }, [leavePeek, keepPeek]);
