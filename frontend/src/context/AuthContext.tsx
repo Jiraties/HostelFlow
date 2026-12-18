@@ -39,6 +39,7 @@ type AuthContextType = {
   logout: () => void;
   saveColumnOrders: (orders?: SpreadsheetColumnOrders) => void;
   resolveStaffName: (username?: string | null) => string;
+  resolveStaffAvatar: (username?: string | null) => string | undefined;
 };
 
 const AuthContext = createContext<AuthContextType>({
@@ -48,11 +49,13 @@ const AuthContext = createContext<AuthContextType>({
   logout: () => {},
   saveColumnOrders: () => {},
   resolveStaffName: () => "ไม่ทราบชื่อพนักงาน",
+  resolveStaffAvatar: () => undefined,
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<userType | null>(null);
   const [staffNames, setStaffNames] = useState<Record<string, string>>({});
+  const [staffAvatars, setStaffAvatars] = useState<Record<string, string>>({});
   const loggedInUsername = user?.username;
 
   useEffect(() => {
@@ -60,10 +63,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     const controller = new AbortController();
     axios
-      .get<{ staff: Array<{ username: string; name?: string }> }>(
-        `${API_URL}/auth/staff-directory`,
-        { withCredentials: true, signal: controller.signal },
-      )
+      .get<{
+        staff: Array<{
+          username: string;
+          name?: string;
+          profilePictureUrl?: string;
+        }>;
+      }>(`${API_URL}/auth/staff-directory`, {
+        withCredentials: true,
+        signal: controller.signal,
+      })
       .then((response) => {
         setStaffNames(
           Object.fromEntries(
@@ -72,9 +81,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               .map((member) => [member.username, member.name!.trim()]),
           ),
         );
+        setStaffAvatars(
+          Object.fromEntries(
+            response.data.staff
+              .filter((member) => member.username && member.profilePictureUrl)
+              .map((member) => [member.username, member.profilePictureUrl!]),
+          ),
+        );
       })
       .catch((error: unknown) => {
-        if (!axios.isCancel(error)) setStaffNames({});
+        if (!axios.isCancel(error)) {
+          setStaffNames({});
+          setStaffAvatars({});
+        }
       });
 
     return () => controller.abort();
@@ -129,6 +148,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     layout.current = null;
     setUser(null);
     setStaffNames({});
+    setStaffAvatars({});
   };
   const resolveStaffName = useCallback(
     (username?: string | null) => {
@@ -141,10 +161,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [staffNames, user?.name, user?.username],
   );
+  const resolveStaffAvatar = useCallback(
+    (username?: string | null) => {
+      if (!username) return undefined;
+      if (staffAvatars[username]) return staffAvatars[username];
+      if (username === user?.username && user.profilePictureUrl) {
+        return user.profilePictureUrl;
+      }
+      return undefined;
+    },
+    [staffAvatars, user?.profilePictureUrl, user?.username],
+  );
 
   return (
     <AuthContext.Provider
-      value={{ isAuthenticated: !!user, user, login, logout, saveColumnOrders, resolveStaffName }}
+      value={{
+        isAuthenticated: !!user,
+        user,
+        login,
+        logout,
+        saveColumnOrders,
+        resolveStaffName,
+        resolveStaffAvatar,
+      }}
     >
       {children}
     </AuthContext.Provider>

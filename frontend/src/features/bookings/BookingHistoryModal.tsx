@@ -9,12 +9,11 @@ import {
 } from "../../helpers/displayDate";
 import { formatCompactRoomNames } from "../../helpers/roomStayHelpers";
 import { platformMap } from "../../helpers/maps";
+import { profilePictureUrl } from "../../helpers/profilePictureUrl";
 import { ModalHeader, ModalSurface } from "../../components/modal/AppModal";
 import { SquircleLoader } from "../../components/loading/LoadingPrimitives";
 import ActionButton from "../../components/ActionButton";
 import "./BookingHistoryModal.css";
-
-type HistoryCategory = "all" | "rooms" | "notes" | "finance" | "status";
 
 type RoomStayLike = {
   roomIds?: string[];
@@ -49,14 +48,6 @@ type BookingActivityItem = {
     };
   };
 };
-
-const categoryOptions: { id: HistoryCategory; label: string }[] = [
-  { id: "all", label: "ทั้งหมด" },
-  { id: "rooms", label: "ห้องพัก" },
-  { id: "notes", label: "โน้ต" },
-  { id: "finance", label: "การเงิน" },
-  { id: "status", label: "สถานะ" },
-];
 
 const statusLabelMap: Record<string, string> = {
   booked: "รอเช็คอิน",
@@ -135,7 +126,6 @@ type TimelineMeta = {
   icon: string;
   label: string;
   tone: "brand" | "note" | "finance" | "status" | "danger" | "neutral";
-  categories: HistoryCategory[];
 };
 
 const getActivityMeta = (item: BookingActivityItem): TimelineMeta => {
@@ -149,7 +139,7 @@ const getActivityMeta = (item: BookingActivityItem): TimelineMeta => {
       const before = String(changes.note?.before ?? "").trim();
       const after = String(changes.note?.after ?? "").trim();
       const label = !before && after ? "เพิ่มโน้ต" : before && !after ? "ลบโน้ต" : "แก้ไขโน้ต";
-      return { icon: "bx-note", label, tone: "note", categories: ["notes"] };
+      return { icon: "bx-note", label, tone: "note" };
     }
     if (onlyPin) {
       const pinned = Boolean(changes.pinned?.after);
@@ -157,62 +147,58 @@ const getActivityMeta = (item: BookingActivityItem): TimelineMeta => {
         icon: "bx-pin-alt",
         label: pinned ? "ปักหมุดการจอง" : "ยกเลิกปักหมุด",
         tone: "neutral",
-        categories: ["status"],
       };
     }
-    const categories: HistoryCategory[] = ["status"];
-    if (changes.note) categories.push("notes");
-    if (changes.roomStays) categories.push("rooms");
-    return { icon: "bx-edit", label: "แก้ไขข้อมูลการจอง", tone: "brand", categories };
+    return { icon: "bx-edit", label: "แก้ไขข้อมูลการจอง", tone: "brand" };
   }
 
   switch (item.action) {
     case "NEW_BOOKING":
-      return { icon: "bx-plus", label: "สร้างการจอง", tone: "brand", categories: ["status"] };
+      return { icon: "bx-plus", label: "สร้างการจอง", tone: "brand" };
     case "MANAGE_ROOM_STAYS":
-      return { icon: "bx-bed", label: "ย้าย / จัดการห้องพัก", tone: "brand", categories: ["rooms"] };
+      return { icon: "bx-bed", label: "ย้าย / จัดการห้องพัก", tone: "brand" };
     case "EXTEND_BOOKING":
-      return { icon: "bx-calendar-plus", label: "เพิ่มจำนวนคืน", tone: "brand", categories: ["rooms", "finance"] };
+      return { icon: "bx-calendar-plus", label: "เพิ่มจำนวนคืน", tone: "brand" };
     case "CHECK_IN":
-      return { icon: "bx-check-circle", label: "เช็คอิน", tone: "status", categories: ["status"] };
+      return { icon: "bx-check-circle", label: "เช็คอิน", tone: "status" };
     case "CORRECT_CHECK_IN":
-      return { icon: "bx-undo", label: "แก้ไขการเช็คอิน", tone: "status", categories: ["status"] };
+      return { icon: "bx-undo", label: "แก้ไขการเช็คอิน", tone: "status" };
     case "CHECK_OUT":
-      return { icon: "bx-door-open", label: "เช็คเอาท์", tone: "status", categories: ["status"] };
+      return { icon: "bx-door-open", label: "เช็คเอาท์", tone: "status" };
     case "CANCEL_BOOKING":
-      return { icon: "bx-calendar-x", label: "ยกเลิกการจอง", tone: "danger", categories: ["status"] };
+      return { icon: "bx-calendar-x", label: "ยกเลิกการจอง", tone: "danger" };
     case "MARK_NO_SHOW":
-      return { icon: "bx-user-x", label: "บันทึก No-show", tone: "danger", categories: ["status"] };
+      return { icon: "bx-user-x", label: "บันทึก No-show", tone: "danger" };
     case "CORRECT_BOOKING_STATUS":
-      return { icon: "bx-undo", label: "แก้สถานะการจอง", tone: "status", categories: ["status"] };
+      return { icon: "bx-undo", label: "แก้สถานะการจอง", tone: "status" };
     case "RESOLVE_STAY":
-      return { icon: "bx-receipt", label: "เคลียร์การเข้าพัก", tone: "status", categories: ["status", "finance"] };
+      return { icon: "bx-receipt", label: "เคลียร์การเข้าพัก", tone: "status" };
     case "CORRECT_CLOSED_ROOM_AVAILABILITY":
-      return { icon: "bx-bed", label: "แก้ไขสถานะห้องหลังปิด", tone: "brand", categories: ["rooms"] };
+      return { icon: "bx-bed", label: "แก้ไขสถานะห้องหลังปิด", tone: "brand" };
     case "ADD_TRANSACTION":
-      return { icon: "bx-dollar", label: "เพิ่มรายการใช้จ่าย", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-dollar", label: "เพิ่มรายการใช้จ่าย", tone: "finance" };
     case "CORRECT_TRANSACTION":
-      return { icon: "bx-edit-alt", label: "แก้ไขรายการใช้จ่าย", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-edit-alt", label: "แก้ไขรายการใช้จ่าย", tone: "finance" };
     case "RECORD_PRE_ARRIVAL_ROOM_PAYMENT":
-      return { icon: "bx-wallet", label: "รับชำระค่าห้องล่วงหน้า", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-wallet", label: "รับชำระค่าห้องล่วงหน้า", tone: "finance" };
     case "RECORD_REFUND":
-      return { icon: "bx-undo", label: "บันทึกการคืนเงิน", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-undo", label: "บันทึกการคืนเงิน", tone: "finance" };
     case "RECORD_COMPENSATION":
-      return { icon: "bx-gift", label: "บันทึกค่าชดเชย", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-gift", label: "บันทึกค่าชดเชย", tone: "finance" };
     case "POST_CLOSE_ADJUSTMENT":
-      return { icon: "bx-history", label: "ปรับรายการหลังปิดวัน", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-history", label: "ปรับรายการหลังปิดวัน", tone: "finance" };
     case "REVIEW_TRANSACTION":
-      return { icon: "bx-check-shield", label: "อนุมัติรายการ", tone: "finance", categories: ["finance"] };
+      return { icon: "bx-check-shield", label: "อนุมัติรายการ", tone: "finance" };
     case "ADD_GUEST_PASSPORT":
-      return { icon: "bx-id-card", label: "เพิ่มข้อมูล Passport", tone: "neutral", categories: ["status"] };
+      return { icon: "bx-id-card", label: "เพิ่มข้อมูล Passport", tone: "neutral" };
     case "UPDATE_GUEST_PASSPORT":
-      return { icon: "bx-id-card", label: "แก้ไขข้อมูล Passport", tone: "neutral", categories: ["status"] };
+      return { icon: "bx-id-card", label: "แก้ไขข้อมูล Passport", tone: "neutral" };
     case "REMOVE_GUEST_PASSPORT":
-      return { icon: "bx-id-card", label: "ลบข้อมูล Passport", tone: "danger", categories: ["status"] };
+      return { icon: "bx-id-card", label: "ลบข้อมูล Passport", tone: "danger" };
     case "VIEW_PASSPORT":
-      return { icon: "bx-lock-keyhole", label: "ดูข้อมูล Passport", tone: "neutral", categories: ["status"] };
+      return { icon: "bx-lock-keyhole", label: "ดูข้อมูล Passport", tone: "neutral" };
     default:
-      return { icon: "bx-history", label: item.action, tone: "neutral", categories: ["status"] };
+      return { icon: "bx-history", label: item.action, tone: "neutral" };
   }
 };
 
@@ -398,7 +384,7 @@ const BookingHistoryModal = ({
   revision,
   onClose,
 }: BookingHistoryModalProps) => {
-  const { user, resolveStaffName } = useAuth();
+  const { user, resolveStaffName, resolveStaffAvatar } = useAuth();
   const dateFormat = user?.settings.dateFormat || "dd/MM/yyyy";
   const [activities, setActivities] = useState<BookingActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -406,7 +392,6 @@ const BookingHistoryModal = ({
   const [error, setError] = useState("");
   const [hasMore, setHasMore] = useState(false);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [category, setCategory] = useState<HistoryCategory>("all");
 
   const fetchActivities = useCallback(
     async (beforeCursor?: string | null) => {
@@ -453,7 +438,7 @@ const BookingHistoryModal = ({
     void fetchActivities(null);
   }, [fetchActivities, revision]);
 
-  const enriched = useMemo(
+  const visibleEntries = useMemo(
     () =>
       activities.map((item) => ({
         item,
@@ -462,11 +447,6 @@ const BookingHistoryModal = ({
       })),
     [activities, dateFormat],
   );
-
-  const visibleEntries = useMemo(() => {
-    if (category === "all") return enriched;
-    return enriched.filter((entry) => entry.meta.categories.includes(category));
-  }, [category, enriched]);
 
   return (
     <ModalSurface
@@ -487,27 +467,6 @@ const BookingHistoryModal = ({
         {guestName} · {bookingId}
       </p>
 
-      <div
-        className="bookingHistory__filters"
-        role="tablist"
-        aria-label="กรองประวัติการแก้ไข"
-      >
-        {categoryOptions.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            role="tab"
-            aria-selected={category === opt.id}
-            className={`bookingHistory__filter${
-              category === opt.id ? " is-active" : ""
-            }`}
-            onClick={() => setCategory(opt.id)}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-
       <div className="bookingHistory__body">
         {loading ? (
           <div className="bookingHistory__state">
@@ -525,7 +484,7 @@ const BookingHistoryModal = ({
         ) : visibleEntries.length === 0 ? (
           <div className="bookingHistory__state">
             <i className="bx bx-history bookingHistory__emptyIcon" aria-hidden="true" />
-            <p>ยังไม่มีประวัติในหมวดนี้</p>
+            <p>ยังไม่มีประวัติการแก้ไข</p>
           </div>
         ) : (
           <>
@@ -548,7 +507,14 @@ const BookingHistoryModal = ({
                       </span>
                     </div>
                     <p className="bookingHistory__staff">
-                      {resolveStaffName(item.staffUsername)}
+                      <img
+                        className="bookingHistory__avatar"
+                        src={profilePictureUrl(
+                          resolveStaffAvatar(item.staffUsername),
+                        )}
+                        alt=""
+                      />
+                      <span>{resolveStaffName(item.staffUsername)}</span>
                     </p>
                     {rows.length > 0 && (
                       <div className="bookingHistory__diffs">
