@@ -2281,3 +2281,48 @@ test("Walk-In advance payment accepts a percentage or amount and is retained on 
     false,
   );
 });
+
+test("Planning notes guard simultaneous writers without invalidating room moves", async () => {
+  const bookingId = "NOTE-SYNTHETIC";
+  await bookingFixture(bookingId);
+  const write = async (note: string, expectedNote = "") => {
+    const res = response();
+    await controller.updateBookingNote(request({
+      params: { bookingId }, body: { note, expectedNote }, admin: false,
+    }), res as any);
+    return res;
+  };
+  const results = await Promise.all([write("First"), write("Second")]);
+  assert.deepEqual(results.map(item => item.statusCode).sort(), [200, 409]);
+  const winner = results.find(item => item.statusCode === 200)!.body.booking;
+  assert.equal(winner.revision, 0);
+  assert.equal(winner.noteUpdatedBy, "staff");
+  assert.ok(winner.noteUpdatedAt);
+  assert.equal(results.find(item => item.statusCode === 409)!.body.latest.note, winner.note);
+
+  const stale = editRequest(bookingId, "Changed");
+  stale.body.expectedNote = "";
+  const edited = response();
+  await controller.editBooking(stale, edited as any);
+  assert.equal(edited.statusCode, 409);
+
+  const calendar = response();
+  await controller.getMonthCalendar(request({ query: { notes: "1" } }), calendar as any);
+  const bars = calendar.body.flatMap((room: any) => room.bookings);
+  assert.equal(bars.filter((bar: any) => bar.details).length, 1);
+  assert.equal(bars[0].details.note, winner.note);
+
+  const pin = async () => {
+    const res = response();
+    await controller.pinBooking(request({
+      params: { bookingId }, body: { expectedPinned: false, pinned: true },
+    }), res as any);
+    return res.statusCode;
+  };
+  assert.equal(await pin(), 200);
+  assert.equal(await pin(), 409);
+  const cleared = await write("", winner.note);
+  assert.equal(cleared.body.booking.note, "");
+  assert.equal(cleared.body.booking.pinned, true);
+  assert.equal(cleared.body.booking.revision, 0);
+});

@@ -886,6 +886,7 @@ export const newBooking = async (
                 },
               ],
               note: booking.note || "",
+              ...(booking.note && { noteUpdatedAt: new Date(), noteUpdatedBy: req.user?.username }),
               ...(advancePaymentRequested && advancePaymentTransactionId
                 ? {
                     advancePayment: {
@@ -1031,7 +1032,19 @@ export const getRoomAvailability = async (req: Request, res: Response) => {
   }
 };
 
+// Notes have their own compare-and-set guard. A note edit must not invalidate a room move.
+const noteFilter = (value: string) => value || { $in: ["", null] };
+const noteDetails = (record: {
+  note?: string; pinned?: boolean; noteUpdatedBy?: string; noteUpdatedAt?: Date;
+}) => ({
+  note: record.note ?? "",
+  pinned: Boolean(record.pinned),
+  noteUpdatedBy: record.noteUpdatedBy,
+  noteUpdatedAt: record.noteUpdatedAt,
+});
+
 type EditBookingBody = {
+  expectedNote?: string;
   expectedRevision: number;
   booking: {
     name: string;
@@ -1047,10 +1060,12 @@ type EditBookingParams = {
 };
 
 type UpdateBookingNoteBody = {
+  expectedNote?: string;
   note?: string;
 };
 
 type PinBookingBody = {
+  expectedPinned?: boolean;
   pinned?: boolean;
 };
 
@@ -1221,6 +1236,8 @@ export const editBooking = async (
             status: "booked",
             voided: { $ne: true },
             ...bookingRevisionPredicate(expectedRevision),
+            note: noteFilter(typeof req.body.expectedNote === "string"
+              ? req.body.expectedNote : existingBooking.note || ""),
           },
           {
             $set: {
@@ -1231,6 +1248,9 @@ export const editBooking = async (
               nights: calculateNights(booking.checkIn, booking.checkOut),
               platformId: booking.platformId,
               note: booking.note || "",
+              ...((existingBooking.note || "") !== (booking.note || "") && {
+                noteUpdatedAt: new Date(), noteUpdatedBy: req.user?.username,
+              }),
               roomStays: correctedRoomStays,
               commercialSegments: updatedCommercialSegments,
               transactions: updatedTransactions,
@@ -1295,6 +1315,15 @@ export const editBooking = async (
   }
 };
 
+const sendNoteConflict = async (res: Response, bookingId: string) => {
+  const latest = await Booking.findOne({ bookingId })
+    .select("note pinned starred noteUpdatedAt noteUpdatedBy").lean();
+  return res.status(409).json({
+    message: "ข้อมูลเปลี่ยนไปแล้ว กรุณาตรวจสอบก่อนบันทึกอีกครั้ง",
+    latest: latest ? noteDetails(latest) : null,
+  });
+};
+
 export const updateBookingNote = async (
   req: Request<EditBookingParams, {}, UpdateBookingNoteBody>,
   res: Response,
@@ -1319,11 +1348,16 @@ export const updateBookingNote = async (
       });
     }
 
+    if (typeof req.body.expectedNote === "string" && req.body.expectedNote !== (existingBooking.note || ""))
+      return sendNoteConflict(res, bookingId);
+
     const updatedBooking = await Booking.findOneAndUpdate(
-      { bookingId },
-      { $set: { note } },
+      { bookingId, note: noteFilter(existingBooking.note || "") },
+      { $set: { note, noteUpdatedAt: new Date(), noteUpdatedBy: req.user?.username } },
       { returnDocument: "after" },
     );
+
+    if (!updatedBooking) return sendNoteConflict(res, bookingId);
 
     logActivity(
       req.user?.username,
@@ -1376,11 +1410,24 @@ export const pinBooking = async (
       });
     }
 
+    if (typeof req.body.expectedPinned === "boolean" && req.body.expectedPinned !== Boolean(existingBooking.pinned))
+      return sendNoteConflict(res, bookingId);
+
     const updatedBooking = await Booking.findOneAndUpdate(
-      { bookingId },
+      {
+        bookingId,
+        $expr: {
+          $eq: [
+            { $ifNull: ["$pinned", "$starred", false] },
+            Boolean(existingBooking.pinned),
+          ],
+        },
+      },
       { $set: { pinned }, $unset: { starred: "" } },
       { returnDocument: "after", strict: false },
     );
+
+    if (!updatedBooking) return sendNoteConflict(res, bookingId);
 
     logActivity(
       req.user?.username,
@@ -2694,6 +2741,7 @@ export const checkOut = async (req: Request, res: Response) => {
 };
 
 type CalendarBooking = {
+  details?: ReturnType<typeof noteDetails>;
   singleAssignment: boolean;
   move?: { revision: number; from: string; to: string };
   name: string;
@@ -2810,6 +2858,7 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
     });
 
     monthOfBookings.forEach((booking) => {
+      let includeDetails = req.query.notes === "1" && Boolean(booking.note || booking.pinned);
       const isUnpaid = unpaidRoomChargeAmount(booking) > 0;
 
       commercialRoomSlices(booking).forEach((slice) => {
@@ -2833,7 +2882,9 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
 
         slice.roomIds.forEach((roomId) => {
           const roomWithMatchingId = rooms.find((room) => room.roomId === roomId);
-          roomWithMatchingId?.bookings.push({
+          if (!roomWithMatchingId) return;
+          roomWithMatchingId.bookings.push({
+            ...(includeDetails && { details: noteDetails(booking) }),
             singleAssignment: booking.roomStays.length === 1 && getRoomStayRoomIds(stay).length === 1,
             move,
             name: booking.name,
@@ -2844,6 +2895,7 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
             status: booking.status,
             isUnpaid,
           });
+          includeDetails = false;
         });
       });
     });
