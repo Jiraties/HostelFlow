@@ -65,7 +65,6 @@ const RecentMovesPopover = ({
         aria-haspopup="dialog"
         onClick={() => setOpen((current) => !current)}
       >
-        <span className="recentMoves__dot" aria-hidden="true" />
         <i className="bx bx-arrow-right-left recentMoves__swapIcon" aria-hidden="true" />
         <span>เพิ่งย้าย</span>
         <span className="recentMoves__count">{moves.length}</span>
