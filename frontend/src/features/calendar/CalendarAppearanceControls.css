@@ -15,8 +15,8 @@
 }
 
 .calendarAppearance--popover {
-  gap: 0.9rem;
-  width: min(19.5rem, calc(100vw - 2rem));
+  gap: 1.05rem;
+  width: min(20.5rem, calc(100vw - 2rem));
 }
 
 .calendarAppearance__row {
