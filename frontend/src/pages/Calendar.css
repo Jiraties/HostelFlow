@@ -233,7 +233,7 @@
 .calendar__monthSelector {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.55rem;
 }
 
 .calendar__monthPicker {
@@ -252,22 +252,28 @@
 }
 
 .calendar__monthNavButton {
-  border-radius: 1rem;
-  box-shadow: var(--main-shadow);
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 0.7rem;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
   color: var(--primary-color);
   justify-content: center;
-  padding: 0.5rem;
-  transition-duration: 0.1s;
+  padding: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
 
 .calendar__monthNavButton:hover {
-  transform: scale(1.1);
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.13);
+  transform: scale(1.04);
 }
 
 .calendar__monthPickerTrigger {
-  border-radius: 0.5rem;
+  border-radius: 0.55rem;
   gap: 0.35rem;
-  padding: 0.2rem 0.35rem;
+  padding: 0.2rem 0.45rem;
 }
 
 .calendar__appearancePicker {
@@ -276,22 +282,52 @@
   align-items: center;
 }
 
-.calendar__densitySelector {
-  border: 0;
+.calendar__toolButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  padding: 0 0.7rem;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 0.6rem;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  color: #374151;
   cursor: pointer;
   font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.calendar__densitySelector--open {
-  background: #51d1dc20;
+.calendar__toolButton:hover {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #111827;
+}
+
+.calendar__toolButton.is-open {
+  background: #51d1dc14;
+  border-color: rgba(81, 209, 220, 0.45);
+  color: #0e7c86;
+}
+
+.calendar__toolButton:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.calendar__toolButton i {
+  font-size: 0.98rem;
   color: var(--primary-color);
 }
 
 .calendar__appearancePanel {
   position: absolute;
-  top: calc(100% + 0.55rem);
-  left: 0;
-  z-index: 20;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 25;
   background: #fff;
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 1rem;
@@ -618,7 +654,7 @@
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.5rem;
 }
 
 .calendar__refreshIndicator {

@@ -2002,49 +2002,6 @@ const Calendar = () => {
             >
               <i className="bx bx-caret-right" aria-hidden="true" />
             </button>
-            <span className="calendar__appearancePicker" ref={appearancePickerRef}>
-              <button
-                className={`calendar__densitySelector home__action home__actionIconOnly${
-                  isAppearanceOpen ? " calendar__densitySelector--open" : ""
-                }`}
-                type="button"
-                aria-label="ตั้งค่าการแสดงผลปฏิทิน"
-                title="ตั้งค่าการแสดงผลปฏิทิน"
-                aria-expanded={isAppearanceOpen}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setIsMonthPickerOpen(false);
-                  setIsAppearanceOpen((isOpen) => !isOpen);
-                }}
-              >
-                <i className="bx bx-slider-alt" aria-hidden="true" />
-              </button>
-              <MotionDropdown open={isAppearanceOpen} origin="top-left">
-                <div
-                  role="dialog"
-                  aria-label="การแสดงผลปฏิทิน"
-                  className="calendar__appearancePanel"
-                >
-                  <div className="calendar__appearanceHeader">
-                    <i className="bx bx-calendar" aria-hidden="true" />
-                    <span>การแสดงผลปฏิทิน</span>
-                  </div>
-                  <CalendarAppearanceControls
-                    variant="popover"
-                    bookingPeek={calendarBookingPeek}
-                    colorMode={calendarColorMode}
-                    density={calendarDensity}
-                    onBookingPeekChange={(enabled) =>
-                      updateCalendarSetting("calendarBookingPeek", enabled)
-                    }
-                    onColorModeChange={(mode: CalendarColorMode) =>
-                      updateCalendarSetting("calendarColorMode", mode)
-                    }
-                    onDensityChange={updateCalendarDensity}
-                  />
-                </div>
-              </MotionDropdown>
-            </span>
           </span>
         }
         lastUpdated={lastUpdated}
@@ -2088,6 +2045,49 @@ const Calendar = () => {
             onClear={clearMoves}
             onSelectBooking={focusMovedBooking}
           />
+          <span className="calendar__appearancePicker" ref={appearancePickerRef}>
+            <button
+              className={`calendar__toolButton${
+                isAppearanceOpen ? " is-open" : ""
+              }`}
+              type="button"
+              aria-label="ตั้งค่าการแสดงผลปฏิทิน"
+              aria-expanded={isAppearanceOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setIsMonthPickerOpen(false);
+                setIsAppearanceOpen((isOpen) => !isOpen);
+              }}
+            >
+              <i className="bx bx-slider-alt" aria-hidden="true" />
+              <span>มุมมอง</span>
+            </button>
+            <MotionDropdown open={isAppearanceOpen} origin="top-right">
+              <div
+                role="dialog"
+                aria-label="การแสดงผลปฏิทิน"
+                className="calendar__appearancePanel"
+              >
+                <div className="calendar__appearanceHeader">
+                  <i className="bx bx-calendar" aria-hidden="true" />
+                  <span>การแสดงผลปฏิทิน</span>
+                </div>
+                <CalendarAppearanceControls
+                  variant="popover"
+                  bookingPeek={calendarBookingPeek}
+                  colorMode={calendarColorMode}
+                  density={calendarDensity}
+                  onBookingPeekChange={(enabled) =>
+                    updateCalendarSetting("calendarBookingPeek", enabled)
+                  }
+                  onColorModeChange={(mode: CalendarColorMode) =>
+                    updateCalendarSetting("calendarColorMode", mode)
+                  }
+                  onDensityChange={updateCalendarDensity}
+                />
+              </div>
+            </MotionDropdown>
+          </span>
         </div>
       </div>
 
