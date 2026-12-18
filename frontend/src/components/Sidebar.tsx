@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import Logo from "./Logo";
-import { AppModal, ModalHeader } from "./modal/AppModal";
+import { AppModal, ModalHeader, ModalRoot } from "./modal/AppModal";
+import ConfirmationModal from "./ConfirmationModal";
 import "./Sidebar.css";
 import { useAuth } from "../context/AuthContext";
 import { useCommandPalette } from "../context/commandPalette";
@@ -26,6 +27,7 @@ const Sidebar = () => {
   const { openPalette } = useCommandPalette();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [reviewQueueCount, setReviewQueueCount] = useState(0);
   const [bookingReviewCount, setBookingReviewCount] = useState(0);
@@ -206,6 +208,7 @@ const Sidebar = () => {
   const handleLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
+    setIsLogoutConfirmOpen(false);
     setIsMoreOpen(false);
     try {
       await axios.post(
@@ -343,7 +346,7 @@ const Sidebar = () => {
             title="ออกจากระบบ"
             aria-label="ออกจากระบบ"
             disabled={loggingOut}
-            onClick={() => void handleLogout()}
+            onClick={() => setIsLogoutConfirmOpen(true)}
           >
             <span className="sidebar__settingsIcon" aria-hidden="true">
               <i className="bx bx-arrow-out-right-square-half" />
@@ -451,13 +454,34 @@ const Sidebar = () => {
             className="mobileMore__item mobileMore__item--logout"
             type="button"
             disabled={loggingOut}
-            onClick={() => void handleLogout()}
+            onClick={() => {
+              setIsMoreOpen(false);
+              setIsLogoutConfirmOpen(true);
+            }}
           >
             <i className="bx bx-arrow-out-right-square-half" aria-hidden="true" />
             <span>{loggingOut ? "กำลังออก..." : "ออกจากระบบ"}</span>
           </button>
         </div>
       </AppModal>
+
+      <ModalRoot
+        open={isLogoutConfirmOpen}
+        onClose={() => {
+          if (!loggingOut) setIsLogoutConfirmOpen(false);
+        }}
+      >
+        <ConfirmationModal
+          variant="custom"
+          destructive
+          title="ออกจากระบบใช่ไหม?"
+          description="คุณจะต้องเข้าสู่ระบบใหม่อีกครั้งเพื่อใช้งาน HostelFlow"
+          confirmText="ออกจากระบบ"
+          confirmIcon="bx-arrow-out-right-square-half"
+          onClose={() => setIsLogoutConfirmOpen(false)}
+          onConfirm={() => void handleLogout()}
+        />
+      </ModalRoot>
     </div>
   );
 };
