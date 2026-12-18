@@ -1,0 +1,218 @@
+.recentMoves {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.recentMoves__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.05rem;
+  border: 0;
+  border-radius: 2rem;
+  background-color: var(--background);
+  box-shadow: var(--light-shadow);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.25;
+  transition: box-shadow 150ms ease, background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.recentMoves__trigger:hover {
+  box-shadow: var(--main-shadow);
+  transform: scale(1.02);
+}
+
+.recentMoves__trigger.is-open {
+  background-color: var(--primary-color);
+  box-shadow: var(--main-shadow);
+  color: #fff;
+}
+
+.recentMoves__trigger:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.recentMoves__swapIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(90deg);
+}
+
+.recentMoves__trigger i {
+  font-size: 1.05rem;
+  color: #9ca3af;
+  transition: color 150ms ease;
+}
+
+.recentMoves__trigger.is-highlighted i {
+  color: var(--primary-color);
+}
+
+.recentMoves__trigger.is-open i {
+  color: #fff;
+}
+
+.recentMoves__count {
+  color: #6b7280;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.recentMoves__trigger.is-open .recentMoves__count {
+  color: #fff;
+}
+
+.recentMoves__panel {
+  position: absolute;
+  top: calc(100% + 0.65rem);
+  right: 0;
+  z-index: 25;
+  width: min(20.5rem, calc(100vw - 2rem));
+  padding: 1.3rem 1.4rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--background);
+  box-shadow: var(--main-shadow);
+  font-variant-numeric: tabular-nums;
+}
+
+.recentMoves__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.recentMoves__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.recentMoves__title i {
+  color: var(--primary-color);
+  font-size: 1.15rem;
+}
+
+.recentMoves__clear {
+  border: 0;
+  background: transparent;
+  padding: 0.15rem 0.35rem;
+  border-radius: 0.4rem;
+  color: #6b7280;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.recentMoves__clear:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.recentMoves__list {
+  list-style: none;
+  margin-top: 0.25rem;
+  max-height: 15rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  scrollbar-width: thin;
+  scrollbar-color: #e2e8f0 transparent;
+}
+
+.recentMoves__item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: background-color 140ms ease;
+}
+
+.recentMoves__item:hover {
+  background: #f6f8fa;
+}
+
+.recentMoves__item:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}
+
+.recentMoves__itemTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.recentMoves__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111827;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.recentMoves__time {
+  flex: 0 0 auto;
+  color: #9ca3af;
+  font-size: 0.74rem;
+}
+
+.recentMoves__route {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: #6b7280;
+}
+
+.recentMoves__route i {
+  color: #9ca3af;
+  font-size: 0.9rem;
+}
+
+.recentMoves__from {
+  color: #6b7280;
+}
+
+.recentMoves__to {
+  color: #1f2937;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .recentMoves {
+    margin-left: 0;
+  }
+
+  .recentMoves__panel {
+    left: 0;
+    right: auto;
+  }
+}

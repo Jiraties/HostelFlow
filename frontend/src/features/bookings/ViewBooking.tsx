@@ -1,3 +1,5 @@
+import PlanningNote, { type NoteDetails } from "./PlanningNote";
+import { updateBookingNoteOrPin } from "./bookingNoteApi";
 import { ModalRoot, ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { bangkokStayDate } from "../../helpers/checkoutNights";
 import { CorrectionRequestDialog } from "../finance/CorrectionRequests";
@@ -29,7 +31,8 @@ import CorrectBookingStatus from "./CorrectBookingStatus.tsx";
 import ClosedRoomAvailability from "./ClosedRoomAvailability.tsx";
 import ReceiveRoomPayment from "./ReceiveRoomPayment.tsx";
 
-import { Fragment, useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef, useImperativeHandle } from "react";
+import { useNavigate } from "react-router";
 import { API_URL } from "../../config/api.ts";
 import { bookingDetailsPath, bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { platformMap } from "../../helpers/maps.ts";
@@ -156,7 +159,10 @@ const guestNameLines = (name: string) => {
   return [...parts.slice(0, 2), parts.slice(2).join(" ")];
 };
 
+type NoteSaveResult = "saved" | "conflict" | "failed";
+
 const ViewBooking = ({
+  dismissRef,
   booking,
   bookingId,
   onClose,
@@ -166,6 +172,7 @@ const ViewBooking = ({
   initialAction,
   onInitialActionConsumed,
 }: {
+  dismissRef: React.Ref<() => void>;
   booking: booking | null;
   bookingId?: string;
   onClose?: () => void;
@@ -175,6 +182,7 @@ const ViewBooking = ({
   initialAction?: "addTransaction";
   onInitialActionConsumed?: () => void;
 }) => {
+  const navigate = useNavigate();
   const [data, setData] = useState<booking | null>(
     booking ? formatBookingDates(booking) : null,
   );
@@ -240,6 +248,8 @@ const ViewBooking = ({
   const [noteIsEditing, setNoteIsEditing] = useState(false);
   const [noteDraft, setNoteDraft] = useState(booking?.note || "");
   const [noteSaving, setNoteSaving] = useState(false);
+  const [noteConflict, setNoteConflict] = useState<{ draft: string; latest: NoteDetails } | null>(null);
+  const pendingNote = useRef<Promise<NoteSaveResult> | null>(null);
   const [pdfExporting, setPdfExporting] = useState(false);
   const [pinSaving, setPinSaving] = useState(false);
   const [pendingUnsavedClose, setPendingUnsavedClose] = useState<
@@ -525,6 +535,59 @@ const ViewBooking = ({
     };
   }, [data, highlightTransactionId]);
 
+  const updateBooking = (updatedBooking: booking) => {
+    const formattedBooking = formatBookingDates(updatedBooking);
+
+    setData(formattedBooking);
+    setNoteDraft(formattedBooking.note || "");
+    onUpdated?.(formattedBooking);
+  };
+
+  // Backdrop clicks blur the editor before requesting dismissal. Share the
+  // same write so a late 409 can still present both versions of the note.
+  const saveNoteHandler = (): Promise<NoteSaveResult> => {
+    if (pendingNote.current) return pendingNote.current;
+    if (!data || !noteIsEditing || noteDraft === (data.note || "")) {
+      setNoteIsEditing(false);
+      return Promise.resolve("saved");
+    }
+    setNoteSaving(true);
+    pendingNote.current = updateBookingNoteOrPin(data.bookingId, {
+      note: noteDraft, expectedNote: data.note || "",
+    }).then(response => {
+      updateBooking(response.data.booking);
+      setNoteIsEditing(false);
+      return "saved" as const;
+    }).catch((error: unknown) => {
+      const response = axios.isAxiosError(error) ? error.response : undefined;
+      const latest: NoteDetails | undefined = response?.data?.latest;
+      if (response?.status === 409 && latest) {
+        setNoteIsEditing(false);
+        updateBooking({ ...data, ...latest });
+        if (latest.note === noteDraft) return "saved" as const;
+        setNoteConflict({ draft: noteDraft, latest });
+        return "conflict" as const;
+      }
+      toast.error(response?.data?.message || "เกิดข้อผิดพลาดในการบันทึก Note");
+      return "failed" as const;
+    }).finally(() => {
+      pendingNote.current = null;
+      setNoteSaving(false);
+    });
+    return pendingNote.current;
+  };
+
+  const requestClose = (close: () => void) => {
+    if (noteConflict) return;
+    if (!noteIsEditing && !pendingNote.current) return close();
+    void saveNoteHandler().then(result => {
+      if (result === "saved") close();
+      if (result === "failed") setPendingUnsavedClose(() => close);
+    });
+  };
+  const dismiss = () => requestClose(() => onClose?.());
+  useImperativeHandle(dismissRef, () => dismiss);
+
   if (!loading && loadError && !data) {
     return (
       <ModalSurface layout="block" onClose={onClose} className="viewBooking__loadError">
@@ -545,7 +608,7 @@ const ViewBooking = ({
     return (
       <ModalSurface layout="block" className="viewBooking">
         <div className="viewBooking__top">
-          {onClose && <ModalCloseButton onClick={onClose} />}
+          {onClose && <ModalCloseButton onClick={dismiss} />}
           <ModalHeading className="viewBooking__name">
             <Skeleton height={28} width={180} />
             <Skeleton height={28} width={120} />
@@ -1446,39 +1509,6 @@ const ViewBooking = ({
     );
   };
 
-  const updateBooking = (updatedBooking: booking) => {
-    const formattedBooking = formatBookingDates(updatedBooking);
-
-    setData(formattedBooking);
-    setNoteDraft(formattedBooking.note || "");
-    onUpdated?.(formattedBooking);
-  };
-
-  const saveNoteHandler = async () => {
-    if (noteSaving || noteDraft === (data.note || "")) {
-      setNoteIsEditing(false);
-      return;
-    }
-
-    setNoteSaving(true);
-
-    try {
-      const response = await axios.patch(
-        `${API_URL}/bookings/updateBookingNote/${bookingIdSegment(data.bookingId)}`,
-        { note: noteDraft },
-        { withCredentials: true },
-      );
-
-      if (response.data.booking) {
-        updateBooking(response.data.booking);
-      }
-
-      setNoteIsEditing(false);
-    } finally {
-      setNoteSaving(false);
-    }
-  };
-
   const printBookingSummaryHandler = async () => {
     if (pdfExporting) return;
 
@@ -1511,21 +1541,23 @@ const ViewBooking = ({
   };
 
   const togglePinHandler = async () => {
-    if (pinSaving) return;
-
-    const nextPinned = !data.pinned;
+    if (pinSaving || noteConflict) return;
     setPinSaving(true);
-
     try {
-      const response = await axios.patch(
-        `${API_URL}/bookings/pinBooking/${bookingIdSegment(data.bookingId)}`,
-        { pinned: nextPinned },
-        { withCredentials: true },
-      );
-
-      if (response.data.booking) {
-        updateBooking(response.data.booking);
-      }
+      // Clicking Pin blurs the editor. Resolve that write first so its 409
+      // snapshot cannot replace a newer pin or discard the outstanding draft.
+      if (pendingNote.current && (await pendingNote.current) !== "saved") return;
+      const response = await toast.promise(
+        updateBookingNoteOrPin(data.bookingId, {
+          pinned: !data.pinned, expectedPinned: Boolean(data.pinned),
+        }),
+        {
+          loading: data.pinned ? "กำลังยกเลิกปัก Booking..." : "กำลังปัก Booking...",
+          success: data.pinned ? "ยกเลิกปัก Booking แล้ว" : "ปัก Booking แล้ว",
+          error: (err) => err.response?.data?.message || "เกิดข้อผิดพลาดในการปัก Booking",
+        },
+      ).catch(() => null);
+      if (response?.data.booking) updateBooking(response.data.booking);
     } finally {
       setPinSaving(false);
     }
@@ -1533,6 +1565,14 @@ const ViewBooking = ({
 
   return (
     <>
+      {noteConflict && (
+        <PlanningNote
+          target={{ name: data.name, bookingId: data.bookingId, details: noteConflict.latest }}
+          conflictDraft={noteConflict.draft}
+          onClose={() => setNoteConflict(null)}
+          onChange={(_, details) => updateBooking({ ...data, ...details })}
+        />
+      )}
       <CorrectionRequestDialog
         selected={selectedCorrectionRequest}
         admin={Boolean(user?.admin)}
@@ -1924,7 +1964,7 @@ const ViewBooking = ({
           {searchAnnouncement}
         </p>
         <div className="viewBooking__top">
-          {onClose && <ModalCloseButton onClick={onClose} />}
+          {onClose && <ModalCloseButton onClick={dismiss} />}
           <ModalHeading className="viewBooking__name">
             {guestNameLines(data.name).map((line, index) => (
               <span key={`${line}-${index}`}>
@@ -2017,16 +2057,12 @@ const ViewBooking = ({
                     className="boxInput viewBooking__noteTextArea"
                     value={noteDraft}
                     placeholder="เพิ่ม Note สำหรับ booking นี้"
-                    disabled={noteSaving}
+                    readOnly={noteSaving}
                     onChange={(event) => setNoteDraft(event.target.value)}
                     onClick={(event) => event.stopPropagation()}
                     onBlur={() => {
-                      saveNoteHandler().catch((err) =>
-                        toast.error(
-                          err.response?.data?.message ||
-                            "เกิดข้อผิดพลาดในการบันทึก Note",
-                        ),
-                      );
+                      // Opening the discard prompt also moves focus off the draft.
+                      if (!pendingUnsavedClose) void saveNoteHandler();
                     }}
                   />
                 ) : (
@@ -2471,6 +2507,38 @@ const ViewBooking = ({
                       <i className="bx bx-edit" />
                       แก้ไข
                     </button>
+                    <button
+                      type="button"
+                      disabled={
+                        Boolean(data.voided) ||
+                        data.status === "cancelled" ||
+                        data.status === "noShow"
+                      }
+                      title={
+                        data.voided ||
+                        data.status === "cancelled" ||
+                        data.status === "noShow"
+                          ? "การจองที่ยกเลิก / No-show / void ไม่แสดงในปฏิทิน"
+                          : undefined
+                      }
+                      onClick={() => {
+                        const firstStayDate =
+                          data.roomStays?.[0]?.from ?? data.checkIn;
+                        const calendarDateKey = bangkokStayDate(firstStayDate);
+                        const params = new URLSearchParams({
+                          booking: data.bookingId,
+                          date: calendarDateKey,
+                        });
+                        setMoreActionsIsOpen(false);
+                        requestClose(() => {
+                          onClose?.();
+                          navigate(`/calendar?${params.toString()}`);
+                        });
+                      }}
+                    >
+                      <i className="bx bx-calendar" />
+                      แสดงในปฏิทิน
+                    </button>
                     {!data.voided &&
                       (data.status === "booked" ||
                         data.status === "checkedIn") && (
@@ -2492,17 +2560,7 @@ const ViewBooking = ({
                       disabled={pinSaving}
                       onClick={() => {
                         setMoreActionsIsOpen(false);
-                        toast.promise(togglePinHandler(), {
-                          loading: data.pinned
-                            ? "กำลังยกเลิกปัก Booking..."
-                            : "กำลังปัก Booking...",
-                          success: data.pinned
-                            ? "ยกเลิกปัก Booking แล้ว"
-                            : "ปัก Booking แล้ว",
-                          error: (err) =>
-                            err.response?.data?.message ||
-                            "เกิดข้อผิดพลาดในการปัก Booking",
-                        });
+                        void togglePinHandler();
                       }}
                     >
                       <i
@@ -2778,19 +2836,7 @@ const ViewBooking = ({
               ariaLabel={data.pinned ? "ยกเลิกปัก Booking" : "ปัก Booking"}
               loading={pinSaving}
               loadingLabel={data.pinned ? "กำลังยกเลิกปัก Booking..." : "กำลังปัก Booking..."}
-              onClick={() =>
-                toast.promise(togglePinHandler(), {
-                  loading: data.pinned
-                    ? "กำลังยกเลิกปัก Booking..."
-                    : "กำลังปัก Booking...",
-                  success: data.pinned
-                    ? "ยกเลิกปัก Booking แล้ว"
-                    : "ปัก Booking แล้ว",
-                  error: (err) =>
-                    err.response?.data?.message ||
-                    "เกิดข้อผิดพลาดในการปัก Booking",
-                })
-              }
+              onClick={() => void togglePinHandler()}
             />
             {pdfExporting && (
               <BouncyLoader
@@ -2856,4 +2902,17 @@ const ViewBooking = ({
   );
 };
 
-export default ViewBooking;
+type ViewBookingModalProps = Omit<React.ComponentProps<typeof ViewBooking>, "dismissRef"> & {
+  open: boolean;
+};
+
+const ViewBookingModal = ({ open, ...props }: ViewBookingModalProps) => {
+  const dismissRef = useRef<() => void>(null);
+  return (
+    <ModalRoot open={open} onClose={() => dismissRef.current?.()}>
+      <ViewBooking {...props} dismissRef={dismissRef} />
+    </ModalRoot>
+  );
+};
+
+export default ViewBookingModal;

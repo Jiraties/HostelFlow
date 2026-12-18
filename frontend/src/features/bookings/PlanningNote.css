@@ -1,0 +1,105 @@
+/* Render the note corner inside the bar so it clips cleanly to the exact border-radius. */
+.timeline .timeline__bookedRoomItem[data-has-note="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 13px;
+  height: 13px;
+  background: #ffcb2b;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  pointer-events: none;
+  transition: background-color 140ms ease;
+}
+/* Sibling grid item keeps the note corner click target separate from bar drag/click. */
+.timeline .timelineNote {
+  place-self: start end;
+  position: relative;
+  z-index: 3;
+  display: block;
+  background: transparent;
+  border: 0;
+  border-top-right-radius: 0.5rem;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .timeline .timeline__bookedRoomItem[data-has-note="true"]:has(+ .timelineNote:hover)::after {
+    background: #ffe066;
+  }
+}
+.timeline .timelineNote:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.timeline[data-notes-disabled] .timelineNote {
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline .timeline__bookedRoomItem[data-has-note="true"]::after { transition: none; }
+}
+.planningNotePaper.MuiPaper-root {
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--background);
+  box-shadow: var(--main-shadow);
+  width: min(19.5rem, calc(100vw - 1.5rem));
+}
+.planningNotePaper .planningNote {
+  width: 100%;
+  padding: 1rem 1.1rem;
+  box-shadow: none;
+  max-height: calc(100dvh - 2rem);
+}
+.planningNote.appModal { gap: .75rem; overflow-wrap: anywhere; }
+.planningNote .appModal__title { font-size: 1rem; line-height: 1.3; }
+.planningNote__title {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.planningNote__icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: #ffbf00;
+  flex: none;
+}
+.planningNote__meta { font-size: .78rem; color: #7c828d; line-height: 1.4; }
+.planningNote .appModal__header + .planningNote__meta { margin-top: -.45rem; }
+.planningNote textarea.boxInput {
+  width: 100%;
+  background-color: var(--background);
+  resize: vertical;
+  min-height: 5.5rem;
+  font: inherit;
+  font-size: .86rem;
+  line-height: 1.5;
+  border: 0;
+  border-radius: .85rem;
+  padding: .75rem .85rem;
+  box-shadow: var(--light-shadow);
+  transition: box-shadow 140ms ease;
+}
+.planningNote textarea.boxInput:focus {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+  box-shadow: var(--main-shadow);
+}
+.planningNote__actions { display: flex; gap: .4rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.planningNote__actions .home__action { padding: .42rem .75rem; width: auto; font-size: .83rem; }
+.planningNote__actions .home__action i { display: none; }
+.planningNote__conflict button {
+  font: inherit;
+  font-size: .83rem;
+  color: #4b5563;
+  border: 0;
+  padding: .3rem 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  gap: .28rem;
+  align-items: center;
+}
+.planningNote__conflict { background: #fff9e5; border-radius: .75rem; padding: .8rem; }
+.planningNote__conflict p { white-space: pre-wrap; }
+.planningNote__conflict button { text-decoration: underline; margin-right: .75rem; }

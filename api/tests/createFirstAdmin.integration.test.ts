@@ -53,7 +53,8 @@ test("first admin can authenticate with bcrypt and receives normal application d
   assert.equal(user.active, true);
   assert.equal(user.name, input.name);
   assert.equal(user.profilePictureUrl, "/uploads/default.jpg");
-  assert.equal(user.settings.calendarColorMode, "status");
+  assert.equal(user.settings.calendarColorMode, "source");
+  assert.equal(user.settings.calendarBookingPeek, true);
   assert.notEqual(user.password, input.password);
   assert.equal(await bcrypt.compare(input.password, user.password), true);
 });

@@ -31,6 +31,7 @@ export const CommandPaletteProvider = ({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<PaletteMode>("search");
+  const [bookingCreationVersion, setBookingCreationVersion] = useState(0);
   const [addBookingOpen, setAddBookingOpen] = useState(false);
   const [standaloneSaleOpen, setStandaloneSaleOpen] = useState(false);
 
@@ -84,7 +85,12 @@ export const CommandPaletteProvider = ({
   }, []);
 
   const handleBookingCreated = useCallback(
-    (createdBooking: booking) => {
+    (createdBooking: booking, options?: { keepOpen?: boolean }) => {
+      if (options?.keepOpen) {
+        // No navigation to trigger a read on the mounted calendar.
+        setBookingCreationVersion(version => version + 1);
+        return;
+      }
       setAddBookingOpen(false);
       navigate(
         resolveSearchDestination({
@@ -97,7 +103,7 @@ export const CommandPaletteProvider = ({
   );
 
   return (
-    <CommandPaletteContext.Provider value={{ openPalette, closePalette }}>
+    <CommandPaletteContext.Provider value={{ openPalette, closePalette, bookingCreationVersion }}>
       {children}
       <Suspense fallback={null}>
         {open && (

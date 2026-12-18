@@ -61,9 +61,45 @@
   grid-template-columns: 1fr 1fr;
 }
 
-.addBooking__submit {
+.addBooking__actions {
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.addBooking__submit,
+.addBooking__submitSecondary {
   width: fit-content;
-  margin-left: auto;
+}
+
+.addBooking--reopen-out {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.97);
+  transition: opacity 130ms ease-in, transform 130ms ease-in;
+  pointer-events: none;
+}
+
+.addBooking--reopen-in {
+  animation: addBookingReopenIn 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes addBookingReopenIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .addBooking--reopen-out,
+  .addBooking--reopen-in {
+    animation: none;
+    transition: none;
+  }
 }
 
 .addBooking__advanceWrap {
@@ -207,8 +243,10 @@
     margin-bottom: 1.25rem;
   }
 
-  .addBooking__submit {
+  .addBooking__submit,
+  .addBooking__submitSecondary {
     width: 100%;
+    justify-content: center;
   }
 }
 

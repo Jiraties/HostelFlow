@@ -12,6 +12,7 @@ import { type MultiValue, type SingleValue } from "react-select";
 import { useAuth } from "../../context/AuthContext";
 import toast from "react-hot-toast";
 import axios from "axios";
+import { invalidateCalendarQueries } from "../../helpers/queryCache";
 import { API_URL } from "../../config/api";
 import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { customStyles } from "../../helpers/selectStyling";
@@ -100,7 +101,10 @@ const AddBooking = ({
 }: {
   mode?: "add" | "edit";
   editModeBooking?: booking;
-  appendToBookings?: (booking: booking) => void;
+  appendToBookings?: (
+    booking: booking,
+    options?: { keepOpen?: boolean },
+  ) => void;
   onUpdated?: (booking: booking) => void;
   onClose?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
@@ -120,7 +124,20 @@ const AddBooking = ({
         (segment) => segment.kind === "extension",
       ),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<
+    "save" | "saveAndAdd" | null
+  >(null);
+  const [reopenStage, setReopenStage] = useState<"idle" | "out" | "in">("idle");
+  const reopenTimersRef = useRef<number[]>([]);
+  const submitting = submittingAction !== null;
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      reopenTimersRef.current.forEach((id) => window.clearTimeout(id));
+      reopenTimersRef.current = [];
+    };
+  }, []);
   const [occupiedRoomIds, setOccupiedRoomIds] = useState<string[]>([]);
   const [availabilityStatus, setAvailabilityStatus] =
     useState<AvailabilityStatus>("idle");
@@ -183,6 +200,8 @@ const AddBooking = ({
     user?.username,
   ]);
   const [formData, setFormData] = useState<BookingFormData>(initialFormData);
+  const [dirtyBaseline, setDirtyBaseline] =
+    useState<BookingFormData>(initialFormData);
   const generatedWalkInBookingIdRef = useRef(
     initialFormData.platformId === "WALK" ? initialFormData.bookingId : "",
   );
@@ -221,12 +240,12 @@ const AddBooking = ({
 
   useEffect(() => {
     onDirtyChange?.(
-      JSON.stringify(formData) !== JSON.stringify(initialFormData) ||
+      JSON.stringify(formData) !== JSON.stringify(dirtyBaseline) ||
         advancePaymentEnabled,
     );
 
     return () => onDirtyChange?.(false);
-  }, [advancePaymentEnabled, formData, initialFormData, onDirtyChange]);
+  }, [advancePaymentEnabled, dirtyBaseline, formData, onDirtyChange]);
 
   const roomAvailabilityReady =
     !isEditMode &&
@@ -707,9 +726,9 @@ const AddBooking = ({
     </div>
   );
 
-  const submitHandler = async () => {
+  const submitHandler = async (keepOpen = false) => {
     if (submitting) return;
-    setSubmitting(true);
+    setSubmittingAction(keepOpen ? "saveAndAdd" : "save");
 
     try {
       const nextErrors = validateForm();
@@ -724,6 +743,7 @@ const AddBooking = ({
           `${API_URL}/bookings/editBooking/${bookingIdSegment(editModeBooking.bookingId)}`,
           {
             expectedRevision: editModeBooking.revision,
+            expectedNote: editModeBooking.note || "",
             booking: {
               name: formData.name,
               checkIn: formData.checkIn,
@@ -777,31 +797,115 @@ const AddBooking = ({
           throw err;
         });
 
-      if (appendToBookings) appendToBookings(response.data.booking);
-      setFormData({
+      const retainedPlatform: PlatformId | "" = keepOpen
+        ? formData.platformId
+        : "";
+      const nextWalkInId =
+        keepOpen && retainedPlatform === "WALK" ? generateWalkInBookingId() : "";
+      generatedWalkInBookingIdRef.current = nextWalkInId;
+
+      const nextPaymentMethod: BookingFormData["paymentMethod"] =
+        retainedPlatform === "BOOK" || retainedPlatform === "TRAV"
+          ? "OTA"
+          : retainedPlatform === "HOST"
+            ? "Unpaid"
+            : "";
+
+      const resetFormData: BookingFormData = {
         name: "",
         checkIn: "",
         checkOut: "",
-        platformId: "",
+        platformId: retainedPlatform,
         roomIds: [],
         price: "",
-        paymentMethod: "",
-        bookingId: "",
+        paymentMethod: nextPaymentMethod,
+        bookingId: nextWalkInId,
         staffUsername: user?.username || "",
         note: "",
-      });
-      setAdvancePaymentEnabled(false);
-      setAdvancePaymentCalculationMode("percentage");
-      setAdvancePaymentPercentage("100");
-      setAdvancePaymentAmountInput("");
-      setNights("");
+      };
+
+      const created = response.data.booking;
+      invalidateCalendarQueries({ from: created.checkIn, to: created.checkOut });
+      appendToBookings?.(created, { keepOpen });
+
+      const applyReset = () => {
+        setFormData(resetFormData);
+        setDirtyBaseline(resetFormData);
+        setFormErrors({});
+        setOccupiedRoomIds([]);
+        setAvailabilityStatus("idle");
+        setAvailabilityRangeKey("");
+        setAdvancePaymentEnabled(false);
+        setAdvancePaymentCalculationMode("percentage");
+        setAdvancePaymentPercentage("100");
+        setAdvancePaymentAmountInput("");
+        setNights("");
+      };
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (keepOpen && !prefersReducedMotion) {
+        reopenTimersRef.current.forEach((id) => window.clearTimeout(id));
+        reopenTimersRef.current = [];
+        setReopenStage("out");
+        const swapTimer = window.setTimeout(() => {
+          applyReset();
+          setReopenStage("in");
+          requestAnimationFrame(() => nameInputRef.current?.focus());
+          const doneTimer = window.setTimeout(() => {
+            setReopenStage("idle");
+          }, 220);
+          reopenTimersRef.current.push(doneTimer);
+        }, 140);
+        reopenTimersRef.current.push(swapTimer);
+      } else {
+        applyReset();
+        if (keepOpen) {
+          requestAnimationFrame(() => nameInputRef.current?.focus());
+        }
+      }
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
   };
 
+  const triggerSubmit = (keepOpen = false) => {
+    const guestName = formData.name;
+    toast.promise(submitHandler(keepOpen), {
+      loading: isEditMode
+        ? `กำลังแก้ไขการจองของ ${guestName}`
+        : `กำลังบันทึกการจองของ ${guestName}`,
+      success: isEditMode
+        ? `การจองของ ${guestName} ถูกแก้ไขเรียบร้อยแล้ว`
+        : keepOpen
+          ? `เพิ่มการจองของ ${guestName} แล้ว พร้อมเพิ่มรายการถัดไป`
+          : `การจองของ ${guestName} ถูกเพิ่มเรียบร้อยแล้ว`,
+      error: (err) => {
+        if (err.response?.status === 409) {
+          return err.response.data.message;
+        }
+        return (
+          err.response?.data?.message ||
+          err.message ||
+          (isEditMode
+            ? "เกิดข้อผิดพลาดในการแก้ไขการจอง"
+            : "เกิดข้อผิดพลาดในการเพิ่มการจอง")
+        );
+      },
+    });
+  };
+
   return (
-    <ModalSurface as="form" spacing="relaxed" onClose={onClose}>
+    <ModalSurface
+      as="form"
+      spacing="relaxed"
+      onClose={onClose}
+      className={
+        reopenStage !== "idle" ? `addBooking--reopen-${reopenStage}` : undefined
+      }
+    >
       <ModalHeading className="addBooking__title">
         {mode === "add" ? "เพิ่มการจองใหม่" : "แก้ไขการจอง"}
       </ModalHeading>
@@ -834,6 +938,7 @@ const AddBooking = ({
           <label className="appModal__fieldLabel" htmlFor={`${fieldId}-name`}>ชื่อ-สกุล</label>
           <input
             id={`${fieldId}-name`}
+            ref={nameInputRef}
             type="text"
             className={`boxInput ${formErrors.name ? "boxInput--error" : ""}`}
             value={formData.name}
@@ -1240,34 +1345,25 @@ const AddBooking = ({
         />
       )}
       <ModalFooter className="addBooking__actions">
+        {!isEditMode && (
+          <ActionButton
+            text="บันทึกและเพิ่มต่อ"
+            icon="bx-list-plus"
+            disabled={submitting}
+            loading={submittingAction === "saveAndAdd"}
+            loadingLabel="กำลังบันทึกและเตรียมเพิ่มต่อ..."
+            onClick={() => triggerSubmit(true)}
+            className="addBooking__submitSecondary"
+          />
+        )}
         <ActionButton
           text={isEditMode ? "บันทึกการแก้ไข" : "เพิ่มการจอง"}
           icon={isEditMode ? "bx-edit" : "bx-plus"}
           highlight
-          loading={submitting}
+          disabled={submitting}
+          loading={submittingAction === "save"}
           loadingLabel={isEditMode ? "กำลังบันทึกการแก้ไข..." : "กำลังเพิ่มการจอง..."}
-          onClick={() =>
-            toast.promise(submitHandler(), {
-              loading: isEditMode
-                ? `กำลังแก้ไขการจองของ ${formData.name}`
-                : `กำลังบันทึกการจองของ ${formData.name}`,
-              success: isEditMode
-                ? `การจองของ ${formData.name} ถูกแก้ไขเรียบร้อยแล้ว`
-                : `การจองของ ${formData.name} ถูกเพิ่มเรียบร้อยแล้ว`,
-              error: (err) => {
-                if (err.response?.status === 409) {
-                  return err.response.data.message;
-                }
-                return (
-                  err.response?.data?.message ||
-                  err.message ||
-                  (isEditMode
-                    ? "เกิดข้อผิดพลาดในการแก้ไขการจอง"
-                    : "เกิดข้อผิดพลาดในการเพิ่มการจอง")
-                );
-              },
-            })
-          }
+          onClick={() => triggerSubmit(false)}
           className="addBooking__submit"
         />
       </ModalFooter>

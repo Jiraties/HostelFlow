@@ -10,6 +10,7 @@ export type PaletteMode =
 export type CommandPaletteContextValue = {
   openPalette: (mode?: PaletteMode) => void;
   closePalette: () => void;
+  bookingCreationVersion: number;
 };
 
 export const CommandPaletteContext =

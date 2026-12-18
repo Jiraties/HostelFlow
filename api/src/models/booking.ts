@@ -319,6 +319,8 @@ export interface booking extends Document {
   checkout?: Checkout;
   resolution?: Resolution;
   note?: string;
+  noteUpdatedAt?: Date;
+  noteUpdatedBy?: string;
   pinned?: boolean;
   voided: boolean;
   voidedAt?: Date;
@@ -689,6 +691,8 @@ const bookingSchema = new mongoose.Schema({
   platformId: { type: String },
 
   note: { type: String },
+  noteUpdatedAt: Date,
+  noteUpdatedBy: String,
   pinned: { type: Boolean, default: false },
   staffUsername: { type: String },
   bookingId: { type: String, unique: true },

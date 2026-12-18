@@ -334,7 +334,10 @@ const Home = ({ status }: { status: HomeStatus }) => {
   //     return booking;
   //   });
 
-  const appendToBookings = (booking: booking) => {
+  const appendToBookings = (
+    booking: booking,
+    options?: { keepOpen?: boolean },
+  ) => {
     const formattedBooking = formatBookingsDates([booking])[0];
 
     if (isMaster) {
@@ -346,7 +349,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
       setBookings((prev) => [...prev, formattedBooking]);
     }
 
-    setAddBookingIsOpen(false);
+    if (!options?.keepOpen) setAddBookingIsOpen(false);
   };
 
   const closeAllModals = () => {
@@ -814,20 +817,16 @@ const Home = ({ status }: { status: HomeStatus }) => {
           }}
         />
       </ModalRoot>
-      <ModalRoot
+      <ViewBooking
         open={!!viewBookingBooking}
+        booking={viewBookingBooking as booking}
+        highlightTransactionId={transactionIdQuery || undefined}
+        initialAction={searchActionQuery}
+        onInitialActionConsumed={consumeSearchAction}
         onClose={closeViewBookingModal}
-      >
-        <ViewBooking
-          booking={viewBookingBooking as booking}
-          highlightTransactionId={transactionIdQuery || undefined}
-          initialAction={searchActionQuery}
-          onInitialActionConsumed={consumeSearchAction}
-          onClose={closeViewBookingModal}
-          onUpdated={handleViewBookingUpdated}
-          removeBookingHandler={removeBookingHandler}
-        />
-      </ModalRoot>
+        onUpdated={handleViewBookingUpdated}
+        removeBookingHandler={removeBookingHandler}
+      />
       <ModalRoot
         open={confirmationModalIsOpen.isOpen}
         onClose={() =>

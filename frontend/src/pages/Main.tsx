@@ -742,8 +742,11 @@ const Main = () => {
     })
     .slice(0, 6);
 
-  const appendToBookings = () => {
-    setAddBookingIsOpen(false);
+  const appendToBookings = (
+    _created: booking,
+    options?: { keepOpen?: boolean },
+  ) => {
+    if (!options?.keepOpen) setAddBookingIsOpen(false);
     refreshDashboard().catch((err) => toast.error(getFetchErrorMessage(err)));
   };
 
