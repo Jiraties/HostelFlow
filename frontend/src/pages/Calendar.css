@@ -178,9 +178,33 @@
   outline-offset: -3px;
 }
 
-.timeline__bookedRoomItem[data-recently-moved="true"] {
-  outline: 1.5px dashed rgba(255, 255, 255, 0.82);
-  outline-offset: -3.5px;
+.timeline__movedBadge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  background-color: #ffffff36;
+  color: #fff;
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.timeline__bookedRoomItem[data-recently-moved="short"] {
+  padding-inline: 0.5rem;
+}
+
+.timeline__bookedRoomItem--unpaid[data-recently-moved="short"] {
+  padding-left: 0.85rem;
+}
+
+.timeline__bookedRoomItem[data-recently-moved="short"] .timeline__movedBadge {
+  width: auto;
+  height: auto;
+  background-color: transparent;
+  opacity: 0.9;
 }
 
 .timeline__bookedRoomItem[data-recent-pulse="true"] {

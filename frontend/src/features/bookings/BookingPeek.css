@@ -156,12 +156,21 @@
 }
 
 .bookingPeek__movedFrom {
-  padding: .05rem .4rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .22rem;
+  padding: .08rem .45rem;
   border-radius: 999px;
   background: #51d1dc18;
   color: #0e7c86;
   font-size: .74rem;
   font-weight: 500;
+}
+
+.bookingPeek__movedFrom svg {
+  width: .8rem;
+  height: .8rem;
+  color: var(--primary-color);
 }
 
 .bookingPeek__nights {

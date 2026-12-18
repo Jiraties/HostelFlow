@@ -1140,7 +1140,7 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
-            data-recently-moved={isRecentlyMoved ? "true" : undefined}
+            data-recently-moved={isRecentlyMoved ? (position.span === 1 ? "short" : "normal") : undefined}
             data-recent-pulse={isMovePulsing ? "true" : undefined}
             data-swap-display={booking.swapDisplay}
             data-move-preview={booking.swapDisplay === "changed" && booking.bookingId === swapAnchor || undefined}
@@ -1184,6 +1184,15 @@ const Calendar = () => {
               )}
               {showNightsPill && (
                 <span className="timeline__itemNights">{nights} คืน</span>
+              )}
+              {isRecentlyMoved && (
+                <span
+                  className="timeline__movedBadge"
+                  title={`ย้ายมาจาก ${movedEntry?.fromRooms}`}
+                  aria-label={`ย้ายมาจาก ${movedEntry?.fromRooms}`}
+                >
+                  <i className="bx bx-transfer-alt" aria-hidden="true" />
+                </span>
               )}
             </p>
           </div>,
