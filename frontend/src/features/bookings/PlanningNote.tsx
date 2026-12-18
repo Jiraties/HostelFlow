@@ -21,7 +21,7 @@ export type NoteDetails = {
 };
 
 export type NoteTarget = {
-  anchor: HTMLElement;
+  anchor?: HTMLElement;
   position?: { top: number; left: number };
   bookingId: string;
   name: string;
@@ -40,19 +40,20 @@ export const Attribution = ({ details }: { details: NoteDetails }) => {
 
 type Props = {
   target: NoteTarget;
+  conflictDraft?: string;
   onClose: () => void;
   onChange: (id: string, details: NoteDetails) => void;
 };
 
-const PlanningNote = ({ target, onClose, onChange }: Props) => {
+const PlanningNote = ({ target, conflictDraft, onClose, onChange }: Props) => {
   const mobile = useMediaQuery("(max-width:760px)");
   const [open, setOpen] = useState(true);
   const [saved, setSaved] = useState(target.details);
-  const [draft, setDraft] = useState(saved.note);
+  const [draft, setDraft] = useState(conflictDraft ?? saved.note);
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState("");
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState(conflictDraft !== undefined);
   const dirty = draft !== saved.note;
 
   const dismiss = () => {
@@ -146,7 +147,7 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
 
   return (
     <>
-      {mobile ? (
+      {mobile || !target.anchor ? (
         <ModalRoot open={open} onTransitionExited={onClose} onClose={dismiss}>{editor}</ModalRoot>
       ) : (
         <Popover

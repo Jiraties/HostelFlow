@@ -678,3 +678,71 @@ test("late avatar upload changes only the photo after a preference save", async 
   await page.locator('.settings__profilePicture[src$="/synthetic-avatar.png"]').waitFor();
   assert.equal(await slider.inputValue(), "0");
 });
+
+for (const outcome of ["retry", "accept", "discard", "success", "failure", "pin"]) {
+  test(`ViewBooking protects a note draft during dismissal and supports ${outcome}`, async t => {
+    const booking = {
+      bookingId: "Short", name: "Synthetic", status: "booked", platformId: "WALK",
+      revision: 1, nights: 1, staffUsername: "demo", note: "Early", pinned: false,
+      checkIn: "2036-04-10", checkOut: "2036-04-11",
+      roomStays: [{ from: "2036-04-10", to: "2036-04-11", roomIds: ["Demo 3"] }],
+      transactions: [],
+    };
+    const writes = [];
+    const first = delay();
+    const { page, calls } = await planning(t, (key, req) => {
+      if (key === "bookings/getBookingById/Short") return { json: booking };
+      if (key !== "bookings/updateBookingNote/Short") return;
+      writes.push(req.postDataJSON());
+      if (writes.length === 1) return first.promise;
+      return { json: { booking: { ...booking, note: "Merged" } } };
+    });
+    await page.locator('[data-booking-id="Short"]').click();
+    await page.locator(".viewBooking__note").click();
+    const inline = page.locator(".viewBooking__noteTextArea");
+    await inline.fill("My draft");
+    const started = page.waitForRequest(req => req.url().endsWith("updateBookingNote/Short"));
+    if (outcome === "retry") await page.mouse.click(5, 5);
+    else if (outcome === "pin") await page.getByRole("button", { name: "ปัก Booking", exact: true }).click();
+    else if (outcome === "accept") await inline.blur();
+    else await inline.press("Escape");
+    await started;
+    if (outcome === "failure") {
+      first.resolve({ status: 503, json: { message: "Synthetic failure" } });
+      const discard = page.getByText("ออกโดยไม่บันทึก", { exact: true });
+      await discard.waitFor();
+      assert.equal(await inline.inputValue(), "My draft");
+      await discard.click();
+      await page.locator(".viewBooking").waitFor({ state: "detached" });
+      assert.equal(writes.length, 1);
+      return;
+    }
+    if (outcome === "success") {
+      first.resolve({ json: { booking: { ...booking, note: "My draft" } } });
+      await page.locator(".viewBooking").waitFor({ state: "detached" });
+      assert.deepEqual(writes, [{ note: "My draft", expectedNote: "Early" }]);
+      return;
+    }
+    first.resolve({ status: 409, json: { latest: { note: "Newer", pinned: false } } });
+    const editor = page.locator(".planningNote textarea");
+    await page.locator(".planningNote__conflict").getByText("Newer").waitFor();
+    assert.equal(await editor.inputValue(), "My draft");
+    if (outcome === "retry") {
+      await page.getByText("แก้ไขร่างต่อ", { exact: true }).click();
+      await editor.fill("Merged");
+      await editor.press("Control+Enter");
+    } else if (outcome === "accept") {
+      await page.getByText("ใช้โน้ตล่าสุด", { exact: true }).click();
+      assert.equal(await editor.inputValue(), "Newer");
+      await editor.press("Escape");
+    } else {
+      await editor.press("Escape");
+      await page.getByText("ออกโดยไม่บันทึก", { exact: true }).click();
+    }
+    await editor.waitFor({ state: "detached" });
+    assert.ok(!calls.includes("bookings/pinBooking/Short"));
+    assert.equal(await page.locator(".viewBooking__note > p").innerText(), outcome === "retry" ? "Merged" : "Newer");
+    assert.deepEqual(writes, [{ note: "My draft", expectedNote: "Early" },
+      ...(outcome === "retry" ? [{ note: "Merged", expectedNote: "Newer" }] : [])]);
+  });
+}

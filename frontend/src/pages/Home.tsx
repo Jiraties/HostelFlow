@@ -817,20 +817,16 @@ const Home = ({ status }: { status: HomeStatus }) => {
           }}
         />
       </ModalRoot>
-      <ModalRoot
+      <ViewBooking
         open={!!viewBookingBooking}
+        booking={viewBookingBooking as booking}
+        highlightTransactionId={transactionIdQuery || undefined}
+        initialAction={searchActionQuery}
+        onInitialActionConsumed={consumeSearchAction}
         onClose={closeViewBookingModal}
-      >
-        <ViewBooking
-          booking={viewBookingBooking as booking}
-          highlightTransactionId={transactionIdQuery || undefined}
-          initialAction={searchActionQuery}
-          onInitialActionConsumed={consumeSearchAction}
-          onClose={closeViewBookingModal}
-          onUpdated={handleViewBookingUpdated}
-          removeBookingHandler={removeBookingHandler}
-        />
-      </ModalRoot>
+        onUpdated={handleViewBookingUpdated}
+        removeBookingHandler={removeBookingHandler}
+      />
       <ModalRoot
         open={confirmationModalIsOpen.isOpen}
         onClose={() =>

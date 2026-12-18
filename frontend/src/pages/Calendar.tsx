@@ -1804,18 +1804,14 @@ const Calendar = () => {
         onClose={closeMove} onSaved={completeMove} onPreviewChange={setModalMovePreview}
         refresh={refreshAfterMove}
       />
-      <ModalRoot
+      <ViewBooking
         open={!!viewBookingBooking}
+        booking={null}
+        bookingId={viewBookingBooking?.bookingId}
         onClose={() => setViewBookingBooking(null)}
-      >
-        <ViewBooking
-          booking={null}
-          bookingId={viewBookingBooking?.bookingId}
-          onClose={() => setViewBookingBooking(null)}
-          onUpdated={() => refreshAfterCalendarMutation()}
-          removeBookingHandler={removeBookingHandler}
-        />
-      </ModalRoot>
+        onUpdated={() => refreshAfterCalendarMutation()}
+        removeBookingHandler={removeBookingHandler}
+      />
       <ModalRoot
         open={confirmationModalIsOpen.isOpen}
         onClose={() =>
