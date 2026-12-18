@@ -70,13 +70,13 @@ const RecentMovesPopover = ({
       <MotionDropdown open={open} origin="top-right">
         <div
           role="dialog"
-          aria-label="รายการย้ายห้องในรอบนี้"
+          aria-label="รายการย้ายห้องล่าสุด"
           className="recentMoves__panel"
         >
           <div className="recentMoves__header">
             <span className="recentMoves__title">
               <i className="bx bx-arrow-right-left recentMoves__swapIcon" aria-hidden="true" />
-              <span>เพิ่งย้ายในรอบนี้ ({moves.length})</span>
+              <span>ย้ายห้องล่าสุด ({moves.length})</span>
             </span>
             <button
               type="button"

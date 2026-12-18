@@ -199,10 +199,10 @@
 }
 
 .bookingPeek__due {
-  padding: .08rem .45rem;
-  border-radius: 999px;
-  background: #fef2f2;
-  color: #c81e3a;
+  padding: .1rem .5rem;
+  border-radius: 10rem;
+  background: var(--light-red);
+  color: var(--red);
   font-size: .76rem;
   font-weight: 600;
 }

@@ -105,7 +105,7 @@ const CalendarAppearanceControls = ({
         <div className="calendarAppearance__copy">
           <span className="calendarAppearance__label">เน้นการจองที่เพิ่งย้าย</span>
           <span className="calendarAppearance__hint">
-            แสดงเส้นประบนการจองที่ย้ายในรอบนี้
+            แสดงเส้นประบนการจองที่เพิ่งย้าย
           </span>
         </div>
         <button
