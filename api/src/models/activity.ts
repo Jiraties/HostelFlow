@@ -161,6 +161,4 @@ const activitySchema = new mongoose.Schema({
   timestamp: { type: Date, default: Date.now },
 });
 
-activitySchema.index({ bookingId: 1, timestamp: -1 });
-
 export default mongoose.model<activity>("Activity", activitySchema);

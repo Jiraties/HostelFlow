@@ -25,7 +25,6 @@ import ResolveBooking, { type ResolveVariant } from "./ResolveBooking.tsx";
 import ExtendBooking from "./ExtendBooking.tsx";
 import CorrectTransaction from "./CorrectTransaction.tsx";
 import TransactionCorrectionHistory from "./TransactionCorrectionHistory.tsx";
-import BookingHistoryModal from "./BookingHistoryModal.tsx";
 import CorrectCheckIn from "./CorrectCheckIn.tsx";
 import CorrectBookingStatus from "./CorrectBookingStatus.tsx";
 import ClosedRoomAvailability from "./ClosedRoomAvailability.tsx";
@@ -186,7 +185,6 @@ const ViewBooking = ({
   const [loadRetryKey, setLoadRetryKey] = useState(0);
   const [manageRoomStaysIsOpen, setManageRoomStaysIsOpen] = useState(false);
   const [editBookingIsOpen, setEditBookingIsOpen] = useState(false);
-  const [historyModalIsOpen, setHistoryModalIsOpen] = useState(false);
   const [addTransactionIsOpen, setAddTransactionIsOpen] = useState(false);
   const [roomPaymentTransaction, setRoomPaymentTransaction] = useState<
     booking["transactions"][number] | null
@@ -1889,21 +1887,6 @@ const ViewBooking = ({
         />
       </ModalRoot>
       <ModalRoot
-        open={historyModalIsOpen}
-        onClose={() => setHistoryModalIsOpen(false)}
-      >
-        {historyModalIsOpen ? (
-          <BookingHistoryModal
-            bookingId={data.bookingId}
-            guestName={data.name}
-            revision={data.revision}
-            onClose={() => setHistoryModalIsOpen(false)}
-          />
-        ) : (
-          <span />
-        )}
-      </ModalRoot>
-      <ModalRoot
         open={editBookingIsOpen}
         onClose={() =>
           requestUnsavedModalClose(
@@ -2518,16 +2501,6 @@ const ViewBooking = ({
                     >
                       <i className="bx bx-calendar" />
                       แสดงในปฏิทิน
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHistoryModalIsOpen(true);
-                        setMoreActionsIsOpen(false);
-                      }}
-                    >
-                      <i className="bx bx-history" />
-                      ประวัติการแก้ไข
                     </button>
                     {!data.voided &&
                       (data.status === "booked" ||

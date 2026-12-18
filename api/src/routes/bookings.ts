@@ -58,7 +58,6 @@ import {
   updateExtraSaleNote,
   removeExtraSaleAnnotation,
 } from "../controller/extraSaleAnnotations";
-import { getBookingActivities } from "../controller/activities";
 
 const bookingsRouter = express.Router();
 
@@ -129,7 +128,6 @@ bookingsRouter.post(
 bookingsRouter.patch("/resolveBooking/:bookingId", resolveBooking);
 bookingsRouter.get("/getMonthCalendar", getMonthCalendar);
 bookingsRouter.get("/getBookingById/:bookingId", getBookingById);
-bookingsRouter.get("/:bookingId/activities", getBookingActivities);
 bookingsRouter.get(
   "/getPassportData/:bookingId",
   requirePassportAccess,
