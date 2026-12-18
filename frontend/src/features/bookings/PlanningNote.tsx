@@ -1,7 +1,7 @@
 import PinAlt from "@boxicons/react/PinAlt";
 import { useState } from "react";
 import Popover from "@mui/material/Popover";
-import Popper from "@mui/material/Popper";
+import SurfaceTransition from "../../components/SurfaceTransition";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
@@ -28,7 +28,7 @@ export type NoteTarget = {
   details: NoteDetails;
 };
 
-const Attribution = ({ details }: { details: NoteDetails }) => {
+export const Attribution = ({ details }: { details: NoteDetails }) => {
   const { user, resolveStaffName } = useAuth();
   if (!details.noteUpdatedAt || !details.noteUpdatedBy) return null;
   return (
@@ -38,16 +38,6 @@ const Attribution = ({ details }: { details: NoteDetails }) => {
   );
 };
 
-export const NotePreview = ({ target }: { target: NoteTarget }) => (
-  <Popper open anchorEl={target.anchor} placement="top-end" className="planningNotePreview">
-    <div className="planningNotePreview__card">
-      <strong>{target.name}</strong>
-      <p className="planningNotePreview__text">{target.details.note}</p>
-      <Attribution details={target.details} />
-    </div>
-  </Popper>
-);
-
 type Props = {
   target: NoteTarget;
   onClose: () => void;
@@ -56,6 +46,7 @@ type Props = {
 
 const PlanningNote = ({ target, onClose, onChange }: Props) => {
   const mobile = useMediaQuery("(max-width:760px)");
+  const [open, setOpen] = useState(true);
   const [saved, setSaved] = useState(target.details);
   const [draft, setDraft] = useState(saved.note);
   const [busy, setBusy] = useState<"pin" | "note" | null>(null);
@@ -65,9 +56,9 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
   const dirty = draft !== saved.note;
 
   const dismiss = () => {
-    if (busy || discard) return;
+    if (!open || busy || discard) return;
     if (dirty) setDiscard(true);
-    else onClose();
+    else setOpen(false);
   };
 
   const apply = (details: NoteDetails) => {
@@ -77,7 +68,7 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
   };
 
   const save = async (action: "pin" | "note") => {
-    if (busy || (action === "note" && (!dirty || conflict))) return;
+    if (!open || busy || (action === "note" && (!dirty || conflict))) return;
     const pin = action === "pin";
     setBusy(action);
     setError("");
@@ -89,7 +80,7 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
       );
       const { note = "", pinned = false, noteUpdatedBy, noteUpdatedAt } = data.booking;
       apply({ note, pinned, noteUpdatedBy, noteUpdatedAt });
-      if (!pin) onClose();
+      if (!pin) setOpen(false);
       else if (!dirty) setDraft(note);
       else if (note !== saved.note) setConflict(true);
     } catch (err) {
@@ -163,17 +154,18 @@ const PlanningNote = ({ target, onClose, onChange }: Props) => {
   return (
     <>
       {mobile ? (
-        <ModalRoot open onClose={dismiss}>{editor}</ModalRoot>
+        <ModalRoot open={open} onTransitionExited={onClose} onClose={dismiss}>{editor}</ModalRoot>
       ) : (
-        <Popover open anchorEl={target.anchor} onClose={dismiss}
+        <Popover open={open} anchorEl={target.anchor} onClose={dismiss}
+          closeAfterTransition onTransitionExited={onClose}
           anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
           transformOrigin={{ vertical: -6, horizontal: "right" }}
-          transitionDuration={0}
+          slots={{ transition: SurfaceTransition }}
           slotProps={{ paper: { className: "planningNotePaper", role: "dialog", "aria-label": "โน้ตการจอง" } }}
         >{editor}</Popover>
       )}
       <ModalRoot open={discard} onClose={() => setDiscard(false)}>
-        <UnsavedChangesModal onClose={() => setDiscard(false)} onDiscard={onClose} />
+        <UnsavedChangesModal onClose={() => setDiscard(false)} onDiscard={() => { setDiscard(false); setOpen(false); }} />
       </ModalRoot>
     </>
   );

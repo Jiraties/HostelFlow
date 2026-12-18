@@ -2742,6 +2742,10 @@ export const checkOut = async (req: Request, res: Response) => {
 
 type CalendarBooking = {
   details?: ReturnType<typeof noteDetails>;
+  peek?: {
+    checkIn: Date; checkOut: Date; nights: number;
+    charge: number; outstanding: number; guestCredit: number;
+  };
   singleAssignment: boolean;
   move?: { revision: number; from: string; to: string };
   name: string;
@@ -2859,7 +2863,12 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
 
     monthOfBookings.forEach((booking) => {
       let includeDetails = req.query.notes === "1" && Boolean(booking.note || booking.pinned);
-      const isUnpaid = unpaidRoomChargeAmount(booking) > 0;
+      // Use the same effective ledger for the existing red marker and the summary.
+      const { charge, outstanding, guestCredit } = roomChargeFinancialPosition(
+        effectiveBookingTransactions(booking),
+      );
+      const isUnpaid = booking.status !== "cancelled" && outstanding > 0;
+      let includePeek = req.query.peek === "1";
 
       commercialRoomSlices(booking).forEach((slice) => {
         const effectiveStayEnd = effectiveCalendarRoomStayEnd(booking, {
@@ -2885,6 +2894,12 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
           if (!roomWithMatchingId) return;
           roomWithMatchingId.bookings.push({
             ...(includeDetails && { details: noteDetails(booking) }),
+            ...(includePeek && {
+              peek: {
+                checkIn: booking.checkIn, checkOut: booking.checkOut, nights: booking.nights,
+                charge, outstanding, guestCredit,
+              },
+            }),
             singleAssignment: booking.roomStays.length === 1 && getRoomStayRoomIds(stay).length === 1,
             move,
             name: booking.name,
@@ -2896,6 +2911,7 @@ export const getMonthCalendar = async (req: Request, res: Response) => {
             isUnpaid,
           });
           includeDetails = false;
+          includePeek = false;
         });
       });
     });

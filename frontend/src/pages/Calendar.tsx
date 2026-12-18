@@ -1,5 +1,6 @@
-import Note from "@boxicons/react/Note";
-import PlanningNote, { NotePreview, type NoteDetails, type NoteTarget } from "../features/bookings/PlanningNote";
+import BookingPeek, { type StaySummary } from "../features/bookings/BookingPeek";
+import { useBookingPeek } from "../hooks/useBookingPeek";
+import PlanningNote, { type NoteDetails, type NoteTarget } from "../features/bookings/PlanningNote";
 import { useImmediateRoomMove } from "../hooks/useImmediateRoomMove";
 import { useRoomSwap } from "../hooks/useRoomSwap";
 import { projectSavedMoves, projectSwapBar, type SavedMoves } from "../helpers/calendarSwap";
@@ -74,6 +75,7 @@ import "./Calendar.css";
 
 type CalendarBooking = {
   details?: NoteDetails;
+  peek?: StaySummary;
   singleAssignment?: boolean;
   swapDisplay?: "original" | "retained" | "changed";
   move?: MovePeriod;
@@ -329,19 +331,7 @@ const Calendar = () => {
   const [rooms, setRooms] = useState<Room[]>([]);
 
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
-  const [notePreview, setNotePreview] = useState<NoteTarget | null>(null);
-  const previewTimer = useRef<number | undefined>(undefined);
-  const hideNotePreview = useCallback(() => {
-    window.clearTimeout(previewTimer.current);
-    setNotePreview(null);
-  }, [setNotePreview]);
-  useEffect(() => {
-    window.addEventListener("scroll", hideNotePreview, true);
-    return () => {
-      window.clearTimeout(previewTimer.current);
-      window.removeEventListener("scroll", hideNotePreview, true);
-    };
-  }, [hideNotePreview]);
+  const { peek, bindPeek } = useBookingPeek();
 
   const updateNote = (id: string, details: NoteDetails) => {
     setRooms(current => current.map(room => {
@@ -384,7 +374,7 @@ const Calendar = () => {
           cacheKey,
           async () => {
             const response = await axios.get(
-              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}&notes=1`,
+              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}&notes=1&peek=1`,
               { withCredentials: true, timeout: 10000 },
             );
             return response.data;
@@ -760,8 +750,10 @@ const Calendar = () => {
     const nextMergedBookingBlocks: ReactNode[] = [];
     // The API sends note text once, even for split stays and multi-bed groups.
     const notes = new Map<string, NoteDetails>();
+    const stays = new Map<string, StaySummary>();
     for (const room of rooms) {
       for (const bar of room.bookings) {
+        if (bar.peek) stays.set(bar.bookingId, bar.peek);
         if (bar.details) notes.set(bar.bookingId, bar.details);
       }
     }
@@ -1044,10 +1036,18 @@ const Calendar = () => {
         const hasNote = Boolean(details.note.trim());
         const narrow = position.span === 1;
         const gridColumn = `${position.startingDate + 2} / span ${position.span}`;
+        const roomNames = () => formatCompactRoomNames(group.roomIndexes.map(i => rooms[i].roomId));
+        const hover = booking.swapDisplay ? {} : bindPeek(() => ({
+          name: booking.name, bookingId: booking.bookingId, details,
+          rooms: roomNames(), status: statusLabelMap[booking.status],
+          channel: platformMap[booking.platformId].label,
+          from: bangkokStayDate(booking.from), to: bangkokStayDate(booking.to), nights,
+          stay: stays.get(booking.bookingId), unpaid: booking.isUnpaid,
+        }));
         const noteFor = (anchor: HTMLButtonElement): NoteTarget => ({
           anchor, details, name: booking.name, bookingId: booking.bookingId,
           context: [
-            formatCompactRoomNames(group.roomIndexes.map(i => rooms[i].roomId)),
+            roomNames(),
             formatDisplayDate(booking.from, dateFormat) + " – " + formatDisplayDate(booking.to, dateFormat),
             !booking.singleAssignment && "โน้ตของทั้งการจอง",
           ].filter(Boolean).join(" · "),
@@ -1076,7 +1076,8 @@ const Calendar = () => {
               booking.isUnpaid ? " timeline__bookedRoomItem--unpaid" : ""
             }`}
             data-booking-id={booking.bookingId}
-            title={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน) · ${
+            {...hover}
+            aria-label={`${booking.name} · ${statusLabelMap[booking.status]} (${nights} คืน) · ${
               movable ? "ลากขึ้นหรือลงเพื่อย้ายห้อง" : immovableReason
             }`}
             style={{
@@ -1120,26 +1121,14 @@ const Calendar = () => {
               style={{ gridColumn, gridRow }}
               aria-label={`${hasNote ? "ดูโน้ต" : "เพิ่มโน้ต"} ${booking.name}`}
               aria-haspopup="dialog"
-              onPointerEnter={event => {
-                if (!hasNote || event.pointerType === "touch" || event.buttons) return;
-                const anchor = event.currentTarget;
-                window.clearTimeout(previewTimer.current);
-                previewTimer.current = window.setTimeout(() => {
-                  if (anchor.isConnected && anchor.matches(":hover")) setNotePreview(noteFor(anchor));
-                }, 350);
-              }}
-              onPointerLeave={hideNotePreview}
-              onPointerDown={event => {
-                event.stopPropagation();
-                hideNotePreview();
-              }}
+              {...hover}
+              onPointerDown={event => event.stopPropagation()}
               onClick={event => {
                 event.stopPropagation();
-                hideNotePreview();
                 setNoteTarget(noteFor(event.currentTarget));
               }}
             >
-              <Note width="1em" height="1em" aria-hidden="true" />
+              <span aria-hidden="true" />
             </button>,
           );
         }
@@ -1156,8 +1145,7 @@ const Calendar = () => {
     };
   }, [
     beginMove,
-    hideNotePreview,
-    setNotePreview,
+    bindPeek,
     setNoteTarget,
     swapOption,
     swapAnchor,
@@ -1512,7 +1500,7 @@ const Calendar = () => {
       cacheKey,
       async () => {
         const response = await axios.get(
-          `${API_URL}/bookings/getMonthCalendar?month=${targetMonth}&year=${targetYear}&notes=1`,
+          `${API_URL}/bookings/getMonthCalendar?month=${targetMonth}&year=${targetYear}&notes=1&peek=1`,
           { withCredentials: true },
         );
         return response.data;
@@ -1675,8 +1663,8 @@ const Calendar = () => {
       <p className="calendar__searchAnnouncement" aria-live="polite">
         {searchAnnouncement}
       </p>
-      {notePreview && !noteTarget && !preview && !pending && notePreview.anchor.isConnected &&
-        <NotePreview target={notePreview} />}
+      {peek && !noteTarget && !preview && !pending && !calendarLoading && peek.anchor.isConnected &&
+        <BookingPeek key={peek.bookingId + peek.from + peek.rooms} target={peek} />}
       {noteTarget && (
         <PlanningNote target={noteTarget} onClose={() => setNoteTarget(null)} onChange={updateNote} />
       )}
@@ -2013,10 +2001,7 @@ const Calendar = () => {
               gridTemplateRows: timelineGridRows.join(" "),
             }}
             data-notes-disabled={!!(preview || pending || savingMove || calendarLoading || syncFailure) || undefined}
-            onPointerDownCapture={() => {
-              hideNotePreview();
-              suppressClickRef.current = false;
-            }}
+            onPointerDownCapture={() => { suppressClickRef.current = false; }}
             onPointerDown={handleTimelinePointerDown}
             onClick={handleTimelineClick}
           >

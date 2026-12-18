@@ -333,6 +333,11 @@ async function planning(t, handle) {
       const from = "2036-04-" + day;
       const to = "2036-04-" + (day + nights);
       return { bookingId: id, name: id, status: "booked", platformId: "WALK",
+        peek: id === "Shared" && day === 10 ? {
+          checkIn: from, checkOut: "2036-04-16", nights: 6,
+          charge: 1800, outstanding: 300, guestCredit: 0,
+        } : undefined,
+        isUnpaid: id === "Shared",
         singleAssignment: id !== "Shared", move: { revision: 2, from, to }, from, to, details };
     };
     return { json: [
@@ -428,7 +433,7 @@ test("Planning drop over a note requests a swap preview and never opens the edit
   const preview = page.waitForRequest(req => req.url().includes("/room-swaps/preview"));
   await page.mouse.up();
   assert.equal((await preview).postDataJSON().swap.bookingId, "Short");
-  assert.equal(await page.locator(".planningNote, .planningNotePreview").count(), 0);
+  assert.equal(await page.locator(".planningNote, .bookingPeek").count(), 0);
   assert.ok(calls.every(key => key.includes("getMonthCalendar") || key.endsWith("preview")));
 });
 
@@ -438,4 +443,32 @@ test("Planning body click still opens the original booking", async t => {
   await page.locator('[data-booking-id="Short"]').click();
   await opened;
   assert.equal(await page.locator(".planningNote").count(), 0);
+});
+
+test("Booking Peek shows full stay and hovered assignment without extra reads", async t => {
+  const { page, calls } = await planning(t);
+  const bar = page.locator('[data-booking-id="Shared"]').last();
+  await bar.hover();
+  const peek = page.locator(".bookingPeek__card");
+  await peek.waitFor();
+  const text = await peek.innerText();
+  for (const value of ["Shared", "Walk-In", "Demo 2", "6 คืน", "1,800", "300", "Late arrival"])
+    assert.ok(text.includes(value), value);
+  assert.equal(await bar.getAttribute("title"), null);
+  assert.equal(await peek.evaluate(node => getComputedStyle(node).transitionDuration), "0.15s, 0.15s");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await peek.evaluate(node => getComputedStyle(node).transitionDuration), "0s");
+  assert.equal(await page.locator(".timelineNote svg").count(), 0);
+  await page.keyboard.press("Escape");
+  await peek.waitFor({ state: "detached" });
+  await page.locator('[data-booking-id="Empty"]').hover();
+  await peek.waitFor();
+  assert.match(await peek.innerText(), /Empty/);
+  assert.doesNotMatch(await peek.innerText(), /Late arrival/);
+  await page.mouse.down();
+  assert.equal(await peek.count(), 0);
+  await page.mouse.move(300, 200, { steps: 6 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.deepEqual(calls, ["bookings/getMonthCalendar"]);
 });

@@ -2307,10 +2307,15 @@ test("Planning notes guard simultaneous writers without invalidating room moves"
   assert.equal(edited.statusCode, 409);
 
   const calendar = response();
-  await controller.getMonthCalendar(request({ query: { notes: "1" } }), calendar as any);
+  await controller.getMonthCalendar(request({ query: { notes: "1", peek: "1" } }), calendar as any);
   const bars = calendar.body.flatMap((room: any) => room.bookings);
   assert.equal(bars.filter((bar: any) => bar.details).length, 1);
   assert.equal(bars[0].details.note, winner.note);
+  assert.equal(bars[0].peek.charge, 500);
+  assert.equal(bars[0].peek.outstanding, 500);
+  assert.equal(bars[0].peek.nights, 1);
+  assert.equal(bars[0].peek.guestCredit, 0);
+  assert.equal(bars[0].transactions, undefined);
 
   const pin = async () => {
     const res = response();

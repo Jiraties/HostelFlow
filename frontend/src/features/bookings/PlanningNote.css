@@ -51,27 +51,18 @@
   visibility: hidden;
   pointer-events: none;
 }
-.planningNotePreview {
-  pointer-events: none;
-  z-index: 1200;
+/* The dot belongs only to bookings with a note. Empty bars reveal a plus on hover. */
+.timelineNote[data-filled] span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
-.planningNotePreview__card {
-  background: white;
-  border: 1px solid #eee;
-  border-radius: 1rem;
-  box-shadow: var(--main-shadow);
-  width: min(19rem, 90vw);
-  margin-block: .4rem;
-  padding: 1rem;
-  overflow-wrap: anywhere;
-}
-.planningNotePreview__text {
-  margin-block: .4rem;
-  white-space: pre-wrap;
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.timelineNote:not([data-filled]) span::before { content: "+"; }
+.timeline .timelineNote { transition: opacity 150ms ease-out; }
+.timeline[data-notes-disabled] .timelineNote { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .timeline .timelineNote { transition: none; }
 }
 .planningNotePaper.MuiPaper-root {
   border-radius: 1rem;
