@@ -12,7 +12,6 @@ import {
 import { API_URL } from "../config/api";
 import {
   normalizeUserSettings,
-  type Density,
   type UserSettings,
   type SpreadsheetColumnOrders,
 } from "../types/userSettings";
@@ -33,9 +32,10 @@ type AuthUserPayload = Omit<userType, "settings"> & {
   settings?: Partial<UserSettings>;
 };
 
-type DensityKey = "calendarDensity" | "tableDensity";
-type DensitySave = {
-  confirmed: Density;
+type SettingKey = keyof UserSettings;
+type SettingSave = {
+  confirmed: UserSettings[SettingKey];
+  revision: number;
   timer?: number;
   writes: Promise<void>;
 };
@@ -45,7 +45,8 @@ type AuthContextType = {
   user: userType | null;
   login: (user: AuthUserPayload) => void;
   logout: () => void;
-  saveDensity: (key: DensityKey, value: Density, notify?: boolean) => void;
+  updateAvatar: (userId: string, url: string) => void;
+  saveSetting: <K extends SettingKey>(key: K, value: UserSettings[K], notify?: boolean) => void;
   saveColumnOrders: (orders?: SpreadsheetColumnOrders) => void;
   resolveStaffName: (username?: string | null) => string;
 };
@@ -55,7 +56,8 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   login: () => {},
   logout: () => {},
-  saveDensity: () => {},
+  updateAvatar: () => {},
+  saveSetting: () => {},
   saveColumnOrders: () => {},
   resolveStaffName: () => "ไม่ทราบชื่อพนักงาน",
 });
@@ -125,48 +127,57 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   // Both pages edit the same session preferences. Debounce per field and
   // serialize writes so a slow previous request cannot win after navigation.
-  const densities = useRef(new Map<DensityKey, DensitySave>());
-  const clearDensitySaves = useCallback(() => {
-    for (const save of densities.current.values()) window.clearTimeout(save.timer);
-    densities.current.clear();
+  const pendingSettings = useRef(new Map<SettingKey, SettingSave>());
+  const clearSettingSaves = useCallback(() => {
+    for (const save of pendingSettings.current.values()) window.clearTimeout(save.timer);
+    pendingSettings.current.clear();
   }, []);
-  useEffect(() => clearDensitySaves, [clearDensitySaves]);
+  useEffect(() => clearSettingSaves, [clearSettingSaves]);
 
-  const saveDensity = (key: DensityKey, value: Density, notify = false) => {
+  const saveSetting = <K extends SettingKey,>(key: K, value: UserSettings[K], notify = false) => {
     if (!user || user.settings[key] === value) return;
-    const save: DensitySave = densities.current.get(key) ?? {
-      confirmed: user.settings[key], writes: Promise.resolve(),
+    const slider = key === "calendarDensity" || key === "tableDensity";
+    const save: SettingSave = pendingSettings.current.get(key) ?? {
+      confirmed: user.settings[key], revision: 0, writes: Promise.resolve(),
     };
-    densities.current.set(key, save);
-    const apply = (density: Density) => setUser(current => current && ({
-      ...current, settings: { ...current.settings, [key]: density },
+    pendingSettings.current.set(key, save);
+    const revision = ++save.revision;
+    const latest = () => pendingSettings.current.get(key) === save && save.revision === revision;
+    const apply = (field: UserSettings[SettingKey]) => setUser(current => current && ({
+      ...current, settings: { ...current.settings, [key]: field },
     }));
     apply(value);
     window.clearTimeout(save.timer);
-    const latest = () => densities.current.get(key) === save && save.timer === timer;
-    const timer = window.setTimeout(() => {
+
+    const enqueue = () => {
       save.writes = save.writes.then(async () => {
         if (!latest()) return;
         try {
+          // A full response may predate saves to other fields. Keep the local
+          // optimistic value and only advance this field's rollback point.
           await axios.patch(API_URL + "/auth/me/settings", { [key]: value }, { withCredentials: true });
           save.confirmed = value;
           if (!latest()) return;
-          apply(value);
           if (notify) toast.success("บันทึกการตั้งค่าแล้ว");
         } catch (error) {
           if (!latest()) return;
           apply(save.confirmed);
-          const message = axios.isAxiosError(error) && error.response?.data?.message;
-          toast.error(message || (notify ? "บันทึกการตั้งค่าไม่สำเร็จ" : "ไม่สามารถบันทึกขนาดปฏิทินได้"));
+          const response = axios.isAxiosError(error) ? error.response : undefined;
+          const fallback = notify ? "บันทึกการตั้งค่าไม่สำเร็จ"
+            : slider ? "ไม่สามารถบันทึกขนาดปฏิทินได้" : "ไม่สามารถบันทึกการตั้งค่าปฏิทินได้";
+          toast.error(notify && !slider && response?.status === 404
+            ? "ไม่พบ API สำหรับบันทึกการตั้งค่า กรุณารีสตาร์ท backend"
+            : response?.data?.message || fallback);
         }
-        densities.current.delete(key);
+        pendingSettings.current.delete(key);
       });
-    }, 220);
-    save.timer = timer;
+    };
+    if (slider) save.timer = window.setTimeout(enqueue, 220);
+    else enqueue();
   };
 
   const login = (userData: AuthUserPayload) => {
-    if (userData.username !== user?.username || userData.userId !== user?.userId) clearDensitySaves();
+    if (userData.username !== user?.username || userData.userId !== user?.userId) clearSettingSaves();
     if (userData.userId !== user?.userId ||
         userData.settings?.spreadsheetColumnOrders !== layout.current?.orders)
       layout.current = null;
@@ -176,8 +187,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     });
   };
 
+  const updateAvatar = (userId: string, url: string) => {
+    setUser(current => current && current.userId === userId
+      ? { ...current, profilePictureUrl: url }
+      : current);
+  };
+
   const logout = () => {
-    clearDensitySaves();
+    clearSettingSaves();
     clearRecentBookings(user?.userId);
     invalidateQueryCache();
     layout.current = null;
@@ -198,7 +215,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <AuthContext.Provider
-      value={{ isAuthenticated: !!user, user, login, logout, saveDensity, saveColumnOrders, resolveStaffName }}
+      value={{ isAuthenticated: !!user, user, login, logout, updateAvatar, saveSetting, saveColumnOrders, resolveStaffName }}
     >
       {children}
     </AuthContext.Provider>

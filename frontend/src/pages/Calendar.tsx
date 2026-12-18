@@ -8,7 +8,6 @@ import {
   defaultUserSettings,
   type CalendarColorMode,
   type CalendarDensity,
-  type UserSettings,
 } from "../types/userSettings";
 import { useImmediateRoomMove } from "../hooks/useImmediateRoomMove";
 import { useRoomSwap } from "../hooks/useRoomSwap";
@@ -247,7 +246,7 @@ const calendarDate = (value: Date | string) =>
 
 const Calendar = () => {
   usePageTitle("HostelFlow · ปฏิทิน");
-  const { user, login, saveDensity } = useAuth();
+  const { user, saveSetting } = useAuth();
   const { bookingCreationVersion } = useCommandPalette();
   const today = calendarDate(new Date());
   const calendarColorMode =
@@ -1442,52 +1441,6 @@ const Calendar = () => {
     setMonth(11);
   };
 
-  const updateCalendarSetting = async <
-    K extends
-      | "calendarBookingPeek"
-      | "calendarShowNoteIndicator"
-      | "calendarHighlightMoved"
-      | "calendarColorMode",
-  >(
-    key: K,
-    value: UserSettings[K],
-  ) => {
-    if (!user || user.settings[key] === value) return;
-    if (key === "calendarBookingPeek" && !value) {
-      dismissPeek();
-    }
-
-    const previousUser = user;
-    login({
-      ...user,
-      settings: {
-        ...user.settings,
-        [key]: value,
-      },
-    });
-
-    try {
-      const response = await axios.patch(
-        `${API_URL}/auth/me/settings`,
-        { [key]: value },
-        { withCredentials: true },
-      );
-      login({
-        ...response.data.user,
-        settings: {
-          ...(response.data.user?.settings || {}),
-          [key]: value,
-        },
-      });
-    } catch (error) {
-      login(previousUser);
-      const message = axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data.message
-        : null;
-      toast.error(message || "ไม่สามารถบันทึกการตั้งค่าปฏิทินได้");
-    }
-  };
-
   useEffect(() => {
     if (!isAppearanceOpen) return;
 
@@ -1882,9 +1835,9 @@ const Calendar = () => {
         onClose={closeAddBookingModal}
       >
         <AddBooking
-          appendToBookings={(created, options) => {
+          appendToBookings={(_created, options) => {
             if (!options?.keepOpen) setAddBookingIsOpen(false);
-            refreshAfterCalendarMutation({ from: created.checkIn, to: created.checkOut });
+            getRooms({ force: true }).catch(showCalendarLoadError);
           }}
           clickInfo={addBookingClickInfo}
           onClose={closeAddBookingModal}
@@ -2088,9 +2041,9 @@ const Calendar = () => {
                   colorMode={calendarColorMode}
                   density={calendarDensity}
                   onColorModeChange={(mode: CalendarColorMode) =>
-                    updateCalendarSetting("calendarColorMode", mode)
+                    saveSetting("calendarColorMode", mode)
                   }
-                  onDensityChange={value => saveDensity("calendarDensity", value)}
+                  onDensityChange={value => saveSetting("calendarDensity", value)}
                 />
               </div>
             </MotionDropdown>

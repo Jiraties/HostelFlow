@@ -74,7 +74,7 @@ const generalSelectFields: {
 
 const Settings = () => {
   usePageTitle("HostelFlow · ตั้งค่า");
-  const { logout, user, login, saveDensity } = useAuth();
+  const { logout, user, updateAvatar, saveSetting } = useAuth();
   const navigate = useNavigate();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -132,18 +132,13 @@ const Settings = () => {
       const formData = new FormData();
       formData.append("profilePicture", image);
 
-      await axios.patch(`${API_URL}/auth/me/profile-picture`, formData, {
+      const response = await axios.patch(`${API_URL}/auth/me/profile-picture`, formData, {
         withCredentials: true,
         headers: { "Content-Type": "multipart/form-data" },
       });
 
-      const response = await axios.get(`${API_URL}/auth/me`, {
-        withCredentials: true,
-      });
-
-      if (response.data.user) {
-        login(response.data.user);
-      }
+      const { userId, profilePictureUrl } = response.data.user;
+      updateAvatar(userId, profilePictureUrl);
       toast.success("อัปเดตรูปโปรไฟล์แล้ว");
     } catch (err) {
       toast.error(
@@ -156,49 +151,8 @@ const Settings = () => {
     }
   };
 
-  const updateSetting = async <K extends keyof UserSettings>(
-    key: K,
-    value: UserSettings[K],
-  ) => {
-    if (!user) return;
-
-    const previousUser = user;
-    const optimisticUser = {
-      ...user,
-      settings: {
-        ...user.settings,
-        [key]: value,
-      },
-    };
-
-    login(optimisticUser);
-
-    try {
-      const response = await axios.patch(
-        `${API_URL}/auth/me/settings`,
-        { [key]: value },
-        { withCredentials: true },
-      );
-
-      login({
-        ...response.data.user,
-        settings: {
-          ...(response.data.user?.settings || {}),
-          [key]: value,
-        },
-      });
-      toast.success("บันทึกการตั้งค่าแล้ว");
-    } catch (err) {
-      login(previousUser);
-      const errorMessage = axios.isAxiosError(err)
-        ? err.response?.status === 404
-          ? "ไม่พบ API สำหรับบันทึกการตั้งค่า กรุณารีสตาร์ท backend"
-          : err.response?.data?.message || "บันทึกการตั้งค่าไม่สำเร็จ"
-        : "บันทึกการตั้งค่าไม่สำเร็จ";
-
-      toast.error(errorMessage);
-    }
-  };
+  const updateSetting = <K extends keyof UserSettings>(key: K, value: UserSettings[K]) =>
+    saveSetting(key, value, true);
 
   const currentTableDensity: Density =
     user?.settings.tableDensity || defaultUserSettings.tableDensity;
@@ -371,7 +325,7 @@ const Settings = () => {
               onColorModeChange={(mode) =>
                 updateSetting("calendarColorMode", mode)
               }
-              onDensityChange={value => saveDensity("calendarDensity", value, true)}
+              onDensityChange={value => updateSetting("calendarDensity", value)}
             />
           </section>
 
@@ -430,7 +384,7 @@ const Settings = () => {
                           const nextLevel =
                             CALENDAR_DENSITY_LEVELS[Number(event.target.value)];
                           if (nextLevel && nextLevel !== currentTableDensity) {
-                            saveDensity("tableDensity", nextLevel, true);
+                            updateSetting("tableDensity", nextLevel);
                           }
                         }}
                       />

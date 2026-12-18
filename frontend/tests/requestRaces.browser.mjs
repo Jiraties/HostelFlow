@@ -559,45 +559,122 @@ test("a failed density save rolls back only that slider to the last confirmed va
   assert.equal(await table.inputValue(), "2");
 });
 
-test("palette save and add another refreshes the mounted calendar", async t => {
-  let created;
-  let reads = 0;
-  const page = await open(t, "calendar", (key, req) => {
-    if (key === "bookings/getMonthCalendar") {
-      reads++;
-      return { json: [{ roomId: created?.roomIds[0] ?? "Demo 1", capacity: 1, category: "dorm", bookings: created ? [{
-        bookingId: created.bookingId, name: created.name, status: "booked", platformId: created.platformId,
-        from: created.checkIn, to: created.checkOut, singleAssignment: true,
-      }] : [] }] };
+for (const source of ["palette", "arrivals", "master"]) {
+  test(`${source} save and add another refreshes the calendar`, async t => {
+    let created;
+    let reads = 0;
+    const page = await open(t, "calendar", (key, req) => {
+      if (key === "bookings/getMonthCalendar") {
+        reads++;
+        return { json: [{ roomId: created?.roomIds[0] ?? "Demo 1", capacity: 1, category: "dorm", bookings: created ? [{
+          bookingId: created.bookingId, name: created.name, status: "booked", platformId: created.platformId,
+          from: created.checkIn, to: created.checkOut, singleAssignment: true,
+        }] : [] }] };
+      }
+      if (key === "bookings/getRoomAvailability") return { json: { occupiedRoomIds: [] } };
+      if (key === "bookings/newBooking") {
+        created = req.postDataJSON().booking;
+        return { json: { booking: created } };
+      }
+    }, false, "2036-04-10T12:00:00+07:00");
+    await page.locator(".timeline__roomIdItem").first().waitFor();
+    if (source === "palette") {
+      await page.keyboard.press("Control+k");
+      await page.locator('[role="dialog"] input').first().fill("/addBooking");
+      await page.locator('[role="dialog"]').getByText("เพิ่มการจองใหม่", { exact: true }).click();
+    } else {
+      await page.locator(`a[href="/${source}"]:visible`).first().click();
+      await page.locator(".home__addBookingAction:visible").first().click();
     }
-    if (key === "bookings/getRoomAvailability") return { json: { occupiedRoomIds: [] } };
-    if (key === "bookings/newBooking") {
-      created = req.postDataJSON().booking;
-      return { json: { booking: created } };
-    }
-  }, false, "2036-04-10T12:00:00+07:00");
-  await page.locator(".timeline__roomIdItem").first().waitFor();
-  await page.keyboard.press("Control+k");
-  await page.locator('[role="dialog"] input').first().fill("/addBooking");
-  await page.locator('[role="dialog"]').getByText("เพิ่มการจองใหม่", { exact: true }).click();
-  const name = page.getByLabel("ชื่อ-สกุล", { exact: true });
-  await name.fill("Synthetic Booking");
-  await page.getByLabel("Check-in date").fill("10/04/2036");
-  await page.getByLabel("Check-out date").fill("11/04/2036");
-  await name.focus();
-  const select = async (suffix, option) => {
-    await page.locator('input[id$="-' + suffix + '"]').click();
-    await page.getByRole("option", { name: option, exact: true }).click();
-  };
-  await page.locator('input[id$="-rooms"]').click();
-  await page.getByRole("option").nth(1).click();
-  await select("platform", "Booking.com");
-  await page.locator('input[id$="-price"]').fill("100");
-  await page.locator('input[id$="-booking-id"]').fill("1234567890");
-  await page.getByText("บันทึกและเพิ่มต่อ", { exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('input[id$="-name"]')?.value === "");
-  await page.keyboard.press("Escape");
-  await name.waitFor({ state: "detached" });
-  await page.locator('[data-booking-id="1234567890"]').waitFor();
-  assert.equal(reads, 2);
+    const name = page.getByLabel("ชื่อ-สกุล", { exact: true });
+    await name.fill("Synthetic Booking");
+    await page.getByLabel("Check-in date").fill("10/04/2036");
+    await page.getByLabel("Check-out date").fill("11/04/2036");
+    await name.focus();
+    const select = async (suffix, option) => {
+      await page.locator('input[id$="-' + suffix + '"]').click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await page.locator('input[id$="-rooms"]').click();
+    await page.getByRole("option").nth(1).click();
+    await select("platform", "Booking.com");
+    await page.locator('input[id$="-price"]').fill("100");
+    await page.locator('input[id$="-booking-id"]').fill("1234567890");
+    await page.getByText("บันทึกและเพิ่มต่อ", { exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('input[id$="-name"]')?.value === "");
+    await page.keyboard.press("Escape");
+    await name.waitFor({ state: "detached" });
+    if (source !== "palette") await page.locator('a[href="/calendar"]:visible').first().click();
+    await page.locator('[data-booking-id="1234567890"]').waitFor();
+    assert.equal(reads, 2);
+  });
+}
+
+for (const route of ["calendar", "settings"]) {
+  test(`${route} delayed color response preserves newer density`, async t => {
+    const color = delay();
+    const page = await open(t, route, (key, req) => {
+      if (key === "bookings/getMonthCalendar") return { json: [] };
+      if (key !== "auth/me/settings") return;
+      if (req.postDataJSON().calendarColorMode) return color.promise;
+      return { json: { user: { ...account, userId: "self", settings: {
+        calendarDensity: "compact", calendarColorMode: "status",
+      } } } };
+    });
+    if (route === "calendar") await page.getByLabel("ตั้งค่าการแสดงผลปฏิทิน").click();
+    const slider = page.getByRole("slider", { name: "ขนาดปฏิทิน" });
+    await page.getByRole("button", { name: "Status", exact: true }).click();
+    const saved = page.waitForResponse(r => r.url().endsWith("auth/me/settings"));
+    await slider.press("Home");
+    await saved;
+    const delayed = page.waitForResponse(r => r.url().endsWith("auth/me/settings"));
+    color.resolve(route === "calendar"
+      ? { json: { user: { ...account, userId: "self", settings: { calendarColorMode: "status" } } } }
+      : { status: 500, json: { message: "Synthetic color failure" } });
+    await (await delayed).finished();
+    if (route === "settings") await page.getByText("Synthetic color failure").waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await slider.inputValue(), "0");
+    assert.equal(await page.getByRole("button", { name: "Status", exact: true }).getAttribute("aria-pressed"),
+      String(route === "calendar"));
+  });
+}
+
+test("a superseded color save cannot undo the latest choice", async t => {
+  const first = delay();
+  const writes = [];
+  const page = await open(t, "settings", (key, req) => {
+    if (key !== "auth/me/settings") return;
+    writes.push(req.postDataJSON().calendarColorMode);
+    return writes.length === 1 ? first.promise : { json: {} };
+  });
+  const platform = page.getByRole("button", { name: "Platform", exact: true });
+  const started = page.waitForRequest(req => req.url().endsWith("auth/me/settings"));
+  await page.getByRole("button", { name: "Status", exact: true }).click();
+  await started;
+  await platform.click();
+  assert.equal(await platform.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(writes, ["status"]);
+  first.resolve({ json: { user: { ...account, userId: "self", settings: { calendarColorMode: "status" } } } });
+  await page.getByText("บันทึกการตั้งค่าแล้ว", { exact: true }).waitFor();
+  assert.deepEqual(writes, ["status", "source"]);
+  assert.equal(await platform.getAttribute("aria-pressed"), "true");
+});
+
+test("late avatar upload changes only the photo after a preference save", async t => {
+  const upload = delay();
+  const page = await open(t, "settings", key => {
+    if (key === "auth/me/profile-picture") return upload.promise;
+    if (key === "auth/me/settings") return { json: {} };
+  });
+  await page.locator(".settings__profilePicture--upload").setInputFiles({
+    name: "synthetic.png", mimeType: "image/png", buffer: Buffer.from("synthetic"),
+  });
+  const slider = page.locator("#calendar-size-slider-settings");
+  await slider.press("Home");
+  await page.getByText("บันทึกการตั้งค่าแล้ว", { exact: true }).waitFor();
+  upload.resolve({ json: { user: { ...account, userId: "self",
+    profilePictureUrl: "/synthetic-avatar.png", settings: { calendarDensity: "comfortable" } } } });
+  await page.locator('.settings__profilePicture[src$="/synthetic-avatar.png"]').waitFor();
+  assert.equal(await slider.inputValue(), "0");
 });

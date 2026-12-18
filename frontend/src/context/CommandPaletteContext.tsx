@@ -9,7 +9,6 @@ import { ModalRoot } from "../components/modal/AppModal";
 import { useNavigate } from "react-router";
 import toast from "react-hot-toast";
 import type { booking } from "../types/bookingTypes";
-import { invalidateCalendarQueries } from "../helpers/queryCache";
 import { resolveSearchDestination } from "../helpers/searchDestinations";
 import {
   CommandPaletteContext,
@@ -87,7 +86,6 @@ export const CommandPaletteProvider = ({
 
   const handleBookingCreated = useCallback(
     (createdBooking: booking, options?: { keepOpen?: boolean }) => {
-      invalidateCalendarQueries({ from: createdBooking.checkIn, to: createdBooking.checkOut });
       if (options?.keepOpen) {
         // No navigation to trigger a read on the mounted calendar.
         setBookingCreationVersion(version => version + 1);

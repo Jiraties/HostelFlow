@@ -12,6 +12,7 @@ import { type MultiValue, type SingleValue } from "react-select";
 import { useAuth } from "../../context/AuthContext";
 import toast from "react-hot-toast";
 import axios from "axios";
+import { invalidateCalendarQueries } from "../../helpers/queryCache";
 import { API_URL } from "../../config/api";
 import { bookingIdSegment } from "../../helpers/bookingPaths.ts";
 import { customStyles } from "../../helpers/selectStyling";
@@ -823,9 +824,9 @@ const AddBooking = ({
         note: "",
       };
 
-      if (appendToBookings) {
-        appendToBookings(response.data.booking, { keepOpen });
-      }
+      const created = response.data.booking;
+      invalidateCalendarQueries({ from: created.checkIn, to: created.checkOut });
+      appendToBookings?.(created, { keepOpen });
 
       const applyReset = () => {
         setFormData(resetFormData);
