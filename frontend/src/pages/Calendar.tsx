@@ -403,7 +403,7 @@ const Calendar = () => {
     window.clearTimeout(pulseTimerRef.current);
     pulseTimerRef.current = window.setTimeout(() => {
       setPulsingBookingId(null);
-    }, 1250);
+    }, 3400);
   }, []);
 
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
@@ -1811,7 +1811,7 @@ const Calendar = () => {
       window.clearTimeout(pulseTimerRef.current);
       pulseTimerRef.current = window.setTimeout(() => {
         setPulsingBookingId(null);
-      }, 1500);
+      }, 3400);
     });
 
     return () => cancelAnimationFrame(animationFrame);
