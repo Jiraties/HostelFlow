@@ -8,12 +8,12 @@
   max-height: calc(100dvh - 2rem);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: .9rem 1rem;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 1rem;
-  background: #fff;
+  padding: 1rem 1.1rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--background);
   color: var(--text);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--main-shadow);
   font-variant-numeric: tabular-nums;
   transform-origin: bottom center;
   transition: opacity var(--motion-duration, 150ms) ease-out,
@@ -124,10 +124,10 @@
 }
 
 .bookingPeek__facts {
-  margin-top: .65rem;
-  margin-bottom: .7rem;
+  margin-top: .7rem;
+  margin-bottom: .75rem;
   padding-top: .65rem;
-  border-top: 1px solid #f0f1f4;
+  border-top: 1px solid #f4f5f7;
   display: grid;
   gap: .38rem;
   font-size: .86rem;
@@ -159,12 +159,12 @@
   display: inline-flex;
   align-items: center;
   gap: .22rem;
-  padding: .08rem .45rem;
-  border-radius: 999px;
-  background: #51d1dc18;
-  color: #0e7c86;
+  padding: .12rem .5rem;
+  border-radius: 10rem;
+  background: #51d1dc20;
+  color: var(--primary-color);
   font-size: .74rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .bookingPeek__movedIcon {
@@ -215,13 +215,13 @@
 .bookingPeek__note {
   display: flex;
   align-items: flex-start;
-  gap: .45rem;
+  gap: .5rem;
   width: 100%;
-  padding: .6rem .7rem;
+  padding: .7rem .8rem;
   border: 0;
-  border-radius: .75rem;
-  background: #fff;
-  box-shadow: var(--light-shadow), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  border-radius: 1rem;
+  background: var(--background);
+  box-shadow: var(--light-shadow);
   color: inherit;
   font: inherit;
   font-size: .85rem;
@@ -236,11 +236,12 @@
 }
 
 .bookingPeek__note:hover {
-  box-shadow: var(--main-shadow), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--main-shadow);
+  transform: scale(1.015);
 }
 
 .bookingPeek__note:active {
-  transform: scale(.99);
+  transform: scale(.985);
 }
 
 .bookingPeek__noteIcon {

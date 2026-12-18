@@ -914,8 +914,9 @@
 .calendarMove.appModal {
   --app-modal-padding: 1.5rem;
   --app-modal-gap: 1.25rem;
-  border: 1px solid rgb(15 23 42 / 8%);
-  box-shadow: 0 20px 48px rgb(15 23 42 / 16%), 0 4px 12px rgb(15 23 42 / 8%);
+  border: 0;
+  border-radius: 1.25rem;
+  box-shadow: var(--main-shadow);
 }
 
 .calendarMove > .appModal__body {
@@ -948,7 +949,9 @@
   align-items: flex-start;
   gap: 0.35rem;
   padding: 0.9rem 1rem;
-  border-radius: 0.75rem;
+  border-radius: 1rem;
+  background: var(--background);
+  box-shadow: var(--light-shadow);
   overflow-wrap: anywhere;
 }
 
@@ -1097,7 +1100,7 @@
   align-items: center;
   font-size: 1rem;
   line-height: 1;
-  color: #6b7280;
+  color: var(--primary-color);
   transform: translateY(-0.1em);
 }
 .calendarSwap__route {
@@ -1145,12 +1148,12 @@
 .calendarSwap__scope .formChoice__copy .calendarSwap__recommend {
   align-self: flex-start;
   margin-top: 0.2rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999rem;
-  background: color-mix(in srgb, var(--primary-color) 13%, var(--background));
-  color: #2b757b;
+  padding: 0.14rem 0.5rem;
+  border-radius: 10rem;
+  background: #51d1dc20;
+  color: var(--primary-color);
   font-size: 0.72rem;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.4;
 }
 .calendarSwap.appModal {
@@ -1161,9 +1164,9 @@
 }
 .calendarSwap__people {
   list-style: none;
-  padding: 0.75rem 0.95rem;
+  padding: 0.85rem 1rem;
   margin: 0;
-  border-radius: 0.75rem;
+  border-radius: 1rem;
   background: var(--background);
   box-shadow: var(--light-shadow);
 }
@@ -1214,11 +1217,11 @@
   align-items: center;
   gap: 0.7rem;
   max-width: calc(100vw - 2rem);
-  padding: 0.45rem 0.5rem 0.45rem 0.65rem;
-  border: 1px solid rgb(15 23 42 / 8%);
-  border-radius: 999rem;
+  padding: 0.5rem 0.55rem 0.5rem 0.7rem;
+  border: 0;
+  border-radius: 2rem;
   background: var(--background);
-  box-shadow: 0 12px 32px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 8%);
+  box-shadow: var(--main-shadow);
   font-family: "IBM Plex Sans Thai", sans-serif;
   pointer-events: auto;
   translate: var(--calendar-pill-offset, 0px) 0;
@@ -1245,10 +1248,10 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.8rem;
+  height: 1.8rem;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--primary-color) 14%, var(--background));
+  background: #51d1dc20;
   color: var(--primary-color);
   font-size: 1.1rem;
 }
@@ -1289,7 +1292,7 @@
   gap: 0.3rem;
   flex: none;
   border: 0;
-  border-radius: 999rem;
+  border-radius: 2rem;
   background: var(--primary-color);
   color: #ffffff;
   font: inherit;
@@ -1297,8 +1300,8 @@
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
-  padding: 0.45rem 0.85rem;
-  transition: filter 150ms ease-out;
+  padding: 0.48rem 0.9rem;
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
 }
 .calendarMovePill__undo > i {
   font-size: 0.95rem;
@@ -1306,7 +1309,8 @@
 }
 @media (hover: hover) {
   .calendarMovePill__undo:hover {
-    filter: brightness(0.95);
+    transform: scale(1.03);
+    box-shadow: var(--light-shadow);
   }
 }
 .calendarMovePill__undo:focus-visible {
