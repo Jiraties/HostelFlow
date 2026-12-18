@@ -331,7 +331,7 @@ const Calendar = () => {
   const [rooms, setRooms] = useState<Room[]>([]);
 
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
-  const { peek, bindPeek } = useBookingPeek();
+  const { peek, bindPeek, leavePeek, keepPeek, dismiss: dismissPeek } = useBookingPeek();
 
   const updateNote = (id: string, details: NoteDetails) => {
     setRooms(current => current.map(room => {
@@ -1037,13 +1037,6 @@ const Calendar = () => {
         const narrow = position.span === 1;
         const gridColumn = `${position.startingDate + 2} / span ${position.span}`;
         const roomNames = () => formatCompactRoomNames(group.roomIndexes.map(i => rooms[i].roomId));
-        const hover = booking.swapDisplay ? {} : bindPeek(() => ({
-          name: booking.name, bookingId: booking.bookingId, details,
-          rooms: roomNames(), status: statusLabelMap[booking.status],
-          channel: platformMap[booking.platformId].label,
-          from: bangkokStayDate(booking.from), to: bangkokStayDate(booking.to), nights,
-          stay: stays.get(booking.bookingId), unpaid: booking.isUnpaid,
-        }));
         const noteFor = (anchor: HTMLButtonElement): NoteTarget => ({
           anchor, details, name: booking.name, bookingId: booking.bookingId,
           context: [
@@ -1052,6 +1045,13 @@ const Calendar = () => {
             !booking.singleAssignment && "โน้ตของทั้งการจอง",
           ].filter(Boolean).join(" · "),
         });
+        const hover = booking.swapDisplay ? {} : bindPeek(() => ({
+          name: booking.name, bookingId: booking.bookingId, details, noteFor,
+          rooms: roomNames(), status: statusLabelMap[booking.status],
+          channel: platformMap[booking.platformId].label,
+          from: bangkokStayDate(booking.from), to: bangkokStayDate(booking.to), nights,
+          stay: stays.get(booking.bookingId), unpaid: booking.isUnpaid,
+        }));
         nextMergedBookingBlocks.push(
           <div
             role="button"
@@ -1664,7 +1664,15 @@ const Calendar = () => {
         {searchAnnouncement}
       </p>
       {peek && !noteTarget && !preview && !pending && !calendarLoading && peek.anchor.isConnected &&
-        <BookingPeek key={peek.bookingId + peek.from + peek.rooms} target={peek} />}
+        <BookingPeek key={peek.bookingId + peek.from + peek.rooms} target={peek}
+          onPointerEnter={keepPeek} onPointerLeave={leavePeek}
+          onEdit={() => {
+            const button = peek.anchor.nextElementSibling;
+            if (button instanceof HTMLButtonElement && button.matches(".timelineNote")) {
+              dismissPeek();
+              setNoteTarget(peek.noteFor(button));
+            }
+          }} />}
       {noteTarget && (
         <PlanningNote target={noteTarget} onClose={() => setNoteTarget(null)} onChange={updateNote} />
       )}

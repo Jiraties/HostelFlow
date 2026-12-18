@@ -1,13 +1,14 @@
 .bookingPeek {
-  pointer-events: none;
+  padding-block: 8px;
   z-index: 1200;
 }
 
 .bookingPeek__card {
-  width: min(22rem, calc(100vw - 1.5rem));
+  width: min(19rem, calc(100vw - 1.5rem));
   max-height: calc(100dvh - 2rem);
-  overflow: hidden;
-  padding: 1rem 1.15rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .85rem;
   border: 1px solid #e9eaec;
   border-radius: 1rem;
   background: white;
@@ -36,30 +37,54 @@
   .bookingPeek__card { transition: none; }
 }
 
+.bookingPeek:has([data-closing]) { pointer-events: none; }
 .bookingPeek__card header,
-.bookingPeek__card dl > div {
+.bookingPeek__facts > div,
+.bookingPeek__action {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .75rem;
+  align-items: center;
+  gap: .45rem;
 }
-.bookingPeek__card header strong { font-size: 1.1rem; font-weight: 600; }
+.bookingPeek__card header { justify-content: space-between; }
+.bookingPeek__card header strong { font-size: 1.05rem; font-weight: 600; }
 .bookingPeek__card header span,
-.bookingPeek__card dt,
+.bookingPeek__facts small,
 .bookingPeek__reference {
   color: #656970;
-  font-size: .85rem;
+  font-size: .83rem;
 }
-.bookingPeek__card header span, .bookingPeek__card dt { flex-shrink: 0; }
-.bookingPeek__card dl, .bookingPeek__card section {
-  border-top: 1px solid #eee;
-  margin: .65rem 0 0;
-  padding-top: .65rem;
+.bookingPeek__card header span { flex-shrink: 0; }
+.bookingPeek__card svg { width: 1rem; height: 1rem; flex: none; }
+.bookingPeek__facts {
+  margin-block: .6rem;
   display: grid;
-  gap: .3rem;
+  gap: .25rem;
+  font-size: .9rem;
 }
-.bookingPeek__card dd { margin: 0; font-size: .9rem; text-align: right; }
-.bookingPeek__due dd { color: #bb2342; font-weight: 600; }
+.bookingPeek__facts > div { flex-wrap: wrap; }
+.bookingPeek__facts svg { color: #777; }
+.bookingPeek__facts svg + svg { margin-left: .4rem; }
+.bookingPeek__due { color: #bb2342; font-weight: 600; }
+.bookingPeek__note {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  width: 100%;
+  padding: .55rem;
+  border: 0;
+  border-radius: .65rem;
+  background: #ffbf001a;
+  color: inherit;
+  font: inherit;
+  font-size: .9rem;
+  text-align: left;
+  cursor: pointer;
+}
+.bookingPeek__note:hover { background: #ffbf0030; }
+.bookingPeek__note > svg { color: #ffbf00; width: 1.15rem; height: 1.15rem; }
+.bookingPeek__action { gap: .2rem; color: #805400; font-size: .84rem; font-weight: 600; white-space: nowrap; }
+.bookingPeek__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bookingPeek__card .planningNote__meta { margin-top: .35rem; font-size: .76rem; }
 .bookingPeek__text {
   white-space: pre-wrap;
   display: -webkit-box;

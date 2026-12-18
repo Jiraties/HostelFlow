@@ -452,7 +452,7 @@ test("Booking Peek shows full stay and hovered assignment without extra reads", 
   const peek = page.locator(".bookingPeek__card");
   await peek.waitFor();
   const text = await peek.innerText();
-  for (const value of ["Shared", "Walk-In", "Demo 2", "6 คืน", "1,800", "300", "Late arrival"])
+  for (const value of ["Shared", "Walk-In", "Demo 2", "10–16/04", "14–16/04", "1,800", "300", "Late arrival"])
     assert.ok(text.includes(value), value);
   assert.equal(await bar.getAttribute("title"), null);
   assert.equal(await peek.evaluate(node => getComputedStyle(node).transitionDuration), "0.15s, 0.15s");
@@ -472,3 +472,23 @@ test("Booking Peek shows full stay and hovered assignment without extra reads", 
   await page.mouse.up();
   assert.deepEqual(calls, ["bookings/getMonthCalendar"]);
 });
+
+for (const [id, action, note] of [
+  ["Shared", "แก้ไขโน้ต", "Late arrival"],
+  ["Empty", "เพิ่มโน้ต", ""],
+  ["Short", "แก้ไขโน้ต", "Early"],
+]) {
+  test(`Booking Peek allows moving the pointer to ${action} for ${id} without opening the booking`, async t => {
+    const { page, calls } = await planning(t);
+    await page.locator(`[data-booking-id="${id}"]`).first().hover();
+    const button = page.getByRole("button", { name: action, exact: true });
+    await button.waitFor();
+    await button.evaluate(node => Promise.all(node.parentElement.getAnimations().map(a => a.finished)));
+    const box = await button.boundingBox();
+    await page.mouse.move(box.x + box.width - 30, box.y + box.height / 2, { steps: 15 });
+    await page.mouse.click(box.x + box.width - 30, box.y + box.height / 2);
+    assert.equal(await page.locator(".planningNote textarea").inputValue(), note);
+    assert.equal(await page.locator(".bookingPeek").count(), 0);
+    assert.deepEqual(calls, ["bookings/getMonthCalendar"]);
+  });
+}

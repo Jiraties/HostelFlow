@@ -81,6 +81,7 @@
 .planningNote .appModal__header + .planningNote__meta { margin-top: -.7rem; }
 .planningNote textarea.boxInput {
   width: 100%;
+  background-color: #ffbf0010;
   resize: vertical;
   min-height: 7rem;
   font: inherit;
