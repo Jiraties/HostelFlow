@@ -424,8 +424,7 @@
   color: var(--primary-color);
 }
 
-.sidebar--collapsed .sidebar__settingsAction,
-.sidebar--collapsed .sidebar__logoutAction {
+.sidebar--collapsed .sidebar__settingsAction {
   gap: 0;
   height: 3.25rem;
   justify-content: center;
@@ -433,53 +432,6 @@
   min-height: 3.25rem;
   padding: 0;
   width: 3.25rem;
-}
-
-.sidebar__logoutAction {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 0.8rem;
-  color: #6b7280;
-  cursor: pointer;
-  display: flex;
-  flex: 0 0 auto;
-  font: inherit;
-  gap: 0.65rem;
-  margin-top: 0.25rem;
-  min-height: 3rem;
-  padding: 0.4rem 0.55rem;
-  text-align: left;
-  width: 100%;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.sidebar__logoutAction:hover:not(:disabled),
-.sidebar__logoutAction:focus-visible {
-  background: var(--light-red);
-  color: var(--red);
-  outline: none;
-}
-
-.sidebar__logoutAction:hover:not(:disabled) .sidebar__settingsIcon,
-.sidebar__logoutAction:focus-visible .sidebar__settingsIcon {
-  color: var(--red);
-}
-
-.sidebar__logoutAction:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.mobileMore__item--logout {
-  color: var(--red);
-}
-
-.mobileMore__item--logout i {
-  color: var(--red);
 }
 
 .sidebar--collapsed .sidebar__settingsCopy {
