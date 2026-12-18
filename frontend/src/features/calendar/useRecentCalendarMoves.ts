@@ -70,7 +70,6 @@ export function applySavedMovesToRecent(
 
 export function useRecentCalendarMoves() {
   const [recentMoves, setRecentMoves] = useState<RecentCalendarMove[]>([]);
-  const [highlightMoves, setHighlightMoves] = useState(true);
 
   const recordMoves = useCallback(
     (
@@ -97,8 +96,6 @@ export function useRecentCalendarMoves() {
   return {
     recentMoves,
     recentMoveMap,
-    highlightMoves,
-    setHighlightMoves,
     recordMoves,
     clearMoves,
   };

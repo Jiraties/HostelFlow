@@ -23,6 +23,8 @@ export interface UserSettings {
   calendarColorMode: CalendarColorMode;
   calendarDensity: Density;
   calendarBookingPeek: boolean;
+  calendarShowNoteIndicator: boolean;
+  calendarHighlightMoved: boolean;
   tableDensity: Density;
   defaultPlatformId: PlatformId | "";
   defaultPaymentMethod: PaymentMethod | "";
@@ -51,6 +53,8 @@ export const defaultUserSettings: UserSettings = {
   calendarColorMode: "source",
   calendarDensity: "comfortable",
   calendarBookingPeek: true,
+  calendarShowNoteIndicator: true,
+  calendarHighlightMoved: true,
   tableDensity: "comfortable",
   defaultPlatformId: "",
   defaultPaymentMethod: "",
@@ -86,6 +90,14 @@ const userSettingsSchema = new mongoose.Schema<UserSettings>(
     calendarBookingPeek: {
       type: Boolean,
       default: defaultUserSettings.calendarBookingPeek,
+    },
+    calendarShowNoteIndicator: {
+      type: Boolean,
+      default: defaultUserSettings.calendarShowNoteIndicator,
+    },
+    calendarHighlightMoved: {
+      type: Boolean,
+      default: defaultUserSettings.calendarHighlightMoved,
     },
     tableDensity: {
       type: String,

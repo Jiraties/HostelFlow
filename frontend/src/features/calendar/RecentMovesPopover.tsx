@@ -12,7 +12,6 @@ const timeFormatter = new Intl.DateTimeFormat("th-TH", {
 type RecentMovesPopoverProps = {
   moves: RecentCalendarMove[];
   highlight: boolean;
-  onHighlightChange: (enabled: boolean) => void;
   onClear: () => void;
   onSelectBooking: (bookingId: string) => void;
 };
@@ -20,12 +19,10 @@ type RecentMovesPopoverProps = {
 const RecentMovesPopover = ({
   moves,
   highlight,
-  onHighlightChange,
   onClear,
   onSelectBooking,
 }: RecentMovesPopoverProps) => {
   const [open, setOpen] = useState(false);
-  const [toggleInit, setToggleInit] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -90,26 +87,6 @@ const RecentMovesPopover = ({
               }}
             >
               ล้าง
-            </button>
-          </div>
-
-          <div className="recentMoves__toggleRow">
-            <span className="recentMoves__toggleLabel">เน้นบนตาราง</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={highlight}
-              aria-label="เน้นการจองที่เพิ่งย้ายบนตาราง"
-              data-on={highlight ? "true" : "false"}
-              className={`t-toggle recentMoves__switch${
-                toggleInit ? " is-init" : ""
-              }`}
-              onClick={() => {
-                setToggleInit(true);
-                onHighlightChange(!highlight);
-              }}
-            >
-              <span className="t-toggle-thumb recentMoves__switchThumb" />
             </button>
           </div>
 

@@ -28,6 +28,8 @@ export interface UserSettings {
   calendarColorMode: CalendarColorMode;
   calendarDensity: CalendarDensity;
   calendarBookingPeek: boolean;
+  calendarShowNoteIndicator: boolean;
+  calendarHighlightMoved: boolean;
   tableDensity: Density;
   defaultPlatformId: PlatformId | "";
   defaultPaymentMethod: PaymentMethod | "";
@@ -40,6 +42,8 @@ export const defaultUserSettings: UserSettings = {
   calendarColorMode: "source",
   calendarDensity: "comfortable",
   calendarBookingPeek: true,
+  calendarShowNoteIndicator: true,
+  calendarHighlightMoved: true,
   tableDensity: "comfortable",
   defaultPlatformId: "",
   defaultPaymentMethod: "",

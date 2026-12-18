@@ -257,6 +257,12 @@ const Calendar = () => {
       : defaultUserSettings.calendarDensity;
   const calendarBookingPeek =
     user?.settings.calendarBookingPeek ?? defaultUserSettings.calendarBookingPeek;
+  const calendarShowNoteIndicator =
+    user?.settings.calendarShowNoteIndicator ??
+    defaultUserSettings.calendarShowNoteIndicator;
+  const calendarHighlightMoved =
+    user?.settings.calendarHighlightMoved ??
+    defaultUserSettings.calendarHighlightMoved;
   const calendarLegend = [
     ...(calendarColorMode === "source"
       ? sourceLegendItems
@@ -369,8 +375,6 @@ const Calendar = () => {
   const {
     recentMoves,
     recentMoveMap,
-    highlightMoves,
-    setHighlightMoves,
     recordMoves,
     clearMoves,
   } = useRecentCalendarMoves();
@@ -1121,7 +1125,7 @@ const Calendar = () => {
           anchor, details, name: booking.name, bookingId: booking.bookingId,
         });
         const movedEntry = recentMoveMap.get(booking.bookingId);
-        const isRecentlyMoved = !booking.swapDisplay && highlightMoves && Boolean(movedEntry);
+        const isRecentlyMoved = !booking.swapDisplay && calendarHighlightMoved && Boolean(movedEntry);
         const isMovePulsing = !booking.swapDisplay && pulsingBookingId === booking.bookingId;
         const hover = booking.swapDisplay || !calendarBookingPeek ? {} : bindPeek(() => ({
           name: booking.name, bookingId: booking.bookingId, details, noteFor,
@@ -1142,7 +1146,7 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
-            data-has-note={!booking.swapDisplay && hasNote ? "true" : undefined}
+            data-has-note={!booking.swapDisplay && calendarShowNoteIndicator && hasNote ? "true" : undefined}
             data-recently-moved={isRecentlyMoved ? "true" : undefined}
             data-recent-pulse={isMovePulsing ? "true" : undefined}
             data-swap-display={booking.swapDisplay}
@@ -1191,7 +1195,7 @@ const Calendar = () => {
             </p>
           </div>,
         );
-        if (!booking.swapDisplay && hasNote) {
+        if (!booking.swapDisplay && calendarShowNoteIndicator && hasNote) {
           nextMergedBookingBlocks.push(
             <button
               key={`note-${segmentKey}-${groupIndex}`}
@@ -1230,9 +1234,10 @@ const Calendar = () => {
     businessDay,
     calendarColorMode,
     calendarBookingPeek,
+    calendarShowNoteIndicator,
+    calendarHighlightMoved,
     densityMetrics,
     recentMoveMap,
-    highlightMoves,
     pulsingBookingId,
     dateFormat,
     month,
@@ -1438,7 +1443,11 @@ const Calendar = () => {
   };
 
   const updateCalendarSetting = async <
-    K extends "calendarBookingPeek" | "calendarColorMode",
+    K extends
+      | "calendarBookingPeek"
+      | "calendarShowNoteIndicator"
+      | "calendarHighlightMoved"
+      | "calendarColorMode",
   >(
     key: K,
     value: UserSettings[K],
@@ -2090,8 +2099,7 @@ const Calendar = () => {
           )}
           <RecentMovesPopover
             moves={recentMoves}
-            highlight={highlightMoves}
-            onHighlightChange={setHighlightMoves}
+            highlight={calendarHighlightMoved}
             onClear={clearMoves}
             onSelectBooking={focusMovedBooking}
           />
@@ -2125,10 +2133,18 @@ const Calendar = () => {
                 <CalendarAppearanceControls
                   variant="popover"
                   bookingPeek={calendarBookingPeek}
+                  showNoteIndicator={calendarShowNoteIndicator}
+                  highlightMoved={calendarHighlightMoved}
                   colorMode={calendarColorMode}
                   density={calendarDensity}
                   onBookingPeekChange={(enabled) =>
                     updateCalendarSetting("calendarBookingPeek", enabled)
+                  }
+                  onShowNoteIndicatorChange={(enabled) =>
+                    updateCalendarSetting("calendarShowNoteIndicator", enabled)
+                  }
+                  onHighlightMovedChange={(enabled) =>
+                    updateCalendarSetting("calendarHighlightMoved", enabled)
                   }
                   onColorModeChange={(mode: CalendarColorMode) =>
                     updateCalendarSetting("calendarColorMode", mode)

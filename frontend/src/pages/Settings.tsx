@@ -333,6 +333,14 @@ const Settings = () => {
                 user?.settings.calendarBookingPeek ??
                 defaultUserSettings.calendarBookingPeek
               }
+              showNoteIndicator={
+                user?.settings.calendarShowNoteIndicator ??
+                defaultUserSettings.calendarShowNoteIndicator
+              }
+              highlightMoved={
+                user?.settings.calendarHighlightMoved ??
+                defaultUserSettings.calendarHighlightMoved
+              }
               colorMode={
                 user?.settings.calendarColorMode ||
                 defaultUserSettings.calendarColorMode
@@ -343,6 +351,12 @@ const Settings = () => {
               }
               onBookingPeekChange={(enabled) =>
                 updateSetting("calendarBookingPeek", enabled)
+              }
+              onShowNoteIndicatorChange={(enabled) =>
+                updateSetting("calendarShowNoteIndicator", enabled)
+              }
+              onHighlightMovedChange={(enabled) =>
+                updateSetting("calendarHighlightMoved", enabled)
               }
               onColorModeChange={(mode) =>
                 updateSetting("calendarColorMode", mode)

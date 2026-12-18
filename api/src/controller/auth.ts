@@ -49,6 +49,14 @@ const normalizeUserSettings = (
       typeof settings?.calendarBookingPeek === "boolean"
         ? settings.calendarBookingPeek
         : defaultUserSettings.calendarBookingPeek,
+    calendarShowNoteIndicator:
+      typeof settings?.calendarShowNoteIndicator === "boolean"
+        ? settings.calendarShowNoteIndicator
+        : defaultUserSettings.calendarShowNoteIndicator,
+    calendarHighlightMoved:
+      typeof settings?.calendarHighlightMoved === "boolean"
+        ? settings.calendarHighlightMoved
+        : defaultUserSettings.calendarHighlightMoved,
     tableDensity: settings?.tableDensity || defaultUserSettings.tableDensity,
     defaultPlatformId:
       settings?.defaultPlatformId ?? defaultUserSettings.defaultPlatformId,
@@ -86,9 +94,20 @@ const sanitizeUser = (user: {
   };
 };
 
+type BooleanUserSetting =
+  | "calendarBookingPeek"
+  | "calendarShowNoteIndicator"
+  | "calendarHighlightMoved";
+
+const booleanUserSettings: readonly BooleanUserSetting[] = [
+  "calendarBookingPeek",
+  "calendarShowNoteIndicator",
+  "calendarHighlightMoved",
+];
+
 type ScalarUserSetting = Exclude<
   keyof UserSettings,
-  "spreadsheetColumnOrders" | "calendarBookingPeek"
+  "spreadsheetColumnOrders" | BooleanUserSetting
 >;
 
 const settingsOptions = {
@@ -163,12 +182,14 @@ const normalizeSettingsUpdate = (
     updates[key] = value as never;
   });
 
-  if (body.calendarBookingPeek !== undefined) {
-    if (typeof body.calendarBookingPeek !== "boolean") {
+  booleanUserSettings.forEach((key) => {
+    const value = body[key];
+    if (value === undefined) return;
+    if (typeof value !== "boolean") {
       throw new Error("ค่าการตั้งค่าไม่ถูกต้อง");
     }
-    updates.calendarBookingPeek = body.calendarBookingPeek;
-  }
+    updates[key] = value;
+  });
 
   if (body.spreadsheetColumnOrders !== undefined) {
     updates.spreadsheetColumnOrders = normalizeSpreadsheetColumnOrders(
