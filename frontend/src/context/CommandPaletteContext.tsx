@@ -84,7 +84,8 @@ export const CommandPaletteProvider = ({
   }, []);
 
   const handleBookingCreated = useCallback(
-    (createdBooking: booking) => {
+    (createdBooking: booking, options?: { keepOpen?: boolean }) => {
+      if (options?.keepOpen) return;
       setAddBookingOpen(false);
       navigate(
         resolveSearchDestination({

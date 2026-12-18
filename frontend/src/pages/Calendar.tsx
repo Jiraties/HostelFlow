@@ -1929,8 +1929,8 @@ const Calendar = () => {
         onClose={closeAddBookingModal}
       >
         <AddBooking
-          appendToBookings={(created) => {
-            setAddBookingIsOpen(false);
+          appendToBookings={(created, options) => {
+            if (!options?.keepOpen) setAddBookingIsOpen(false);
             refreshAfterCalendarMutation({ from: created.checkIn, to: created.checkOut });
           }}
           clickInfo={addBookingClickInfo}

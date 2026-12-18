@@ -61,9 +61,15 @@
   grid-template-columns: 1fr 1fr;
 }
 
-.addBooking__submit {
+.addBooking__actions {
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.addBooking__submit,
+.addBooking__submitSecondary {
   width: fit-content;
-  margin-left: auto;
 }
 
 .addBooking__advanceWrap {
@@ -207,8 +213,10 @@
     margin-bottom: 1.25rem;
   }
 
-  .addBooking__submit {
+  .addBooking__submit,
+  .addBooking__submitSecondary {
     width: 100%;
+    justify-content: center;
   }
 }
 

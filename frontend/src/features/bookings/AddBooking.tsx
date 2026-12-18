@@ -100,7 +100,10 @@ const AddBooking = ({
 }: {
   mode?: "add" | "edit";
   editModeBooking?: booking;
-  appendToBookings?: (booking: booking) => void;
+  appendToBookings?: (
+    booking: booking,
+    options?: { keepOpen?: boolean },
+  ) => void;
   onUpdated?: (booking: booking) => void;
   onClose?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
@@ -120,7 +123,11 @@ const AddBooking = ({
         (segment) => segment.kind === "extension",
       ),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<
+    "save" | "saveAndAdd" | null
+  >(null);
+  const submitting = submittingAction !== null;
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [occupiedRoomIds, setOccupiedRoomIds] = useState<string[]>([]);
   const [availabilityStatus, setAvailabilityStatus] =
     useState<AvailabilityStatus>("idle");
@@ -183,6 +190,8 @@ const AddBooking = ({
     user?.username,
   ]);
   const [formData, setFormData] = useState<BookingFormData>(initialFormData);
+  const [dirtyBaseline, setDirtyBaseline] =
+    useState<BookingFormData>(initialFormData);
   const generatedWalkInBookingIdRef = useRef(
     initialFormData.platformId === "WALK" ? initialFormData.bookingId : "",
   );
@@ -221,12 +230,12 @@ const AddBooking = ({
 
   useEffect(() => {
     onDirtyChange?.(
-      JSON.stringify(formData) !== JSON.stringify(initialFormData) ||
+      JSON.stringify(formData) !== JSON.stringify(dirtyBaseline) ||
         advancePaymentEnabled,
     );
 
     return () => onDirtyChange?.(false);
-  }, [advancePaymentEnabled, formData, initialFormData, onDirtyChange]);
+  }, [advancePaymentEnabled, dirtyBaseline, formData, onDirtyChange]);
 
   const roomAvailabilityReady =
     !isEditMode &&
@@ -707,9 +716,9 @@ const AddBooking = ({
     </div>
   );
 
-  const submitHandler = async () => {
+  const submitHandler = async (keepOpen = false) => {
     if (submitting) return;
-    setSubmitting(true);
+    setSubmittingAction(keepOpen ? "saveAndAdd" : "save");
 
     try {
       const nextErrors = validateForm();
@@ -778,27 +787,79 @@ const AddBooking = ({
           throw err;
         });
 
-      if (appendToBookings) appendToBookings(response.data.booking);
-      setFormData({
+      const retainedPlatform: PlatformId | "" = keepOpen
+        ? formData.platformId
+        : "";
+      const nextWalkInId =
+        keepOpen && retainedPlatform === "WALK" ? generateWalkInBookingId() : "";
+      generatedWalkInBookingIdRef.current = nextWalkInId;
+
+      const nextPaymentMethod: BookingFormData["paymentMethod"] =
+        retainedPlatform === "BOOK" || retainedPlatform === "TRAV"
+          ? "OTA"
+          : retainedPlatform === "HOST"
+            ? "Unpaid"
+            : "";
+
+      const resetFormData: BookingFormData = {
         name: "",
         checkIn: "",
         checkOut: "",
-        platformId: "",
+        platformId: retainedPlatform,
         roomIds: [],
         price: "",
-        paymentMethod: "",
-        bookingId: "",
+        paymentMethod: nextPaymentMethod,
+        bookingId: nextWalkInId,
         staffUsername: user?.username || "",
         note: "",
-      });
+      };
+
+      if (appendToBookings) {
+        appendToBookings(response.data.booking, { keepOpen });
+      }
+      setFormData(resetFormData);
+      setDirtyBaseline(resetFormData);
+      setFormErrors({});
+      setOccupiedRoomIds([]);
+      setAvailabilityStatus("idle");
+      setAvailabilityRangeKey("");
       setAdvancePaymentEnabled(false);
       setAdvancePaymentCalculationMode("percentage");
       setAdvancePaymentPercentage("100");
       setAdvancePaymentAmountInput("");
       setNights("");
+      if (keepOpen) {
+        requestAnimationFrame(() => nameInputRef.current?.focus());
+      }
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
+  };
+
+  const triggerSubmit = (keepOpen = false) => {
+    const guestName = formData.name;
+    toast.promise(submitHandler(keepOpen), {
+      loading: isEditMode
+        ? `กำลังแก้ไขการจองของ ${guestName}`
+        : `กำลังบันทึกการจองของ ${guestName}`,
+      success: isEditMode
+        ? `การจองของ ${guestName} ถูกแก้ไขเรียบร้อยแล้ว`
+        : keepOpen
+          ? `เพิ่มการจองของ ${guestName} แล้ว พร้อมเพิ่มรายการถัดไป`
+          : `การจองของ ${guestName} ถูกเพิ่มเรียบร้อยแล้ว`,
+      error: (err) => {
+        if (err.response?.status === 409) {
+          return err.response.data.message;
+        }
+        return (
+          err.response?.data?.message ||
+          err.message ||
+          (isEditMode
+            ? "เกิดข้อผิดพลาดในการแก้ไขการจอง"
+            : "เกิดข้อผิดพลาดในการเพิ่มการจอง")
+        );
+      },
+    });
   };
 
   return (
@@ -835,6 +896,7 @@ const AddBooking = ({
           <label className="appModal__fieldLabel" htmlFor={`${fieldId}-name`}>ชื่อ-สกุล</label>
           <input
             id={`${fieldId}-name`}
+            ref={nameInputRef}
             type="text"
             className={`boxInput ${formErrors.name ? "boxInput--error" : ""}`}
             value={formData.name}
@@ -1241,34 +1303,25 @@ const AddBooking = ({
         />
       )}
       <ModalFooter className="addBooking__actions">
+        {!isEditMode && (
+          <ActionButton
+            text="บันทึกและเพิ่มต่อ"
+            icon="bx-list-plus"
+            disabled={submitting}
+            loading={submittingAction === "saveAndAdd"}
+            loadingLabel="กำลังบันทึกและเตรียมเพิ่มต่อ..."
+            onClick={() => triggerSubmit(true)}
+            className="addBooking__submitSecondary"
+          />
+        )}
         <ActionButton
           text={isEditMode ? "บันทึกการแก้ไข" : "เพิ่มการจอง"}
           icon={isEditMode ? "bx-edit" : "bx-plus"}
           highlight
-          loading={submitting}
+          disabled={submitting}
+          loading={submittingAction === "save"}
           loadingLabel={isEditMode ? "กำลังบันทึกการแก้ไข..." : "กำลังเพิ่มการจอง..."}
-          onClick={() =>
-            toast.promise(submitHandler(), {
-              loading: isEditMode
-                ? `กำลังแก้ไขการจองของ ${formData.name}`
-                : `กำลังบันทึกการจองของ ${formData.name}`,
-              success: isEditMode
-                ? `การจองของ ${formData.name} ถูกแก้ไขเรียบร้อยแล้ว`
-                : `การจองของ ${formData.name} ถูกเพิ่มเรียบร้อยแล้ว`,
-              error: (err) => {
-                if (err.response?.status === 409) {
-                  return err.response.data.message;
-                }
-                return (
-                  err.response?.data?.message ||
-                  err.message ||
-                  (isEditMode
-                    ? "เกิดข้อผิดพลาดในการแก้ไขการจอง"
-                    : "เกิดข้อผิดพลาดในการเพิ่มการจอง")
-                );
-              },
-            })
-          }
+          onClick={() => triggerSubmit(false)}
           className="addBooking__submit"
         />
       </ModalFooter>
