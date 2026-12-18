@@ -126,8 +126,17 @@ const AddBooking = ({
   const [submittingAction, setSubmittingAction] = useState<
     "save" | "saveAndAdd" | null
   >(null);
+  const [reopenStage, setReopenStage] = useState<"idle" | "out" | "in">("idle");
+  const reopenTimersRef = useRef<number[]>([]);
   const submitting = submittingAction !== null;
   const nameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      reopenTimersRef.current.forEach((id) => window.clearTimeout(id));
+      reopenTimersRef.current = [];
+    };
+  }, []);
   const [occupiedRoomIds, setOccupiedRoomIds] = useState<string[]>([]);
   const [availabilityStatus, setAvailabilityStatus] =
     useState<AvailabilityStatus>("idle");
@@ -817,19 +826,44 @@ const AddBooking = ({
       if (appendToBookings) {
         appendToBookings(response.data.booking, { keepOpen });
       }
-      setFormData(resetFormData);
-      setDirtyBaseline(resetFormData);
-      setFormErrors({});
-      setOccupiedRoomIds([]);
-      setAvailabilityStatus("idle");
-      setAvailabilityRangeKey("");
-      setAdvancePaymentEnabled(false);
-      setAdvancePaymentCalculationMode("percentage");
-      setAdvancePaymentPercentage("100");
-      setAdvancePaymentAmountInput("");
-      setNights("");
-      if (keepOpen) {
-        requestAnimationFrame(() => nameInputRef.current?.focus());
+
+      const applyReset = () => {
+        setFormData(resetFormData);
+        setDirtyBaseline(resetFormData);
+        setFormErrors({});
+        setOccupiedRoomIds([]);
+        setAvailabilityStatus("idle");
+        setAvailabilityRangeKey("");
+        setAdvancePaymentEnabled(false);
+        setAdvancePaymentCalculationMode("percentage");
+        setAdvancePaymentPercentage("100");
+        setAdvancePaymentAmountInput("");
+        setNights("");
+      };
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (keepOpen && !prefersReducedMotion) {
+        reopenTimersRef.current.forEach((id) => window.clearTimeout(id));
+        reopenTimersRef.current = [];
+        setReopenStage("out");
+        const swapTimer = window.setTimeout(() => {
+          applyReset();
+          setReopenStage("in");
+          requestAnimationFrame(() => nameInputRef.current?.focus());
+          const doneTimer = window.setTimeout(() => {
+            setReopenStage("idle");
+          }, 220);
+          reopenTimersRef.current.push(doneTimer);
+        }, 140);
+        reopenTimersRef.current.push(swapTimer);
+      } else {
+        applyReset();
+        if (keepOpen) {
+          requestAnimationFrame(() => nameInputRef.current?.focus());
+        }
       }
     } finally {
       setSubmittingAction(null);
@@ -863,7 +897,14 @@ const AddBooking = ({
   };
 
   return (
-    <ModalSurface as="form" spacing="relaxed" onClose={onClose}>
+    <ModalSurface
+      as="form"
+      spacing="relaxed"
+      onClose={onClose}
+      className={
+        reopenStage !== "idle" ? `addBooking--reopen-${reopenStage}` : undefined
+      }
+    >
       <ModalHeading className="addBooking__title">
         {mode === "add" ? "เพิ่มการจองใหม่" : "แก้ไขการจอง"}
       </ModalHeading>
