@@ -1,3 +1,16 @@
+/* Render the note corner inside the bar so it clips cleanly to the exact border-radius. */
+.timeline .timeline__bookedRoomItem[data-has-note="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 13px;
+  height: 13px;
+  background: #ffcb2b;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  pointer-events: none;
+  transition: background-color 140ms ease;
+}
 /* Sibling grid item keeps the note corner click target separate from bar drag/click. */
 .timeline .timelineNote {
   place-self: start end;
@@ -10,23 +23,11 @@
   width: 1.4rem;
   height: 1.4rem;
   padding: 0;
-  overflow: hidden;
   cursor: pointer;
 }
-.timeline .timelineNote svg {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 13px;
-  height: 13px;
-  fill: #ffcb2b;
-  transform-origin: top right;
-  transition: transform 140ms ease, fill 140ms ease;
-}
 @media (hover: hover) {
-  .timeline .timelineNote:hover svg {
-    transform: scale(1.15);
-    fill: #ffd84d;
+  .timeline .timeline__bookedRoomItem[data-has-note="true"]:has(+ .timelineNote:hover)::after {
+    background: #ffe066;
   }
 }
 .timeline .timelineNote:focus-visible { outline: 2px solid white; outline-offset: -2px; }
@@ -35,7 +36,7 @@
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .timeline .timelineNote svg { transition: none; }
+  .timeline .timeline__bookedRoomItem[data-has-note="true"]::after { transition: none; }
 }
 .planningNotePaper.MuiPaper-root {
   border-radius: 1rem;

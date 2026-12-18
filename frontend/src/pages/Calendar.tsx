@@ -1140,7 +1140,8 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
-            data-recently-moved={isRecentlyMoved ? (position.span === 1 ? "short" : "normal") : undefined}
+            data-has-note={!booking.swapDisplay && hasNote ? "true" : undefined}
+            data-recently-moved={isRecentlyMoved ? "true" : undefined}
             data-recent-pulse={isMovePulsing ? "true" : undefined}
             data-swap-display={booking.swapDisplay}
             data-move-preview={booking.swapDisplay === "changed" && booking.bookingId === swapAnchor || undefined}
@@ -1185,15 +1186,6 @@ const Calendar = () => {
               {showNightsPill && (
                 <span className="timeline__itemNights">{nights} คืน</span>
               )}
-              {isRecentlyMoved && (
-                <span
-                  className="timeline__movedBadge"
-                  title={`ย้ายมาจาก ${movedEntry?.fromRooms}`}
-                  aria-label={`ย้ายมาจาก ${movedEntry?.fromRooms}`}
-                >
-                  <i className="bx bx-arrow-right-left timeline__movedIcon" aria-hidden="true" />
-                </span>
-              )}
             </p>
           </div>,
         );
@@ -1212,11 +1204,7 @@ const Calendar = () => {
                 event.stopPropagation();
                 setNoteTarget(noteFor(event.currentTarget));
               }}
-            >
-              <svg viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M0 0h14v14z" />
-              </svg>
-            </button>,
+            />,
           );
         }
       });

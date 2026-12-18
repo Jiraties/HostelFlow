@@ -167,10 +167,14 @@
   font-weight: 500;
 }
 
-.bookingPeek__movedFrom svg {
-  width: .8rem;
-  height: .8rem;
+.bookingPeek__movedIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .88rem;
+  line-height: 1;
   color: var(--primary-color);
+  transform: rotate(90deg);
 }
 
 .bookingPeek__nights {
