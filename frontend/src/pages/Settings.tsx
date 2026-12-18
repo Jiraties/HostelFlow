@@ -17,10 +17,13 @@ import toast from "react-hot-toast";
 import { paymentMethodOptions, platformOptions } from "../helpers/options";
 import { navigationItems } from "../components/navigationItems";
 import {
+  CALENDAR_DENSITY_LEVELS,
   defaultUserSettings,
   type CalendarDensity,
+  type Density,
   type UserSettings,
 } from "../types/userSettings";
+import { calendarDensityLabels } from "../features/calendar/CalendarAppearanceControls";
 
 const baseSelectStyles = customStyles<OptionType>();
 const settingsSelectStyles: ReturnType<typeof customStyles<OptionType>> = {
@@ -35,12 +38,6 @@ const settingsSelectStyles: ReturnType<typeof customStyles<OptionType>> = {
   }),
   dropdownIndicator: (provided) => ({ ...provided, color: "#777" }),
 };
-
-const tableDensityOptions: { value: UserSettings["tableDensity"]; label: string }[] = [
-  { value: "compact", label: "กระชับ" },
-  { value: "comfortable", label: "ปกติ" },
-  { value: "spacious", label: "กว้าง" },
-];
 
 const dateFormatOptions: { value: UserSettings["dateFormat"]; label: string }[] = [
   { value: "dd/MM/yyyy", label: "dd/mm/yyyy" },
@@ -84,10 +81,13 @@ const Settings = () => {
   const [loggingOut, setLoggingOut] = useState(false);
   const densitySaveTimerRef = useRef<number | undefined>(undefined);
   const densityRollbackUserRef = useRef<typeof user>(null);
+  const tableDensitySaveTimerRef = useRef<number | undefined>(undefined);
+  const tableDensityRollbackUserRef = useRef<typeof user>(null);
 
   useEffect(() => {
     return () => {
       window.clearTimeout(densitySaveTimerRef.current);
+      window.clearTimeout(tableDensitySaveTimerRef.current);
     };
   }, []);
 
@@ -254,6 +254,58 @@ const Settings = () => {
     }, 220);
   };
 
+  const updateTableDensity = (nextDensity: Density) => {
+    if (!user) return;
+    if (!tableDensityRollbackUserRef.current) {
+      tableDensityRollbackUserRef.current = user;
+    }
+
+    login({
+      ...user,
+      settings: {
+        ...user.settings,
+        tableDensity: nextDensity,
+      },
+    });
+
+    window.clearTimeout(tableDensitySaveTimerRef.current);
+    tableDensitySaveTimerRef.current = window.setTimeout(async () => {
+      const rollbackUser = tableDensityRollbackUserRef.current;
+      tableDensityRollbackUserRef.current = null;
+      try {
+        const response = await axios.patch(
+          `${API_URL}/auth/me/settings`,
+          { tableDensity: nextDensity },
+          { withCredentials: true },
+        );
+        login({
+          ...response.data.user,
+          settings: {
+            ...(response.data.user?.settings || {}),
+            tableDensity: nextDensity,
+          },
+        });
+        toast.success("บันทึกการตั้งค่าแล้ว");
+      } catch (err) {
+        if (rollbackUser) login(rollbackUser);
+        const errorMessage = axios.isAxiosError(err)
+          ? err.response?.data?.message || "บันทึกการตั้งค่าไม่สำเร็จ"
+          : "บันทึกการตั้งค่าไม่สำเร็จ";
+        toast.error(errorMessage);
+      }
+    }, 220);
+  };
+
+  const currentTableDensity: Density =
+    user?.settings.tableDensity || defaultUserSettings.tableDensity;
+  const tableDensityIndex = Math.max(
+    0,
+    CALENDAR_DENSITY_LEVELS.indexOf(currentTableDensity),
+  );
+  const tableDensityFill = `${
+    (tableDensityIndex / (CALENDAR_DENSITY_LEVELS.length - 1)) * 100
+  }%`;
+
   return (
     <main className="settings">
       <PageHeader title="ตั้งค่า และ ประวัติ" />
@@ -306,102 +358,6 @@ const Settings = () => {
             buttonClassName="settings__logout"
             loading={loggingOut}
           />
-
-          <hr className="settings__separator" />
-
-          <section className="settings__section" aria-labelledby="calendar-appearance-heading">
-            <div className="settings__sectionHeader">
-              <h2 id="calendar-appearance-heading">
-                <i className="bx bx-calendar" aria-hidden="true" />
-                การแสดงผลปฏิทิน
-              </h2>
-            </div>
-            <CalendarAppearanceControls
-              variant="settings"
-              bookingPeek={
-                user?.settings.calendarBookingPeek ??
-                defaultUserSettings.calendarBookingPeek
-              }
-              showNoteIndicator={
-                user?.settings.calendarShowNoteIndicator ??
-                defaultUserSettings.calendarShowNoteIndicator
-              }
-              highlightMoved={
-                user?.settings.calendarHighlightMoved ??
-                defaultUserSettings.calendarHighlightMoved
-              }
-              colorMode={
-                user?.settings.calendarColorMode ||
-                defaultUserSettings.calendarColorMode
-              }
-              density={
-                user?.settings.calendarDensity ||
-                defaultUserSettings.calendarDensity
-              }
-              onBookingPeekChange={(enabled) =>
-                updateSetting("calendarBookingPeek", enabled)
-              }
-              onShowNoteIndicatorChange={(enabled) =>
-                updateSetting("calendarShowNoteIndicator", enabled)
-              }
-              onHighlightMovedChange={(enabled) =>
-                updateSetting("calendarHighlightMoved", enabled)
-              }
-              onColorModeChange={(mode) =>
-                updateSetting("calendarColorMode", mode)
-              }
-              onDensityChange={updateCalendarDensity}
-            />
-          </section>
-
-          <hr className="settings__separator" />
-
-          <section className="settings__section" aria-labelledby="table-settings-heading">
-            <div className="settings__sectionHeader">
-              <h2 id="table-settings-heading">
-                <i className="bx bx-table" aria-hidden="true" />
-                ตารางข้อมูล
-              </h2>
-            </div>
-            <div className="settings__fields">
-              <div className="settings__field">
-                <span className="settings__fieldCopy">
-                  <span className="settings__fieldLabel">ความหนาแน่นตาราง</span>
-                </span>
-                <div
-                  className="settings__segment settings__segment--3"
-                  role="group"
-                  aria-label="ความหนาแน่นตาราง"
-                >
-                  {tableDensityOptions.map((opt) => {
-                    const active =
-                      (user?.settings.tableDensity ||
-                        defaultUserSettings.tableDensity) === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={active}
-                        className={`settings__segmentBtn${active ? " is-active" : ""}`}
-                        onClick={() => {
-                          if (!active) updateSetting("tableDensity", opt.value);
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <SettingsItem
-                label="รูปแบบคอลัมน์ตาราง"
-                buttonLabel="คืนค่าเริ่มต้น"
-                action={() => updateSetting("spreadsheetColumnOrders", {})}
-                icon="bx-reset"
-                buttonClassName="settings__resetLayout"
-              />
-            </div>
-          </section>
 
           <hr className="settings__separator" />
 
@@ -465,6 +421,129 @@ const Settings = () => {
                   })}
                 </div>
               </div>
+            </div>
+          </section>
+
+          <hr className="settings__separator" />
+
+          <section className="settings__section" aria-labelledby="calendar-appearance-heading">
+            <div className="settings__sectionHeader">
+              <h2 id="calendar-appearance-heading">
+                <i className="bx bx-calendar" aria-hidden="true" />
+                การแสดงผลปฏิทิน
+              </h2>
+            </div>
+            <CalendarAppearanceControls
+              variant="settings"
+              bookingPeek={
+                user?.settings.calendarBookingPeek ??
+                defaultUserSettings.calendarBookingPeek
+              }
+              showNoteIndicator={
+                user?.settings.calendarShowNoteIndicator ??
+                defaultUserSettings.calendarShowNoteIndicator
+              }
+              highlightMoved={
+                user?.settings.calendarHighlightMoved ??
+                defaultUserSettings.calendarHighlightMoved
+              }
+              colorMode={
+                user?.settings.calendarColorMode ||
+                defaultUserSettings.calendarColorMode
+              }
+              density={
+                user?.settings.calendarDensity ||
+                defaultUserSettings.calendarDensity
+              }
+              onBookingPeekChange={(enabled) =>
+                updateSetting("calendarBookingPeek", enabled)
+              }
+              onShowNoteIndicatorChange={(enabled) =>
+                updateSetting("calendarShowNoteIndicator", enabled)
+              }
+              onHighlightMovedChange={(enabled) =>
+                updateSetting("calendarHighlightMoved", enabled)
+              }
+              onColorModeChange={(mode) =>
+                updateSetting("calendarColorMode", mode)
+              }
+              onDensityChange={updateCalendarDensity}
+            />
+          </section>
+
+          <hr className="settings__separator" />
+
+          <section className="settings__section" aria-labelledby="table-settings-heading">
+            <div className="settings__sectionHeader">
+              <h2 id="table-settings-heading">
+                <i className="bx bx-table" aria-hidden="true" />
+                ตารางข้อมูล
+              </h2>
+            </div>
+            <div className="settings__fields">
+              <div className="calendarAppearance--settings">
+                <div className="calendarAppearance__row calendarAppearance__row--slider">
+                  <div className="calendarAppearance__sliderHead">
+                    <label
+                      className="calendarAppearance__label"
+                      htmlFor="table-density-slider"
+                    >
+                      ความหนาแน่นตาราง
+                    </label>
+                    <span className="calendarAppearance__sizeValue">
+                      {calendarDensityLabels[currentTableDensity]}
+                    </span>
+                  </div>
+                  <div className="calendarAppearance__sliderWrap">
+                    <span className="calendarAppearance__sliderEnd" aria-hidden="true">
+                      กระชับ
+                    </span>
+                    <div
+                      className="calendarAppearance__sliderTrackBox"
+                      style={{ "--slider-fill": tableDensityFill } as React.CSSProperties}
+                    >
+                      <div className="calendarAppearance__sliderTicks" aria-hidden="true">
+                        {CALENDAR_DENSITY_LEVELS.map((level, idx) => (
+                          <span
+                            key={level}
+                            className={`calendarAppearance__sliderTick${
+                              idx <= tableDensityIndex ? " is-filled" : ""
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <input
+                        id="table-density-slider"
+                        className="calendarAppearance__slider"
+                        type="range"
+                        min={0}
+                        max={CALENDAR_DENSITY_LEVELS.length - 1}
+                        step={1}
+                        value={tableDensityIndex}
+                        aria-label="ความหนาแน่นตาราง"
+                        aria-valuetext={`${calendarDensityLabels[currentTableDensity]} (${tableDensityIndex + 1} จาก ${CALENDAR_DENSITY_LEVELS.length})`}
+                        onChange={(event) => {
+                          const nextLevel =
+                            CALENDAR_DENSITY_LEVELS[Number(event.target.value)];
+                          if (nextLevel && nextLevel !== currentTableDensity) {
+                            updateTableDensity(nextLevel);
+                          }
+                        }}
+                      />
+                    </div>
+                    <span className="calendarAppearance__sliderEnd" aria-hidden="true">
+                      กว้าง
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <SettingsItem
+                label="รูปแบบคอลัมน์ตาราง"
+                buttonLabel="คืนค่าเริ่มต้น"
+                action={() => updateSetting("spreadsheetColumnOrders", {})}
+                icon="bx-reset"
+                buttonClassName="settings__resetLayout"
+              />
             </div>
           </section>
         </div>

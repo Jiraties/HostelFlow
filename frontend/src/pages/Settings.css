@@ -122,10 +122,6 @@
   flex: 0 0 14.5rem;
 }
 
-.settings__segment--3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .settings__segmentBtn {
   border: 0;
   border-radius: 0.5rem;
