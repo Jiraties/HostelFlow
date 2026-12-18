@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router";
 import { API_URL } from "../config/api";
 import { profilePictureUrl } from "../helpers/profilePictureUrl";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { SquircleLoader } from "../components/loading/LoadingPrimitives";
 import RecentActivities from "../features/activities/RecentActivities";
 import PageHeader from "../components/PageHeader";
@@ -19,7 +19,6 @@ import { navigationItems } from "../components/navigationItems";
 import {
   CALENDAR_DENSITY_LEVELS,
   defaultUserSettings,
-  type CalendarDensity,
   type Density,
   type UserSettings,
 } from "../types/userSettings";
@@ -75,21 +74,10 @@ const generalSelectFields: {
 
 const Settings = () => {
   usePageTitle("HostelFlow · ตั้งค่า");
-  const { logout, user, login } = useAuth();
+  const { logout, user, login, saveDensity } = useAuth();
   const navigate = useNavigate();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const densitySaveTimerRef = useRef<number | undefined>(undefined);
-  const densityRollbackUserRef = useRef<typeof user>(null);
-  const tableDensitySaveTimerRef = useRef<number | undefined>(undefined);
-  const tableDensityRollbackUserRef = useRef<typeof user>(null);
-
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(densitySaveTimerRef.current);
-      window.clearTimeout(tableDensitySaveTimerRef.current);
-    };
-  }, []);
 
   const initialPageOptions = navigationItems
     .filter((item) => item.link !== "/settings" && (!item.adminOnly || Boolean(user?.admin)))
@@ -210,90 +198,6 @@ const Settings = () => {
 
       toast.error(errorMessage);
     }
-  };
-
-  const updateCalendarDensity = (nextDensity: CalendarDensity) => {
-    if (!user) return;
-    if (!densityRollbackUserRef.current) {
-      densityRollbackUserRef.current = user;
-    }
-
-    login({
-      ...user,
-      settings: {
-        ...user.settings,
-        calendarDensity: nextDensity,
-      },
-    });
-
-    window.clearTimeout(densitySaveTimerRef.current);
-    densitySaveTimerRef.current = window.setTimeout(async () => {
-      const rollbackUser = densityRollbackUserRef.current;
-      densityRollbackUserRef.current = null;
-      try {
-        const response = await axios.patch(
-          `${API_URL}/auth/me/settings`,
-          { calendarDensity: nextDensity },
-          { withCredentials: true },
-        );
-        login({
-          ...response.data.user,
-          settings: {
-            ...(response.data.user?.settings || {}),
-            calendarDensity: nextDensity,
-          },
-        });
-        toast.success("บันทึกการตั้งค่าแล้ว");
-      } catch (err) {
-        if (rollbackUser) login(rollbackUser);
-        const errorMessage = axios.isAxiosError(err)
-          ? err.response?.data?.message || "บันทึกการตั้งค่าไม่สำเร็จ"
-          : "บันทึกการตั้งค่าไม่สำเร็จ";
-        toast.error(errorMessage);
-      }
-    }, 220);
-  };
-
-  const updateTableDensity = (nextDensity: Density) => {
-    if (!user) return;
-    if (!tableDensityRollbackUserRef.current) {
-      tableDensityRollbackUserRef.current = user;
-    }
-
-    login({
-      ...user,
-      settings: {
-        ...user.settings,
-        tableDensity: nextDensity,
-      },
-    });
-
-    window.clearTimeout(tableDensitySaveTimerRef.current);
-    tableDensitySaveTimerRef.current = window.setTimeout(async () => {
-      const rollbackUser = tableDensityRollbackUserRef.current;
-      tableDensityRollbackUserRef.current = null;
-      try {
-        const response = await axios.patch(
-          `${API_URL}/auth/me/settings`,
-          { tableDensity: nextDensity },
-          { withCredentials: true },
-        );
-        login({
-          ...response.data.user,
-          settings: {
-            ...(response.data.user?.settings || {}),
-            tableDensity: nextDensity,
-          },
-        });
-        toast.success("บันทึกการตั้งค่าแล้ว");
-      } catch (err) {
-        if (rollbackUser) login(rollbackUser);
-        const errorMessage = axios.isAxiosError(err)
-          ? err.response?.data?.message || "บันทึกการตั้งค่าไม่สำเร็จ"
-          : "บันทึกการตั้งค่าไม่สำเร็จ";
-        toast.error(errorMessage);
-      }
-    }, 220);
   };
 
   const currentTableDensity: Density =
@@ -467,7 +371,7 @@ const Settings = () => {
               onColorModeChange={(mode) =>
                 updateSetting("calendarColorMode", mode)
               }
-              onDensityChange={updateCalendarDensity}
+              onDensityChange={value => saveDensity("calendarDensity", value, true)}
             />
           </section>
 
@@ -526,7 +430,7 @@ const Settings = () => {
                           const nextLevel =
                             CALENDAR_DENSITY_LEVELS[Number(event.target.value)];
                           if (nextLevel && nextLevel !== currentTableDensity) {
-                            updateTableDensity(nextLevel);
+                            saveDensity("tableDensity", nextLevel, true);
                           }
                         }}
                       />

@@ -12,6 +12,7 @@ import {
 import { API_URL } from "../config/api";
 import {
   normalizeUserSettings,
+  type Density,
   type UserSettings,
   type SpreadsheetColumnOrders,
 } from "../types/userSettings";
@@ -32,11 +33,19 @@ type AuthUserPayload = Omit<userType, "settings"> & {
   settings?: Partial<UserSettings>;
 };
 
+type DensityKey = "calendarDensity" | "tableDensity";
+type DensitySave = {
+  confirmed: Density;
+  timer?: number;
+  writes: Promise<void>;
+};
+
 type AuthContextType = {
   isAuthenticated: boolean;
   user: userType | null;
   login: (user: AuthUserPayload) => void;
   logout: () => void;
+  saveDensity: (key: DensityKey, value: Density, notify?: boolean) => void;
   saveColumnOrders: (orders?: SpreadsheetColumnOrders) => void;
   resolveStaffName: (username?: string | null) => string;
 };
@@ -46,6 +55,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   login: () => {},
   logout: () => {},
+  saveDensity: () => {},
   saveColumnOrders: () => {},
   resolveStaffName: () => "ไม่ทราบชื่อพนักงาน",
 });
@@ -113,7 +123,50 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     });
   }, [user]);
 
+  // Both pages edit the same session preferences. Debounce per field and
+  // serialize writes so a slow previous request cannot win after navigation.
+  const densities = useRef(new Map<DensityKey, DensitySave>());
+  const clearDensitySaves = useCallback(() => {
+    for (const save of densities.current.values()) window.clearTimeout(save.timer);
+    densities.current.clear();
+  }, []);
+  useEffect(() => clearDensitySaves, [clearDensitySaves]);
+
+  const saveDensity = (key: DensityKey, value: Density, notify = false) => {
+    if (!user || user.settings[key] === value) return;
+    const save: DensitySave = densities.current.get(key) ?? {
+      confirmed: user.settings[key], writes: Promise.resolve(),
+    };
+    densities.current.set(key, save);
+    const apply = (density: Density) => setUser(current => current && ({
+      ...current, settings: { ...current.settings, [key]: density },
+    }));
+    apply(value);
+    window.clearTimeout(save.timer);
+    const latest = () => densities.current.get(key) === save && save.timer === timer;
+    const timer = window.setTimeout(() => {
+      save.writes = save.writes.then(async () => {
+        if (!latest()) return;
+        try {
+          await axios.patch(API_URL + "/auth/me/settings", { [key]: value }, { withCredentials: true });
+          save.confirmed = value;
+          if (!latest()) return;
+          apply(value);
+          if (notify) toast.success("บันทึกการตั้งค่าแล้ว");
+        } catch (error) {
+          if (!latest()) return;
+          apply(save.confirmed);
+          const message = axios.isAxiosError(error) && error.response?.data?.message;
+          toast.error(message || (notify ? "บันทึกการตั้งค่าไม่สำเร็จ" : "ไม่สามารถบันทึกขนาดปฏิทินได้"));
+        }
+        densities.current.delete(key);
+      });
+    }, 220);
+    save.timer = timer;
+  };
+
   const login = (userData: AuthUserPayload) => {
+    if (userData.username !== user?.username || userData.userId !== user?.userId) clearDensitySaves();
     if (userData.userId !== user?.userId ||
         userData.settings?.spreadsheetColumnOrders !== layout.current?.orders)
       layout.current = null;
@@ -124,6 +177,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const logout = () => {
+    clearDensitySaves();
     clearRecentBookings(user?.userId);
     invalidateQueryCache();
     layout.current = null;
@@ -144,7 +198,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <AuthContext.Provider
-      value={{ isAuthenticated: !!user, user, login, logout, saveColumnOrders, resolveStaffName }}
+      value={{ isAuthenticated: !!user, user, login, logout, saveDensity, saveColumnOrders, resolveStaffName }}
     >
       {children}
     </AuthContext.Provider>

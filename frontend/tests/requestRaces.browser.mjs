@@ -348,7 +348,9 @@ async function planning(t, handle) {
       room(5),
     ] };
   }, false, "2036-04-10T12:00:00+07:00");
-  await page.waitForSelector(".timelineNote[data-filled]");
+  // Initial positioning scrolls to today and dismisses any pending hover.
+  await page.waitForFunction(() => document.querySelector(".timeline__wrapper")?.scrollLeft > 0);
+  await page.waitForSelector(".timelineNote");
   return { page, calls };
 }
 
@@ -372,22 +374,24 @@ test("Planning notes share one draft result across bars without opening the book
   assert.deepEqual(calls, ["bookings/getMonthCalendar", "bookings/updateBookingNote/Shared"]);
 });
 
-test("Planning pin and stale note responses preserve an unsaved draft", async t => {
-  const { page, calls } = await planning(t, key => key.includes("pinBooking")
-    ? { json: { booking: { pinned: true, note: "" } } }
-    : { status: 409, json: { message: "Conflict", latest: { note: "Newer", pinned: true } } });
+test("Planning keeps the draft on conflict and can adopt the latest note", async t => {
+  const { page, calls } = await planning(t, () => ({
+    status: 409, json: { message: "Conflict", latest: { note: "Newer", pinned: true } },
+  }));
   await page.locator('[data-booking-id="Empty"]').hover();
-  await page.getByRole("button", { name: "เพิ่มโน้ต Empty" }).click();
+  await page.getByRole("button", { name: "เพิ่มโน้ต", exact: true }).click();
   const editor = page.locator(".planningNote textarea");
   await editor.fill("My draft");
-  await page.locator(".planningNote [aria-pressed]").click();
-  await page.locator('.planningNote [aria-pressed="true"]').waitFor();
   await editor.press("Meta+Enter");
   await page.getByText("Newer", { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), "My draft");
+  const save = page.getByRole("button", { name: "บันทึก", exact: true });
+  assert.equal(await save.isDisabled(), true);
+  await page.getByRole("button", { name: "ใช้โน้ตล่าสุด" }).click();
+  assert.equal(await editor.inputValue(), "Newer");
   await editor.press("Escape");
-  await page.getByText("ออกโดยไม่บันทึก", { exact: true }).click();
-  assert.equal(calls.length, 3);
+  await editor.waitFor({ state: "hidden" });
+  assert.deepEqual(calls, ["bookings/getMonthCalendar", "bookings/updateBookingNote/Empty"]);
 });
 
 test("one-night bars still drag vertically, starting on a note never moves the guest", async t => {
@@ -492,3 +496,108 @@ for (const [id, action, note] of [
     assert.deepEqual(calls, ["bookings/getMonthCalendar"]);
   });
 }
+
+test("density changes survive immediate navigation from Settings and Planning", async t => {
+  const writes = [];
+  const page = await open(t, "settings", (key, req) => {
+    if (key === "bookings/getMonthCalendar") return { json: [] };
+    if (key !== "auth/me/settings") return;
+    writes.push(req.postDataJSON());
+    return { json: { user: { ...account, userId: "self", settings: Object.assign({}, ...writes) } } };
+  });
+  const changeAndLeave = async (from, to, inputs) => {
+    await page.locator(inputs[0][0]).waitFor();
+    await page.evaluate(({ inputs, to }) => {
+      for (const [selector, value] of inputs) {
+        const slider = document.querySelector(selector);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(slider, value);
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      document.querySelector('a[href="/' + to + '"]').click();
+    }, { inputs, to });
+    await page.waitForURL("**/" + to);
+    await page.locator(from).waitFor({ state: "detached" });
+  };
+  const settings = "#calendar-size-slider-settings";
+  const planning = "#calendar-size-slider-popover";
+  await changeAndLeave(settings, "calendar", [[settings, "0"], ["#table-density-slider", "2"]]);
+  await page.getByLabel("ตั้งค่าการแสดงผลปฏิทิน").click();
+  await page.locator(planning).waitFor();
+  assert.equal(await page.locator(planning).inputValue(), "0");
+  await page.waitForTimeout(350);
+  assert.deepEqual(Object.assign({}, ...writes), { calendarDensity: "compact", tableDensity: "spacious" });
+  await changeAndLeave(planning, "settings", [[planning, "2"]]);
+  await page.locator(settings).waitFor();
+  await page.waitForTimeout(350);
+  assert.deepEqual(writes.at(-1), { calendarDensity: "spacious" });
+  assert.equal(await page.locator("#table-density-slider").inputValue(), "2");
+});
+
+test("a failed density save rolls back only that slider to the last confirmed value", async t => {
+  const first = delay();
+  const writes = [];
+  const page = await open(t, "settings", (key, req) => {
+    if (key !== "auth/me/settings") return;
+    const change = req.postDataJSON();
+    writes.push(change);
+    if (change.calendarDensity === "compact") return first.promise;
+    if (change.calendarDensity) return { status: 500, json: { message: "Synthetic density failure" } };
+    return { json: {} };
+  });
+  const calendar = page.locator("#calendar-size-slider-settings");
+  const table = page.locator("#table-density-slider");
+  const pending = page.waitForRequest(req => req.url().endsWith("auth/me/settings"));
+  await calendar.press("Home");
+  await pending;
+  await calendar.press("End");
+  await table.press("End");
+  await page.getByText("บันทึกการตั้งค่าแล้ว", { exact: true }).waitFor();
+  assert.deepEqual(writes, [{ calendarDensity: "compact" }, { tableDensity: "spacious" }]);
+  first.resolve({ json: {} });
+  await page.getByText("Synthetic density failure").waitFor();
+  assert.equal(await calendar.inputValue(), "0");
+  assert.equal(await table.inputValue(), "2");
+});
+
+test("palette save and add another refreshes the mounted calendar", async t => {
+  let created;
+  let reads = 0;
+  const page = await open(t, "calendar", (key, req) => {
+    if (key === "bookings/getMonthCalendar") {
+      reads++;
+      return { json: [{ roomId: created?.roomIds[0] ?? "Demo 1", capacity: 1, category: "dorm", bookings: created ? [{
+        bookingId: created.bookingId, name: created.name, status: "booked", platformId: created.platformId,
+        from: created.checkIn, to: created.checkOut, singleAssignment: true,
+      }] : [] }] };
+    }
+    if (key === "bookings/getRoomAvailability") return { json: { occupiedRoomIds: [] } };
+    if (key === "bookings/newBooking") {
+      created = req.postDataJSON().booking;
+      return { json: { booking: created } };
+    }
+  }, false, "2036-04-10T12:00:00+07:00");
+  await page.locator(".timeline__roomIdItem").first().waitFor();
+  await page.keyboard.press("Control+k");
+  await page.locator('[role="dialog"] input').first().fill("/addBooking");
+  await page.locator('[role="dialog"]').getByText("เพิ่มการจองใหม่", { exact: true }).click();
+  const name = page.getByLabel("ชื่อ-สกุล", { exact: true });
+  await name.fill("Synthetic Booking");
+  await page.getByLabel("Check-in date").fill("10/04/2036");
+  await page.getByLabel("Check-out date").fill("11/04/2036");
+  await name.focus();
+  const select = async (suffix, option) => {
+    await page.locator('input[id$="-' + suffix + '"]').click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  await page.locator('input[id$="-rooms"]').click();
+  await page.getByRole("option").nth(1).click();
+  await select("platform", "Booking.com");
+  await page.locator('input[id$="-price"]').fill("100");
+  await page.locator('input[id$="-booking-id"]').fill("1234567890");
+  await page.getByText("บันทึกและเพิ่มต่อ", { exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('input[id$="-name"]')?.value === "");
+  await page.keyboard.press("Escape");
+  await name.waitFor({ state: "detached" });
+  await page.locator('[data-booking-id="1234567890"]').waitFor();
+  assert.equal(reads, 2);
+});

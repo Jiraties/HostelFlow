@@ -76,6 +76,7 @@ import { requestUnsavedModalClose } from "../helpers/modalGuards";
 import { formatLocalDate } from "../helpers/bookingHelpers";
 import { formatCompactRoomNames, formatShortRoomName } from "../helpers/roomStayHelpers";
 import usePageTitle from "../hooks/useTitle";
+import { useCommandPalette } from "../context/commandPalette";
 import { useAuth } from "../context/AuthContext";
 import { platformOptions } from "../helpers/options";
 // import { dummyBooking } from "./test.tsx";
@@ -246,7 +247,8 @@ const calendarDate = (value: Date | string) =>
 
 const Calendar = () => {
   usePageTitle("HostelFlow · ปฏิทิน");
-  const { user, login } = useAuth();
+  const { user, login, saveDensity } = useAuth();
+  const { bookingCreationVersion } = useCommandPalette();
   const today = calendarDate(new Date());
   const calendarColorMode =
     user?.settings.calendarColorMode || defaultUserSettings.calendarColorMode;
@@ -276,8 +278,6 @@ const Calendar = () => {
   const timelineRef = useRef<HTMLDivElement>(null);
   const monthPickerRef = useRef<HTMLSpanElement>(null);
   const appearancePickerRef = useRef<HTMLSpanElement>(null);
-  const densitySaveTimerRef = useRef<number | undefined>(undefined);
-  const densityRollbackUserRef = useRef<typeof user>(null);
   const selectionChooserRef = useRef<HTMLDivElement>(null);
   const selectionChooserFirstActionRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{
@@ -1488,53 +1488,6 @@ const Calendar = () => {
     }
   };
 
-  const updateCalendarDensity = (nextDensity: CalendarDensity) => {
-    if (!user || nextDensity === calendarDensity) return;
-    if (!densityRollbackUserRef.current) {
-      densityRollbackUserRef.current = user;
-    }
-
-    login({
-      ...user,
-      settings: {
-        ...user.settings,
-        calendarDensity: nextDensity,
-      },
-    });
-
-    window.clearTimeout(densitySaveTimerRef.current);
-    densitySaveTimerRef.current = window.setTimeout(async () => {
-      const rollbackUser = densityRollbackUserRef.current;
-      densityRollbackUserRef.current = null;
-      try {
-        const response = await axios.patch(
-          `${API_URL}/auth/me/settings`,
-          { calendarDensity: nextDensity },
-          { withCredentials: true },
-        );
-        login({
-          ...response.data.user,
-          settings: {
-            ...(response.data.user?.settings || {}),
-            calendarDensity: nextDensity,
-          },
-        });
-      } catch (error) {
-        if (rollbackUser) login(rollbackUser);
-        const message = axios.isAxiosError<{ message?: string }>(error)
-          ? error.response?.data.message
-          : null;
-        toast.error(message || "ไม่สามารถบันทึกขนาดปฏิทินได้");
-      }
-    }, 220);
-  };
-
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(densitySaveTimerRef.current);
-    };
-  }, []);
-
   useEffect(() => {
     if (!isAppearanceOpen) return;
 
@@ -1683,7 +1636,7 @@ const Calendar = () => {
       window.clearTimeout(timeoutId);
       calendarRequestIdRef.current += 1;
     };
-  }, [getRooms, location, showCalendarLoadError]);
+  }, [bookingCreationVersion, getRooms, location, showCalendarLoadError]);
 
   const isfirstRun = useRef(true);
   const hasRooms = rooms.length > 0;
@@ -2137,7 +2090,7 @@ const Calendar = () => {
                   onColorModeChange={(mode: CalendarColorMode) =>
                     updateCalendarSetting("calendarColorMode", mode)
                   }
-                  onDensityChange={updateCalendarDensity}
+                  onDensityChange={value => saveDensity("calendarDensity", value)}
                 />
               </div>
             </MotionDropdown>
