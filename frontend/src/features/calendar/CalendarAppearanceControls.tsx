@@ -13,23 +13,23 @@ export const calendarDensityLabels: Record<CalendarDensity, string> = {
 };
 
 type CalendarAppearanceControlsProps = {
-  bookingPeek: boolean;
-  showNoteIndicator: boolean;
-  highlightMoved: boolean;
+  bookingPeek?: boolean;
+  showNoteIndicator?: boolean;
+  highlightMoved?: boolean;
   colorMode: CalendarColorMode;
   density: CalendarDensity;
   variant?: "settings" | "popover";
-  onBookingPeekChange: (enabled: boolean) => void;
-  onShowNoteIndicatorChange: (enabled: boolean) => void;
-  onHighlightMovedChange: (enabled: boolean) => void;
+  onBookingPeekChange?: (enabled: boolean) => void;
+  onShowNoteIndicatorChange?: (enabled: boolean) => void;
+  onHighlightMovedChange?: (enabled: boolean) => void;
   onColorModeChange: (mode: CalendarColorMode) => void;
   onDensityChange: (density: CalendarDensity) => void;
 };
 
 const CalendarAppearanceControls = ({
-  bookingPeek,
-  showNoteIndicator,
-  highlightMoved,
+  bookingPeek = true,
+  showNoteIndicator = true,
+  highlightMoved = true,
   colorMode,
   density,
   variant = "settings",
@@ -51,80 +51,84 @@ const CalendarAppearanceControls = ({
 
   return (
     <div className={`calendarAppearance calendarAppearance--${variant}`}>
-      <div className="calendarAppearance__row">
-        <div className="calendarAppearance__copy">
-          <span className="calendarAppearance__label">Booking Peek</span>
-          <span className="calendarAppearance__hint">
-            แสดงรายละเอียดการจองเมื่อชี้บนปฏิทิน
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={bookingPeek}
-          aria-label="เปิดหรือปิด Booking Peek"
-          data-on={bookingPeek ? "true" : "false"}
-          className={`t-toggle calendarAppearance__switch${
-            initSwitches.peek ? " is-init" : ""
-          }`}
-          onClick={() => {
-            markInit("peek");
-            onBookingPeekChange(!bookingPeek);
-          }}
-        >
-          <span className="t-toggle-thumb calendarAppearance__switchThumb" />
-        </button>
-      </div>
+      {variant === "settings" && (
+        <>
+          <div className="calendarAppearance__row">
+            <div className="calendarAppearance__copy">
+              <span className="calendarAppearance__label">Booking Peek</span>
+              <span className="calendarAppearance__hint">
+                แสดงรายละเอียดการจองเมื่อชี้บนปฏิทิน
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={bookingPeek}
+              aria-label="เปิดหรือปิด Booking Peek"
+              data-on={bookingPeek ? "true" : "false"}
+              className={`t-toggle calendarAppearance__switch${
+                initSwitches.peek ? " is-init" : ""
+              }`}
+              onClick={() => {
+                markInit("peek");
+                onBookingPeekChange?.(!bookingPeek);
+              }}
+            >
+              <span className="t-toggle-thumb calendarAppearance__switchThumb" />
+            </button>
+          </div>
 
-      <div className="calendarAppearance__row">
-        <div className="calendarAppearance__copy">
-          <span className="calendarAppearance__label">สัญลักษณ์โน้ต</span>
-          <span className="calendarAppearance__hint">
-            แสดงมุมสีเหลืองบนการจองที่มีโน้ต
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showNoteIndicator}
-          aria-label="เปิดหรือปิดสัญลักษณ์โน้ตบนปฏิทิน"
-          data-on={showNoteIndicator ? "true" : "false"}
-          className={`t-toggle calendarAppearance__switch${
-            initSwitches.note ? " is-init" : ""
-          }`}
-          onClick={() => {
-            markInit("note");
-            onShowNoteIndicatorChange(!showNoteIndicator);
-          }}
-        >
-          <span className="t-toggle-thumb calendarAppearance__switchThumb" />
-        </button>
-      </div>
+          <div className="calendarAppearance__row">
+            <div className="calendarAppearance__copy">
+              <span className="calendarAppearance__label">สัญลักษณ์โน้ต</span>
+              <span className="calendarAppearance__hint">
+                แสดงมุมสีเหลืองบนการจองที่มีโน้ต
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showNoteIndicator}
+              aria-label="เปิดหรือปิดสัญลักษณ์โน้ตบนปฏิทิน"
+              data-on={showNoteIndicator ? "true" : "false"}
+              className={`t-toggle calendarAppearance__switch${
+                initSwitches.note ? " is-init" : ""
+              }`}
+              onClick={() => {
+                markInit("note");
+                onShowNoteIndicatorChange?.(!showNoteIndicator);
+              }}
+            >
+              <span className="t-toggle-thumb calendarAppearance__switchThumb" />
+            </button>
+          </div>
 
-      <div className="calendarAppearance__row">
-        <div className="calendarAppearance__copy">
-          <span className="calendarAppearance__label">เน้นการจองที่เพิ่งย้าย</span>
-          <span className="calendarAppearance__hint">
-            แสดงเส้นประบนการจองที่เพิ่งย้าย
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={highlightMoved}
-          aria-label="เปิดหรือปิดการเน้นการจองที่เพิ่งย้ายบนตาราง"
-          data-on={highlightMoved ? "true" : "false"}
-          className={`t-toggle calendarAppearance__switch${
-            initSwitches.moved ? " is-init" : ""
-          }`}
-          onClick={() => {
-            markInit("moved");
-            onHighlightMovedChange(!highlightMoved);
-          }}
-        >
-          <span className="t-toggle-thumb calendarAppearance__switchThumb" />
-        </button>
-      </div>
+          <div className="calendarAppearance__row">
+            <div className="calendarAppearance__copy">
+              <span className="calendarAppearance__label">เน้นการจองที่เพิ่งย้าย</span>
+              <span className="calendarAppearance__hint">
+                แสดงเส้นประบนการจองที่เพิ่งย้าย
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={highlightMoved}
+              aria-label="เปิดหรือปิดการเน้นการจองที่เพิ่งย้ายบนตาราง"
+              data-on={highlightMoved ? "true" : "false"}
+              className={`t-toggle calendarAppearance__switch${
+                initSwitches.moved ? " is-init" : ""
+              }`}
+              onClick={() => {
+                markInit("moved");
+                onHighlightMovedChange?.(!highlightMoved);
+              }}
+            >
+              <span className="t-toggle-thumb calendarAppearance__switchThumb" />
+            </button>
+          </div>
+        </>
+      )}
 
       <div className="calendarAppearance__row calendarAppearance__row--color">
         <div className="calendarAppearance__copy">

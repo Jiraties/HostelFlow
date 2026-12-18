@@ -2132,20 +2132,8 @@ const Calendar = () => {
                 </div>
                 <CalendarAppearanceControls
                   variant="popover"
-                  bookingPeek={calendarBookingPeek}
-                  showNoteIndicator={calendarShowNoteIndicator}
-                  highlightMoved={calendarHighlightMoved}
                   colorMode={calendarColorMode}
                   density={calendarDensity}
-                  onBookingPeekChange={(enabled) =>
-                    updateCalendarSetting("calendarBookingPeek", enabled)
-                  }
-                  onShowNoteIndicatorChange={(enabled) =>
-                    updateCalendarSetting("calendarShowNoteIndicator", enabled)
-                  }
-                  onHighlightMovedChange={(enabled) =>
-                    updateCalendarSetting("calendarHighlightMoved", enabled)
-                  }
                   onColorModeChange={(mode: CalendarColorMode) =>
                     updateCalendarSetting("calendarColorMode", mode)
                   }
