@@ -724,6 +724,7 @@ const AddBooking = ({
           `${API_URL}/bookings/editBooking/${bookingIdSegment(editModeBooking.bookingId)}`,
           {
             expectedRevision: editModeBooking.revision,
+            expectedNote: editModeBooking.note || "",
             booking: {
               name: formData.name,
               checkIn: formData.checkIn,

@@ -1,0 +1,119 @@
+/* Sibling grid items keep the bar's click, keyboard and pointer capture separate. */
+.timeline .timeline__bookedRoomItem[data-note-space="normal"] {
+  padding-right: 2rem;
+}
+.timeline .timeline__bookedRoomItem[data-note-space="short"] {
+  padding-inline: .45rem;
+}
+.timeline .timeline__bookedRoomItem--unpaid[data-note-space="short"] {
+  padding-left: .85rem;
+}
+.timeline .timelineNote {
+  place-self: center end;
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: .45rem;
+  width: 1.75rem;
+  height: 1.9rem;
+  padding: 0;
+  margin-right: .15rem;
+  color: white;
+  font-size: 1.05rem;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+.timeline .timelineNote[data-short] {
+  align-self: start;
+  margin-right: 0;
+  width: 1.15rem;
+  height: 1.05rem;
+  font-size: .85rem;
+}
+.timeline .timelineNote:is([data-filled], :focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .timeline .timeline__bookedRoomItem:hover + .timelineNote,
+  .timeline .timelineNote:hover {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .timeline .timelineNote:hover { background: #0002; }
+}
+.timeline .timelineNote:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.timeline[data-notes-disabled] .timelineNote {
+  visibility: hidden;
+  pointer-events: none;
+}
+.planningNotePreview {
+  pointer-events: none;
+  z-index: 1200;
+}
+.planningNotePreview__card {
+  background: white;
+  border: 1px solid #eee;
+  border-radius: 1rem;
+  box-shadow: var(--main-shadow);
+  width: min(19rem, 90vw);
+  margin-block: .4rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.planningNotePreview__text {
+  margin-block: .4rem;
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.planningNotePaper.MuiPaper-root {
+  border-radius: 1rem;
+  box-shadow: var(--main-shadow);
+  width: min(24rem, calc(100vw - 2rem));
+}
+.planningNotePaper .planningNote {
+  width: 100%;
+  padding: 1.25rem;
+  box-shadow: none;
+  max-height: calc(100dvh - 2rem);
+}
+.planningNote.appModal { gap: .85rem; overflow-wrap: anywhere; }
+.planningNote .appModal__title { font-size: 1.15rem; }
+.planningNote__meta { font-size: .84rem; color: #656970; }
+.planningNote .appModal__header + .planningNote__meta { margin-top: -.7rem; }
+.planningNote textarea.boxInput {
+  width: 100%;
+  resize: vertical;
+  min-height: 7rem;
+  font: inherit;
+  line-height: 1.5;
+  border: 1px solid #e7e7e7;
+  padding: .85rem;
+  box-shadow: none;
+}
+.planningNote textarea:focus { outline: 1px solid var(--primary-color); }
+.planningNote__actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.planningNote__actions .home__action { padding: .6rem .9rem; width: auto; }
+.planningNote__actions .home__action i { display: none; }
+.planningNote__actions button[aria-pressed], .planningNote__conflict button {
+  font: inherit;
+  border: 0;
+  padding: .4rem 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  gap: .3rem;
+  align-items: center;
+  margin-right: auto;
+}
+.planningNote__actions [aria-pressed="true"] svg { color: var(--primary-color); }
+.planningNote__conflict { background: #fff9e5; border-radius: .75rem; padding: .8rem; }
+.planningNote__conflict p { white-space: pre-wrap; }
+.planningNote__conflict button { text-decoration: underline; margin-right: .75rem; }

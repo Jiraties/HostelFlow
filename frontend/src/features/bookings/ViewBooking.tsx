@@ -1,3 +1,4 @@
+import { updateBookingNoteOrPin } from "./bookingNoteApi";
 import { ModalRoot, ModalSurface, ModalHeading, ModalFooter } from "../../components/modal/AppModal";
 import { bangkokStayDate } from "../../helpers/checkoutNights";
 import { CorrectionRequestDialog } from "../finance/CorrectionRequests";
@@ -1463,10 +1464,9 @@ const ViewBooking = ({
     setNoteSaving(true);
 
     try {
-      const response = await axios.patch(
-        `${API_URL}/bookings/updateBookingNote/${bookingIdSegment(data.bookingId)}`,
-        { note: noteDraft },
-        { withCredentials: true },
+      const response = await updateBookingNoteOrPin(
+        data.bookingId,
+        { note: noteDraft, expectedNote: data.note || "" },
       );
 
       if (response.data.booking) {
@@ -1517,10 +1517,9 @@ const ViewBooking = ({
     setPinSaving(true);
 
     try {
-      const response = await axios.patch(
-        `${API_URL}/bookings/pinBooking/${bookingIdSegment(data.bookingId)}`,
-        { pinned: nextPinned },
-        { withCredentials: true },
+      const response = await updateBookingNoteOrPin(
+        data.bookingId,
+        { pinned: nextPinned, expectedPinned: Boolean(data.pinned) },
       );
 
       if (response.data.booking) {

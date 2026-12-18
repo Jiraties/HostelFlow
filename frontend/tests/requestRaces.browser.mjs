@@ -19,8 +19,9 @@ const refresh = '[aria-label="อัปเดตข้อมูล"]';
 const approve = '[aria-label="อนุมัติรายการ"]';
 const tab = (page, section) => page.click('.manage__navigation a[href*="section=' + section + '"]');
 
-async function open(t, path, respond, admin = true) {
+async function open(t, path, respond, admin = true, now) {
   const page = await browser.newPage({ timezoneId: "Asia/Bangkok" });
+  if (now) await page.clock.setFixedTime(new Date(now));
   page.setDefaultTimeout(3500);
   const errors = [];
   page.on("pageerror", err => errors.push(err.message));
@@ -317,4 +318,124 @@ test("only visible Management resources load and hidden tabs do not poll", async
   });
   await page.waitForTimeout(200);
   assert.deepEqual(requests.sort(), badges);
+});
+
+async function planning(t, handle) {
+  const calls = [];
+  const page = await open(t, "calendar", (key, req) => {
+    if (!key.startsWith("bookings/") || key.endsWith("/count")) return;
+    calls.push(key);
+    if (key !== "bookings/getMonthCalendar") return handle?.(key, req);
+    const room = (number, bookings = []) => ({
+      roomId: "Demo " + number, category: "dorm", capacity: 1, bookings,
+    });
+    const bar = (id, day, nights, details) => {
+      const from = "2036-04-" + day;
+      const to = "2036-04-" + (day + nights);
+      return { bookingId: id, name: id, status: "booked", platformId: "WALK",
+        singleAssignment: id !== "Shared", move: { revision: 2, from, to }, from, to, details };
+    };
+    return { json: [
+      room(1, [bar("Shared", 10, 4, { note: "Late arrival", pinned: false })]),
+      room(2, [bar("Shared", 14, 2)]),
+      room(3, [bar("Short", 10, 1, { note: "Early", pinned: false })]),
+      room(4, [bar("Empty", 12, 3)]),
+      room(5),
+    ] };
+  }, false, "2036-04-10T12:00:00+07:00");
+  await page.waitForSelector(".timelineNote[data-filled]");
+  return { page, calls };
+}
+
+test("Planning notes share one draft result across bars without opening the booking or refreshing the month", async t => {
+  const { page, calls } = await planning(t, (key, req) => {
+    const { note, expectedNote } = req.postDataJSON();
+    assert.equal(expectedNote, "Late arrival");
+    return { json: { booking: { note, pinned: false } } };
+  });
+  const icons = page.getByRole("button", { name: "ดูโน้ต Shared" });
+  await icons.first().hover();
+  await page.getByText("Late arrival", { exact: true }).waitFor();
+  await icons.first().click();
+  const editor = page.locator(".planningNote textarea");
+  await editor.fill("Updated");
+  await editor.press("Control+Enter");
+  await editor.waitFor({ state: "hidden" });
+  await icons.last().click();
+  assert.equal(await editor.inputValue(), "Updated");
+  await editor.press("Escape");
+  assert.deepEqual(calls, ["bookings/getMonthCalendar", "bookings/updateBookingNote/Shared"]);
+});
+
+test("Planning pin and stale note responses preserve an unsaved draft", async t => {
+  const { page, calls } = await planning(t, key => key.includes("pinBooking")
+    ? { json: { booking: { pinned: true, note: "" } } }
+    : { status: 409, json: { message: "Conflict", latest: { note: "Newer", pinned: true } } });
+  await page.locator('[data-booking-id="Empty"]').hover();
+  await page.getByRole("button", { name: "เพิ่มโน้ต Empty" }).click();
+  const editor = page.locator(".planningNote textarea");
+  await editor.fill("My draft");
+  await page.locator(".planningNote [aria-pressed]").click();
+  await page.locator('.planningNote [aria-pressed="true"]').waitFor();
+  await editor.press("Meta+Enter");
+  await page.getByText("Newer", { exact: true }).waitFor();
+  assert.equal(await editor.inputValue(), "My draft");
+  await editor.press("Escape");
+  await page.getByText("ออกโดยไม่บันทึก", { exact: true }).click();
+  assert.equal(calls.length, 3);
+});
+
+test("one-night bars still drag vertically, starting on a note never moves the guest", async t => {
+  const { page, calls } = await planning(t, () => ({ json: { booking: { revision: 3 } } }));
+  const bar = page.locator('[data-booking-id="Short"]');
+  await bar.scrollIntoViewIfNeeded();
+  const drag = async locator => {
+    const box = await locator.boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 48, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag(page.getByRole("button", { name: "ดูโน้ต Short" }));
+  assert.equal(calls.length, 1);
+  const moved = page.waitForRequest(req => req.url().includes("/manageRoomStays/"));
+  await drag(bar);
+  assert.deepEqual((await moved).postDataJSON().roomStays,
+    [{ from: "2036-04-10", to: "2036-04-11", roomIds: ["Demo 4"] }]);
+  assert.equal(await page.locator(".planningNote").count(), 0);
+});
+
+test("Planning note opens as a sheet on narrow screens", async t => {
+  const { page } = await planning(t);
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.getByRole("button", { name: "ดูโน้ต Shared" }).first().click();
+  await page.waitForSelector(".motionModal .planningNote textarea");
+  assert.equal(await page.locator(".planningNotePaper").count(), 0);
+});
+
+test("Planning drop over a note requests a swap preview and never opens the editor", async t => {
+  const { page, calls } = await planning(t, () => ({ status: 409, json: { message: "Synthetic conflict" } }));
+  const source = page.locator('[data-booking-id="Shared"]').first();
+  await source.scrollIntoViewIfNeeded();
+  const bar = await source.boundingBox();
+  const target = await page.getByRole("button", { name: "ดูโน้ต Short" }).boundingBox();
+  const x = target.x + target.width / 2;
+  await page.mouse.move(x, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, target.y + target.height / 2, { steps: 10 });
+  await page.waitForSelector(".timeline[data-notes-disabled]");
+  const preview = page.waitForRequest(req => req.url().includes("/room-swaps/preview"));
+  await page.mouse.up();
+  assert.equal((await preview).postDataJSON().swap.bookingId, "Short");
+  assert.equal(await page.locator(".planningNote, .planningNotePreview").count(), 0);
+  assert.ok(calls.every(key => key.includes("getMonthCalendar") || key.endsWith("preview")));
+});
+
+test("Planning body click still opens the original booking", async t => {
+  const { page } = await planning(t, () => ({ status: 404, json: {} }));
+  const opened = page.waitForRequest(req => req.url().includes("/getBookingById/Short"));
+  await page.locator('[data-booking-id="Short"]').click();
+  await opened;
+  assert.equal(await page.locator(".planningNote").count(), 0);
 });

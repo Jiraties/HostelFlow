@@ -1,3 +1,5 @@
+import Note from "@boxicons/react/Note";
+import PlanningNote, { NotePreview, type NoteDetails, type NoteTarget } from "../features/bookings/PlanningNote";
 import { useImmediateRoomMove } from "../hooks/useImmediateRoomMove";
 import { useRoomSwap } from "../hooks/useRoomSwap";
 import { projectSavedMoves, projectSwapBar, type SavedMoves } from "../helpers/calendarSwap";
@@ -71,6 +73,7 @@ import { platformOptions } from "../helpers/options";
 import "./Calendar.css";
 
 type CalendarBooking = {
+  details?: NoteDetails;
   singleAssignment?: boolean;
   swapDisplay?: "original" | "retained" | "changed";
   move?: MovePeriod;
@@ -325,6 +328,31 @@ const Calendar = () => {
 
   const [rooms, setRooms] = useState<Room[]>([]);
 
+  const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
+  const [notePreview, setNotePreview] = useState<NoteTarget | null>(null);
+  const previewTimer = useRef<number | undefined>(undefined);
+  const hideNotePreview = useCallback(() => {
+    window.clearTimeout(previewTimer.current);
+    setNotePreview(null);
+  }, [setNotePreview]);
+  useEffect(() => {
+    window.addEventListener("scroll", hideNotePreview, true);
+    return () => {
+      window.clearTimeout(previewTimer.current);
+      window.removeEventListener("scroll", hideNotePreview, true);
+    };
+  }, [hideNotePreview]);
+
+  const updateNote = (id: string, details: NoteDetails) => {
+    setRooms(current => current.map(room => {
+      if (!room.bookings.some(bar => bar.bookingId === id)) return room;
+      return {
+        ...room,
+        bookings: room.bookings.map(bar => bar.bookingId === id ? { ...bar, details } : bar),
+      };
+    }));
+  };
+
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [loadedMonthKey, setLoadedMonthKey] = useState("");
   const calendarRequestIdRef = useRef(0);
@@ -356,7 +384,7 @@ const Calendar = () => {
           cacheKey,
           async () => {
             const response = await axios.get(
-              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}`,
+              `${API_URL}/bookings/getMonthCalendar?month=${month}&year=${year}&notes=1`,
               { withCredentials: true, timeout: 10000 },
             );
             return response.data;
@@ -425,8 +453,8 @@ const Calendar = () => {
   const { beginMove, rejectMove, attachBar, attachGroupBar, preview, pending, close: closeMove, complete: completeMove, suppressClickRef } =
     useCalendarRoomMove(rooms, !syncFailure && !savingMove && !calendarLoading && loadedMonthKey === activeMonthKey, saveImmediate);
   useLayoutEffect(() => {
-    setUndoPaused(savingMove || !!pending || !!syncFailure || calendarLoading);
-  }, [savingMove, pending, syncFailure, calendarLoading, setUndoPaused]);
+    setUndoPaused(!!noteTarget || savingMove || !!pending || !!syncFailure || calendarLoading);
+  }, [savingMove, pending, syncFailure, calendarLoading, noteTarget, setUndoPaused]);
 
   const swapState = useRoomSwap(
     pending ?? (preview && preview.targetRow >= 0 ? preview.move : null), Boolean(pending),
@@ -730,6 +758,13 @@ const Calendar = () => {
   } = useMemo(() => {
     const nextRoomLabelsAndSeparators: ReactNode[] = [];
     const nextMergedBookingBlocks: ReactNode[] = [];
+    // The API sends note text once, even for split stays and multi-bed groups.
+    const notes = new Map<string, NoteDetails>();
+    for (const room of rooms) {
+      for (const bar of room.bookings) {
+        if (bar.details) notes.set(bar.bookingId, bar.details);
+      }
+    }
     const nextRoomBlockElements: ReactNode[] = [];
     const nextExtraSaleAnnotationElements: ReactNode[] = [];
     const nextTimelineGridRows: string[] = [roomRowHeight];
@@ -1005,6 +1040,18 @@ const Calendar = () => {
           businessDay,
         );
         const movable = immovableReason === null;
+        const details = notes.get(booking.bookingId) ?? { note: "", pinned: false };
+        const hasNote = Boolean(details.note.trim());
+        const narrow = position.span === 1;
+        const gridColumn = `${position.startingDate + 2} / span ${position.span}`;
+        const noteFor = (anchor: HTMLButtonElement): NoteTarget => ({
+          anchor, details, name: booking.name, bookingId: booking.bookingId,
+          context: [
+            formatCompactRoomNames(group.roomIndexes.map(i => rooms[i].roomId)),
+            formatDisplayDate(booking.from, dateFormat) + " – " + formatDisplayDate(booking.to, dateFormat),
+            !booking.singleAssignment && "โน้ตของทั้งการจอง",
+          ].filter(Boolean).join(" · "),
+        });
         nextMergedBookingBlocks.push(
           <div
             role="button"
@@ -1016,6 +1063,7 @@ const Calendar = () => {
               }
             }}
             data-movable={movable || undefined}
+            data-note-space={booking.swapDisplay ? undefined : narrow ? "short" : "normal"}
             data-swap-display={booking.swapDisplay}
             data-move-preview={booking.swapDisplay === "changed" && booking.bookingId === swapAnchor || undefined}
             aria-hidden={booking.swapDisplay ? true : undefined}
@@ -1032,7 +1080,7 @@ const Calendar = () => {
               movable ? "ลากขึ้นหรือลงเพื่อย้ายห้อง" : immovableReason
             }`}
             style={{
-              gridColumn: `${position.startingDate + 2} / span ${position.span}`,
+              gridColumn,
               gridRow,
               backgroundColor:
                 calendarColorMode === "source"
@@ -1061,6 +1109,40 @@ const Calendar = () => {
             </p>
           </div>,
         );
+        if (!booking.swapDisplay) {
+          nextMergedBookingBlocks.push(
+            <button
+              key={`note-${segmentKey}-${groupIndex}`}
+              type="button"
+              className="timelineNote"
+              data-filled={hasNote || undefined}
+              data-short={narrow || undefined}
+              style={{ gridColumn, gridRow }}
+              aria-label={`${hasNote ? "ดูโน้ต" : "เพิ่มโน้ต"} ${booking.name}`}
+              aria-haspopup="dialog"
+              onPointerEnter={event => {
+                if (!hasNote || event.pointerType === "touch" || event.buttons) return;
+                const anchor = event.currentTarget;
+                window.clearTimeout(previewTimer.current);
+                previewTimer.current = window.setTimeout(() => {
+                  if (anchor.isConnected && anchor.matches(":hover")) setNotePreview(noteFor(anchor));
+                }, 350);
+              }}
+              onPointerLeave={hideNotePreview}
+              onPointerDown={event => {
+                event.stopPropagation();
+                hideNotePreview();
+              }}
+              onClick={event => {
+                event.stopPropagation();
+                hideNotePreview();
+                setNoteTarget(noteFor(event.currentTarget));
+              }}
+            >
+              <Note width="1em" height="1em" aria-hidden="true" />
+            </button>,
+          );
+        }
       });
     });
 
@@ -1074,6 +1156,9 @@ const Calendar = () => {
     };
   }, [
     beginMove,
+    hideNotePreview,
+    setNotePreview,
+    setNoteTarget,
     swapOption,
     swapAnchor,
     rejectMove,
@@ -1427,7 +1512,7 @@ const Calendar = () => {
       cacheKey,
       async () => {
         const response = await axios.get(
-          `${API_URL}/bookings/getMonthCalendar?month=${targetMonth}&year=${targetYear}`,
+          `${API_URL}/bookings/getMonthCalendar?month=${targetMonth}&year=${targetYear}&notes=1`,
           { withCredentials: true },
         );
         return response.data;
@@ -1590,6 +1675,11 @@ const Calendar = () => {
       <p className="calendar__searchAnnouncement" aria-live="polite">
         {searchAnnouncement}
       </p>
+      {notePreview && !noteTarget && !preview && !pending && notePreview.anchor.isConnected &&
+        <NotePreview target={notePreview} />}
+      {noteTarget && (
+        <PlanningNote target={noteTarget} onClose={() => setNoteTarget(null)} onChange={updateNote} />
+      )}
       <CalendarMoveDialog
         swapState={swapState} move={pending} rooms={rooms} gridRows={roomGridRows}
         suggestSwap={preview?.suggestSwap}
@@ -1922,7 +2012,11 @@ const Calendar = () => {
               gridTemplateColumns: `var(--timeline-room-column-width, 10rem) repeat(${getDateInMonth(year, month)}, ${dayColumnWidth})`,
               gridTemplateRows: timelineGridRows.join(" "),
             }}
-            onPointerDownCapture={() => { suppressClickRef.current = false; }}
+            data-notes-disabled={!!(preview || pending || savingMove || calendarLoading || syncFailure) || undefined}
+            onPointerDownCapture={() => {
+              hideNotePreview();
+              suppressClickRef.current = false;
+            }}
             onPointerDown={handleTimelinePointerDown}
             onClick={handleTimelineClick}
           >

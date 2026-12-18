@@ -256,6 +256,8 @@ export interface booking {
   checkout?: Checkout;
   resolution?: Resolution;
   note?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
   pinned?: boolean;
 }
 
