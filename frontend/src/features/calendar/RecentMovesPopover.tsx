@@ -66,7 +66,7 @@ const RecentMovesPopover = ({
         onClick={() => setOpen((current) => !current)}
       >
         <span className="recentMoves__dot" aria-hidden="true" />
-        <i className="bx bx-transfer-alt" aria-hidden="true" />
+        <i className="bx bx-arrow-right-left recentMoves__swapIcon" aria-hidden="true" />
         <span>เพิ่งย้าย</span>
         <span className="recentMoves__count">{moves.length}</span>
       </button>
@@ -79,7 +79,7 @@ const RecentMovesPopover = ({
         >
           <div className="recentMoves__header">
             <span className="recentMoves__title">
-              <i className="bx bx-transfer-alt" aria-hidden="true" />
+              <i className="bx bx-arrow-right-left recentMoves__swapIcon" aria-hidden="true" />
               <span>เพิ่งย้ายในรอบนี้ ({moves.length})</span>
             </span>
             <button
@@ -135,7 +135,7 @@ const RecentMovesPopover = ({
                   </span>
                   <span className="recentMoves__route">
                     <span className="recentMoves__from">{move.fromRooms}</span>
-                    <i className="bx bx-right-arrow-alt" aria-hidden="true" />
+                    <i className="bx bx-arrow-right-stroke" aria-hidden="true" />
                     <span className="recentMoves__to">{move.toRooms}</span>
                   </span>
                 </button>

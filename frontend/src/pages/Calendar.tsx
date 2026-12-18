@@ -1191,7 +1191,7 @@ const Calendar = () => {
                   title={`ย้ายมาจาก ${movedEntry?.fromRooms}`}
                   aria-label={`ย้ายมาจาก ${movedEntry?.fromRooms}`}
                 >
-                  <i className="bx bx-transfer-alt" aria-hidden="true" />
+                  <i className="bx bx-arrow-right-left timeline__movedIcon" aria-hidden="true" />
                 </span>
               )}
             </p>

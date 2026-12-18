@@ -192,6 +192,13 @@
   line-height: 1;
 }
 
+.timeline__movedIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(90deg);
+}
+
 .timeline__bookedRoomItem[data-recently-moved="short"] {
   padding-inline: 0.5rem;
 }

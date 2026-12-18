@@ -4,7 +4,7 @@ import Calendar from "@boxicons/react/Calendar";
 import Moon from "@boxicons/react/Moon";
 import Note from "@boxicons/react/Note";
 import Pencil from "@boxicons/react/Pencil";
-import SwapHorizontal from "@boxicons/react/SwapHorizontal";
+import SwapVertical from "@boxicons/react/SwapVertical";
 import Wallet from "@boxicons/react/Wallet";
 import Popper from "@mui/material/Popper";
 import { useAuth } from "../../context/AuthContext";
@@ -104,8 +104,8 @@ const BookingPeek = ({ target, onEdit, onPointerEnter, onPointerLeave }: {
             <span className="bookingPeek__room">{target.rooms}</span>
             {target.movedFrom && (
               <span className="bookingPeek__movedFrom" title={`ย้ายมาจาก ${target.movedFrom}`}>
-                <SwapHorizontal aria-hidden="true" />
-                {target.movedFrom}
+                <SwapVertical aria-hidden="true" />
+                ย้ายจาก {target.movedFrom}
               </span>
             )}
             {(start !== from || end !== to) && (

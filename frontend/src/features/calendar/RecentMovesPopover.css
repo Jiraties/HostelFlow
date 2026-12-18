@@ -38,6 +38,13 @@
   outline-offset: 2px;
 }
 
+.recentMoves__swapIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(90deg);
+}
+
 .recentMoves__trigger i {
   font-size: 0.95rem;
   color: #6b7280;
