@@ -36,28 +36,22 @@ const settingsSelectStyles: ReturnType<typeof customStyles<OptionType>> = {
   dropdownIndicator: (provided) => ({ ...provided, color: "#777" }),
 };
 
-const settingsSelectOptions = {
-  tableDensity: [
-    { value: "compact", label: "กระชับ" },
-    { value: "comfortable", label: "ปกติ" },
-    { value: "spacious", label: "กว้าง" },
-  ],
-  dateFormat: [
-    { value: "dd/MM/yyyy", label: "dd/mm/yyyy" },
-    { value: "d MMM yyyy", label: "d mmm yyyy" },
-  ],
-};
+const tableDensityOptions: { value: UserSettings["tableDensity"]; label: string }[] = [
+  { value: "compact", label: "กระชับ" },
+  { value: "comfortable", label: "ปกติ" },
+  { value: "spacious", label: "กว้าง" },
+];
 
-const settingsFields: {
-  key: keyof UserSettings;
+const dateFormatOptions: { value: UserSettings["dateFormat"]; label: string }[] = [
+  { value: "dd/MM/yyyy", label: "dd/mm/yyyy" },
+  { value: "d MMM yyyy", label: "d mmm yyyy" },
+];
+
+const generalSelectFields: {
+  key: "defaultPlatformId" | "defaultPaymentMethod";
   label: string;
   options: { value: string; label: string }[];
 }[] = [
-  {
-    key: "tableDensity",
-    label: "ความหนาแน่นตาราง",
-    options: settingsSelectOptions.tableDensity,
-  },
   {
     key: "defaultPlatformId",
     label: "ช่องทางการจองเริ่มต้น",
@@ -79,11 +73,6 @@ const settingsFields: {
         label: option.label,
       })),
     ],
-  },
-  {
-    key: "dateFormat",
-    label: "รูปแบบวันที่",
-    options: settingsSelectOptions.dateFormat,
   },
 ];
 
@@ -115,7 +104,7 @@ const Settings = () => {
       label: "หน้าเริ่มต้นเมื่อเปิดแอป",
       options: initialPageOptions,
     },
-    ...settingsFields,
+    ...generalSelectFields,
   ];
 
   const logoutHandler = async () => {
@@ -367,6 +356,55 @@ const Settings = () => {
 
           <hr className="settings__separator" />
 
+          <section className="settings__section" aria-labelledby="table-settings-heading">
+            <div className="settings__sectionHeader">
+              <h2 id="table-settings-heading">
+                <i className="bx bx-table" aria-hidden="true" />
+                ตารางข้อมูล
+              </h2>
+            </div>
+            <div className="settings__fields">
+              <div className="settings__field">
+                <span className="settings__fieldCopy">
+                  <span className="settings__fieldLabel">ความหนาแน่นตาราง</span>
+                </span>
+                <div
+                  className="settings__segment settings__segment--3"
+                  role="group"
+                  aria-label="ความหนาแน่นตาราง"
+                >
+                  {tableDensityOptions.map((opt) => {
+                    const active =
+                      (user?.settings.tableDensity ||
+                        defaultUserSettings.tableDensity) === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        className={`settings__segmentBtn${active ? " is-active" : ""}`}
+                        onClick={() => {
+                          if (!active) updateSetting("tableDensity", opt.value);
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <SettingsItem
+                label="รูปแบบคอลัมน์ตาราง"
+                buttonLabel="คืนค่าเริ่มต้น"
+                action={() => updateSetting("spreadsheetColumnOrders", {})}
+                icon="bx-reset"
+                buttonClassName="settings__resetLayout"
+              />
+            </div>
+          </section>
+
+          <hr className="settings__separator" />
+
           <section className="settings__section" aria-labelledby="general-settings-heading">
             <div className="settings__sectionHeader">
               <h2 id="general-settings-heading">
@@ -398,13 +436,35 @@ const Settings = () => {
                   </span>
                 </label>
               ))}
-              <SettingsItem
-                label="รูปแบบคอลัมน์ตาราง"
-                buttonLabel="คืนค่าเริ่มต้น"
-                action={() => updateSetting("spreadsheetColumnOrders", {})}
-                icon="bx-reset"
-                buttonClassName="settings__resetLayout"
-              />
+              <div className="settings__field">
+                <span className="settings__fieldCopy">
+                  <span className="settings__fieldLabel">รูปแบบวันที่</span>
+                </span>
+                <div
+                  className="settings__segment"
+                  role="group"
+                  aria-label="รูปแบบวันที่"
+                >
+                  {dateFormatOptions.map((opt) => {
+                    const active =
+                      (user?.settings.dateFormat ||
+                        defaultUserSettings.dateFormat) === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        className={`settings__segmentBtn${active ? " is-active" : ""}`}
+                        onClick={() => {
+                          if (!active) updateSetting("dateFormat", opt.value);
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
         </div>
