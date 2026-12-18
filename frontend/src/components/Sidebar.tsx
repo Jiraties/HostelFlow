@@ -1,6 +1,7 @@
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import axios from "axios";
+import toast from "react-hot-toast";
 import Logo from "./Logo";
 import { AppModal, ModalHeader } from "./modal/AppModal";
 import "./Sidebar.css";
@@ -20,10 +21,12 @@ const usesAppleKeyboard = () => {
 
 const Sidebar = () => {
   const location = useLocation();
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const { openPalette } = useCommandPalette();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [reviewQueueCount, setReviewQueueCount] = useState(0);
   const [bookingReviewCount, setBookingReviewCount] = useState(0);
   const [isAppleKeyboard] = useState(usesAppleKeyboard);
@@ -200,6 +203,29 @@ const Sidebar = () => {
     return () => mobileQuery.removeEventListener("change", closeOnDesktop);
   }, [isMoreOpen]);
 
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setIsMoreOpen(false);
+    try {
+      await axios.post(
+        `${API_URL}/auth/logout`,
+        {},
+        { withCredentials: true },
+      );
+      logout();
+      navigate("/");
+    } catch (err) {
+      toast.error(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || "ไม่สามารถออกจากระบบได้"
+          : "ไม่สามารถออกจากระบบได้",
+      );
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
   return (
     <div className={isCollapsed ? "sidebar sidebar--collapsed" : "sidebar"}>
       <div className="sidebar__top">
@@ -311,6 +337,21 @@ const Sidebar = () => {
               aria-hidden="true"
             />
           </Link>
+          <button
+            type="button"
+            className="sidebar__logoutAction"
+            title="ออกจากระบบ"
+            aria-label="ออกจากระบบ"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            <span className="sidebar__settingsIcon" aria-hidden="true">
+              <i className="bx bx-arrow-out-right-square-half" />
+            </span>
+            <span className="sidebar__settingsCopy sidebar__navLabel">
+              <strong>{loggingOut ? "กำลังออกจากระบบ..." : "ออกจากระบบ"}</strong>
+            </span>
+          </button>
         </>
       )}
 
@@ -406,6 +447,15 @@ const Sidebar = () => {
               <span>{item.label}</span>
             </Link>
           ))}
+          <button
+            className="mobileMore__item mobileMore__item--logout"
+            type="button"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            <i className="bx bx-arrow-out-right-square-half" aria-hidden="true" />
+            <span>{loggingOut ? "กำลังออก..." : "ออกจากระบบ"}</span>
+          </button>
         </div>
       </AppModal>
     </div>
