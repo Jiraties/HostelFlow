@@ -355,10 +355,10 @@ const Home = ({ status }: { status: HomeStatus }) => {
   };
 
   const fetchBookingsWithFilters = useCallback(
-    async (
+    async function loadMaster(
       filters: MasterFilters,
       options: { append?: "forward" | "backward" } = {},
-    ) => {
+    ): Promise<void> {
       const append = options.append;
       if (append === "forward" && masterLoadingMoreRef.current) return;
       if (append === "backward" && masterLoadingPreviousRef.current) return;
@@ -479,7 +479,14 @@ const Home = ({ status }: { status: HomeStatus }) => {
         }
       } catch (err) {
         if (axios.isCancel(err)) return;
-        if (requestId === masterRequestIdRef.current) {
+        if (requestId === masterRequestIdRef.current && queryKey === masterQueryKey(masterFiltersRef.current)) {
+          if (append && axios.isAxiosError(err) && err.response?.status === 409 &&
+              err.response.data?.code === "MASTER_PAGE_CHANGED") {
+            // Restart both directions once, preserving the active filters and jump.
+            loadedMasterQueryKeyRef.current = null;
+            setLoadedMasterQueryKey(null);
+            return loadMaster(filters);
+          }
           if (!append) {
             setHasMoreBookings(false);
             setHasPreviousBookings(false);

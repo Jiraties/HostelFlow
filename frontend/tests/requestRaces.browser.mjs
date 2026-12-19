@@ -901,10 +901,15 @@ test("Master keeps results visible with multiple active filters on a small phone
   await page.locator(".home__filterChips").waitFor({ state: "detached" });
 });
 
-test("Master uses the payment continuation only for the next page of that filter", async t => {
+test("Master refreshes payment results if the continuation changes", async t => {
+  let stale = false;
   const page = await open(t, "master", (key, request) => {
     if (key !== "bookings/getMasterBookings") return;
     const params = new URL(request.url()).searchParams;
+    if (params.has("after")) {
+      stale = true;
+      return { status: 409, json: { code: "MASTER_PAGE_CHANGED" } };
+    }
     const more = params.get("payment") === "unpaid" && params.get("page") === "1";
     const bookings = more ? Array.from({ length: 75 }, (_, i) => ({
       bookingId: "Synthetic-" + i, name: "Synthetic " + i, status: "booked", platformId: "WALK",
@@ -912,6 +917,10 @@ test("Master uses the payment continuation only for the next page of that filter
       roomStays: [{ from: "2036-04-10", to: "2036-04-11", roomIds: ["Demo 3"] }],
       transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 100 }],
     })) : [];
+    if (stale && more) {
+      bookings[74].bookingId = "Synthetic-75";
+      return { json: { bookings, pagination: { hasMore: false, total: 75 } } };
+    }
     return { json: { bookings, pagination: { hasMore: more, nextAfter: more ? "synthetic-next" : undefined } } };
   });
   await page.getByRole("button", { name: "ตัวกรอง" }).click();
@@ -924,6 +933,9 @@ test("Master uses the payment continuation only for the next page of that filter
   const query = new URL((await next).url()).searchParams;
   assert.equal(query.get("after"), "synthetic-next");
   assert.ok(!query.has("includeTotal"));
+  await page.getByText("พบ 75 รายการ").waitFor();
+  await page.locator(".ag-body-viewport").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.locator('[row-id="booking-master-Synthetic-75"]').first().waitFor();
   const cleared = page.waitForRequest(req => req.url().includes("getMasterBookings") && !req.url().includes("payment="));
   await page.getByRole("button", { name: "Unpaid" }).click();
   assert.ok(!new URL((await cleared).url()).searchParams.has("after"));

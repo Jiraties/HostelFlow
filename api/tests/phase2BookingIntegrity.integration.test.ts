@@ -2455,8 +2455,37 @@ test("Master payment paging resumes through ties in both directions and keeps le
   const first = await run({ allDates: "1" });
   const after = first.pagination.nextAfter;
   await Booking.collection.deleteOne({ bookingId: keys(first)[2] });
-  const legacy = keys(await run({ allDates: "1", page: 2 }));
-  for (const cursor of [after, "invalid"]) {
-    assert.deepEqual(keys(await run({ allDates: "1", page: 2, after: cursor })), legacy);
-  }
+  const changed = response();
+  await controller.getMasterBookings(request({ method: "GET", query: {
+    payment: "unpaid", allDates: "1", page: 2, limit: 3, after,
+  } }), changed as any);
+  assert.equal(changed.statusCode, 409);
+  assert.equal(changed.body.code, "MASTER_PAGE_CHANGED");
+});
+
+test("Master restarts after staff settle the 75th of 76 unpaid bookings", async () => {
+  await Booking.collection.insertMany(Array.from({ length: 76 }, (_, i) => ({
+    bookingId: "SYNTHETIC-SETTLE-" + i, name: "Synthetic " + String(i).padStart(2, "0"),
+    checkIn: new Date("2036-04-10"), checkOut: new Date("2036-04-11"),
+    revision: 0, status: "booked",
+    transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 100 }],
+  })) as any);
+  const read = async (after?: string) => {
+    const res = response();
+    await controller.getMasterBookings(request({ method: "GET", query: {
+      payment: "unpaid", allDates: "1", limit: "75", page: after ? "2" : "1", after,
+    } }), res as any);
+    return res;
+  };
+  const first = await read();
+  assert.equal(first.body.bookings[74].bookingId, "SYNTHETIC-SETTLE-74");
+  await Booking.collection.updateOne({ bookingId: "SYNTHETIC-SETTLE-74" }, {
+    $set: { "transactions.0.paymentMethod": "Cash" }, $inc: { revision: 1 },
+  });
+  const stale = await read(first.body.pagination.nextAfter);
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.body.code, "MASTER_PAGE_CHANGED");
+  const refreshed = await read();
+  assert.equal(refreshed.body.bookings.length, 75);
+  assert.equal(refreshed.body.bookings[74].bookingId, "SYNTHETIC-SETTLE-75");
 });
