@@ -314,15 +314,3 @@
     gap: 1.25rem;
   }
 }
-
-.home__checkInDates {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.home__checkInDates .preferredDateInput {
-  width: 100%;
-  margin-top: 0.25rem;
-}

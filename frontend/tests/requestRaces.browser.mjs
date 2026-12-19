@@ -778,9 +778,11 @@ for (const width of [1280, 390]) {
     await removed;
     await page.getByRole("button", { name: /^ตัวกรอง/ }).click();
     await page.getByRole("button", { name: "Check-In", exact: true }).click();
-    await page.getByRole("button", { name: "ถึงวันที่" }).click();
+    assert.equal(await page.getByText(/สัปดาห์นี้|เดือนนี้/).count(), 0);
+    await page.getByRole("textbox", { name: "ตั้งแต่วันที่" }).click();
+    await page.locator('[data-date-key="2036-04-10"]').click();
     const dated = nextQuery(q => q.get("checkInFrom") === "2036-04-10" && q.get("checkInTo") === "2036-04-12" && q.get("channel") === "BOOK");
-    await page.locator('[data-date="2036-04-12"]').click();
+    await page.locator('[data-date-key="2036-04-12"]').click();
     await dated;
     await page.getByText("เสร็จสิ้น", { exact: true }).click();
     await page.locator("#master-status").waitFor({ state: "detached" });
@@ -829,6 +831,11 @@ test("Master jumps directly, then switches to exact stay dates with multiple cha
   await page.getByRole("searchbox").fill("Synthetic");
   await page.getByRole("button", { name: "ตัวกรอง" }).click();
   await page.getByRole("button", { name: "คืนที่พัก" }).click();
+  await page.getByRole("textbox", { name: "ตั้งแต่วันที่" }).click();
+  const singleDay = page.locator('[data-date-key="2036-04-12"]');
+  await singleDay.click();
+  await singleDay.click();
+  await page.getByRole("dialog", { name: "เลือกช่วงวันที่" }).waitFor({ state: "hidden" });
   await page.locator("#master-channel").click();
   for (const name of ["Booking.com", "Hostelworld"]) {
     await page.getByRole("option", { name }).click();
@@ -846,4 +853,18 @@ test("Master jumps directly, then switches to exact stay dates with multiple cha
   const removed = nextQuery(q => q.getAll("channel").join() === "HOST");
   await page.getByRole("button", { name: "ล้างช่องทางการจอง Booking.com" }).click();
   await removed;
+});
+
+test("AddBooking still requires checkout after the selected arrival day", async t => {
+  const page = await open(t, "master", key => key === "bookings/getRoomAvailability"
+    ? { json: { occupiedRoomIds: [] } } : undefined, false, "2036-04-10T12:00:00+07:00");
+  await page.locator(".home__addBookingAction:visible").first().click();
+  await page.getByLabel("Check-in date").click();
+  const arrival = page.locator('[data-date-key="2036-04-12"]');
+  await arrival.click();
+  await arrival.click();
+  assert.equal(await page.getByLabel("Check-out date").inputValue(), "");
+  await page.locator('[data-date-key="2036-04-13"]').click();
+  await page.getByRole("dialog", { name: "เลือกช่วงวันเข้าพัก" }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByLabel("Check-out date").inputValue(), "13/04/2036");
 });

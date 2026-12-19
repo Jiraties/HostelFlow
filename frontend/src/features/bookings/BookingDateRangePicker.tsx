@@ -14,6 +14,8 @@ type BookingDateRangePickerProps = {
   checkIn: string;
   checkOut: string;
   dateFormat: DateFormatPreference;
+  /** Master filters include both endpoints and may cover a single day. */
+  inclusiveFilter?: boolean;
   hasError?: boolean;
   errorId?: string;
   disabled?: boolean;
@@ -30,6 +32,7 @@ export function BookingDateRangePicker({
   checkIn,
   checkOut,
   dateFormat,
+  inclusiveFilter = false,
   hasError = false,
   errorId,
   disabled = false,
@@ -127,14 +130,8 @@ export function BookingDateRangePicker({
       }
     };
 
-    if (!pendingCheckIn) {
-      setPendingCheckIn(selectedDate);
-      onChange(selectedDate, "");
-      moveToSelectedMonth();
-      return;
-    }
-
-    if (selectedDate <= pendingCheckIn) {
+    if (!pendingCheckIn || selectedDate < pendingCheckIn ||
+        (!inclusiveFilter && selectedDate === pendingCheckIn)) {
       setPendingCheckIn(selectedDate);
       onChange(selectedDate, "");
       moveToSelectedMonth();
@@ -203,12 +200,13 @@ export function BookingDateRangePicker({
     resetDraft: () => void,
   ) => {
     if (!value.trim()) {
-      onDateChange("");
+      if (inclusiveFilter) resetDraft();
+      else onDateChange("");
       return;
     }
 
     const parsedDate = parseDateInputValue(value, dateFormat);
-    if (parsedDate) {
+    if (parsedDate && (!inclusiveFilter || (parsedDate >= "1900-01-01" && parsedDate <= "9998-12-31"))) {
       onDateChange(parsedDate);
       return;
     }
@@ -242,7 +240,7 @@ export function BookingDateRangePicker({
           maxLength={dateFormat === "d MMM yyyy" ? 11 : 10}
           placeholder={dateFormatPlaceholder(dateFormat)}
           value={checkInDraft}
-          aria-label="Check-in date"
+          aria-label={inclusiveFilter ? "ตั้งแต่วันที่" : "Check-in date"}
           aria-invalid={hasError}
           aria-describedby={errorId}
           aria-haspopup="dialog"
@@ -271,7 +269,7 @@ export function BookingDateRangePicker({
           maxLength={dateFormat === "d MMM yyyy" ? 11 : 10}
           placeholder={dateFormatPlaceholder(dateFormat)}
           value={checkOutDraft}
-          aria-label="Check-out date"
+          aria-label={inclusiveFilter ? "ถึงวันที่" : "Check-out date"}
           aria-invalid={hasError}
           aria-describedby={errorId}
           aria-haspopup="dialog"
@@ -299,7 +297,7 @@ export function BookingDateRangePicker({
           id={calendarId}
           className="bookingDateRangePicker__popover"
           role="dialog"
-          aria-label="เลือกช่วงวันเข้าพัก"
+          aria-label={inclusiveFilter ? "เลือกช่วงวันที่" : "เลือกช่วงวันเข้าพัก"}
         >
           <header className="bookingDateRangePicker__header">
             <button
@@ -353,6 +351,7 @@ export function BookingDateRangePicker({
                   type="button"
                   key={dateKey}
                   data-date-key={dateKey}
+                  disabled={inclusiveFilter && (dateKey < "1900-01-01" || dateKey > "9998-12-31")}
                   tabIndex={dateKey === keyboardFocusDate ? 0 : -1}
                   aria-label={date.format("D MMMM YYYY")}
                   aria-current={isToday ? "date" : undefined}

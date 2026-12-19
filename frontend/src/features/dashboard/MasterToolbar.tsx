@@ -16,7 +16,7 @@ import dayjs from "dayjs";
 import ActionButton from "../../components/ActionButton";
 import { AppModal, ModalBody, ModalHeader } from "../../components/modal/AppModal";
 import { CalendarInput } from "../../components/CalendarInput";
-import { PreferredDateInput } from "../../components/PreferredDateInput";
+import { BookingDateRangePicker } from "../bookings/BookingDateRangePicker";
 import { useAuth } from "../../context/AuthContext";
 import { formatDisplayDate } from "../../helpers/displayDate";
 import { platformOptions, roomIdOptions } from "../../helpers/options";
@@ -57,7 +57,7 @@ const closeMenuFirst = (event: KeyboardEvent<HTMLElement>) => {
   }
 };
 
-const dateKey = (date: dayjs.Dayjs) => date.format("YYYY-MM-DD");
+
 
 const CheckOption = (props: OptionProps<OptionType, true>) => (
   <components.Option {...props}>
@@ -93,11 +93,9 @@ const MasterToolbar = ({ filters, onChange, total, onAdd }: Props) => {
   };
   const applyRange = (mode: MasterRange["mode"], from: string, to = from) =>
     update({ jump: "", range: { mode, from, to } });
-  const today = dayjs();
-  const start = range?.from || jump || dateKey(today);
+  const start = range?.from || jump || dayjs().format("YYYY-MM-DD");
   const end = range?.to || start;
   const mode = range?.mode || "checkIn";
-  const weekStart = today.subtract((today.day() + 6) % 7, "day");
   const shortSearch = search.trim().length > 0 && search.trim().length < 3;
 
   const content = (
@@ -116,20 +114,21 @@ const MasterToolbar = ({ filters, onChange, total, onAdd }: Props) => {
             );
           })}
         </div>
-        {range && <>
-          <div className="home__checkInDates">
-            <PreferredDateInput value={start} aria-label="ตั้งแต่วันที่" min="1900-01-01" max="9998-12-31"
-              allowClear={false} onChange={from => applyRange(mode, from, start !== end && end > from ? end : from)} />
-            <span>ถึง</span>
-            <PreferredDateInput value={end} aria-label="ถึงวันที่" min={start} max="9998-12-31"
-              allowClear={false} onChange={to => applyRange(mode, start, to)} />
-          </div>
-          <div className="masterPresets">
-            <button type="button" onClick={() => applyRange(mode, dateKey(today))}>วันนี้</button>
-            <button type="button" onClick={() => applyRange(mode, dateKey(weekStart), dateKey(weekStart.add(6, "day")))}>สัปดาห์นี้</button>
-            <button type="button" onClick={() => applyRange(mode, dateKey(today.startOf("month")), dateKey(today.endOf("month")))}>เดือนนี้</button>
-          </div>
-        </>}
+        {range && (
+          <BookingDateRangePicker
+            inclusiveFilter
+            checkIn={start}
+            checkOut={end}
+            dateFormat={dateFormat ?? "dd/MM/yyyy"}
+            onChange={(from, to) => applyRange(mode, from, to || from)}
+            onCheckInChange={from => {
+              if (from !== start) applyRange(mode, from, start !== end && end > from ? end : from);
+            }}
+            onCheckOutChange={to => {
+              if (to !== end) applyRange(mode, to < start ? to : start, to);
+            }}
+          />
+        )}
       </div>
       {filterFields.map(({ key, label, placeholder, options }) => (
         <div key={key}>
