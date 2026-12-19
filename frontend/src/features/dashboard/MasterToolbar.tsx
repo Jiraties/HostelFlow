@@ -137,14 +137,14 @@ const MasterToolbar = ({ filters, onChange, total, onAdd }: Props) => {
             tabSelectsValue={false}
             onKeyDown={closeMenuFirst}
             blurInputOnSelect={false} inputId={`master-${key}`} styles={customStyles<OptionType, true>()}
-            components={{ Option: CheckOption }} classNamePrefix="rs" placeholder={placeholder}
+            components={{ Option: CheckOption }} classNamePrefix="rs" classNames={{ menu: () => "masterFilterMenu" }} placeholder={placeholder}
             options={options} value={options.filter(option => filters[key].includes(option.value))}
             onChange={items => update({ [key]: items.map(item => item.value) })} />
         </div>
       ))}
       <div>
         <label className="appModal__fieldLabel" htmlFor="master-payment">ค่าห้อง</label>
-        <Select inputId="master-payment" isClearable isSearchable={false} classNamePrefix="rs"
+        <Select inputId="master-payment" isClearable isSearchable={false} classNamePrefix="rs" classNames={{ menu: () => "masterFilterMenu" }}
           styles={customStyles<(typeof paymentOptions)[number]>()} placeholder="ทั้งหมด"
           options={paymentOptions} value={paymentOptions.find(item => item.value === payment) ?? null}
           onKeyDown={closeMenuFirst} onChange={item => update({ payment: item?.value ?? "" })} />
@@ -217,7 +217,7 @@ const MasterToolbar = ({ filters, onChange, total, onAdd }: Props) => {
         </div>
       )}
       {mobile ? (
-        <AppModal open={!!anchor} size="compact" spacing="tight" onClose={close}>
+        <AppModal className="masterFilterModal" open={!!anchor} size="compact" spacing="tight" onClose={close}>
           <ModalHeader title="ตัวกรอง" />
           <ModalBody>{content}</ModalBody>
         </AppModal>
