@@ -55,7 +55,7 @@
   outline-offset: 2px;
 }
 
-.home__masterSearch input {
+.home__masterSearch > input {
   width: 100%;
   min-width: 0;
   padding: 0;
@@ -96,7 +96,7 @@
 }
 
 .home__filterPopover.MuiPaper-root {
-  width: min(21rem, calc(100vw - 2rem));
+  width: min(23rem, calc(100vw - 2rem));
   border-radius: 1rem;
   padding: 1.25rem;
   box-shadow: var(--main-shadow);
@@ -104,7 +104,7 @@
 }
 
 .home__filterPopover h3 { font-weight: 500; margin-bottom: 1rem; }
-.home__filterFields { display: grid; gap: 1rem; }
+.home__filterFields { display: grid; gap: .8rem; }
 .home__filterFooter { justify-content: space-between; margin-top: .25rem; }
 .home__filterFooter .home__action { padding: .65rem 1rem; }
 .home__filterChips { flex-wrap: wrap; gap: .5rem; }
@@ -147,7 +147,7 @@
 @container (max-width: 33rem) {
   .home__masterToolbar { gap: .5rem; }
   .home__masterSearch { padding: 0 .8rem; gap: .45rem; }
-  .home__masterSearch input { font-size: .9rem; }
+  .home__masterSearch > input { font-size: .9rem; }
   .home__masterToolbar .home__addBookingAction { width: 3rem; justify-content: center; padding: 0; }
   .home__masterToolbar .home__addBookingAction p {
     position: absolute;
@@ -315,29 +315,14 @@
   }
 }
 
-.home__checkInFilter {
-  display: grid;
-  gap: 0.6rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
 .home__checkInDates {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   gap: 0.5rem;
 }
 
 .home__checkInDates .preferredDateInput {
   width: 100%;
   margin-top: 0.25rem;
-}
-
-.home__checkInActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.5rem;
 }

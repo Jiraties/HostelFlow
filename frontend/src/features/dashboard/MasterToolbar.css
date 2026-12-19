@@ -1,0 +1,39 @@
+.masterScope { flex: none; width: 3.25rem; border-right: 1px solid #eee; padding-right: .45rem; }
+.masterScope--note { width: 5rem; }
+.masterScope .scope__control {
+  min-height: 2.5rem;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: none;
+}
+.masterScope .scope__value-container { padding: 0; gap: 0; }
+.masterScope .scope__single-value { display: flex; align-items: center; gap: .25rem; font-size: .85rem; }
+.masterScope .scope__indicators svg { width: 1rem; color: #666; }
+.masterScope .scope__menu { width: 13rem; left: -.65rem; margin-top: .85rem; }
+.masterDates .cancellation__segmentedControl {
+  grid-template-columns: 1fr 1.1fr 1.3fr 1fr;
+  font-size: .85rem;
+}
+.masterDates .cancellation__segment { padding: .4rem .1rem; white-space: nowrap; }
+.home__filterFields .rs__dropdown-indicator { color: #777; }
+.masterTotal { margin-left: auto; font-size: .9rem; color: #656970; }
+.home__filterFields .checkbox { pointer-events: none; }
+.home__filterFields .rs__control { max-height: 6rem; overflow-y: auto; }
+.home__filterFields .rs__value-container { max-height: 5rem; overflow-y: auto; }
+.masterDates .preferredDateInput { background: var(--light-background); border-radius: .5rem; padding: .5rem; }
+.home__filterFields > div { min-width: 0; }
+.home__filterFields .appModal__fieldLabel { margin-bottom: .25rem; }
+.masterDates .home__checkInDates { margin-top: .6rem; }
+.masterPresets { display: flex; gap: .35rem; margin-top: .5rem; }
+.masterPresets button {
+  flex: 1;
+  font: inherit;
+  font-size: .88rem;
+  background: var(--light-background);
+  border: none;
+  border-radius: .5rem;
+  cursor: pointer;
+  padding: .45rem .2rem;
+}
+.masterPresets button:hover { background: #e6f9fa; }
+.home__masterToolbar .calendarInput { font: inherit; }

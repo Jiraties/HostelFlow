@@ -205,6 +205,7 @@ const Spreadsheet = ({
   onLoadMore,
   onLoadPrevious,
   showMasterTodaySeparator,
+  masterQueryKey,
   status,
 }: {
   bookings: booking[];
@@ -217,6 +218,7 @@ const Spreadsheet = ({
   onLoadMore?: () => void;
   onLoadPrevious?: () => void;
   showMasterTodaySeparator?: boolean;
+  masterQueryKey?: string | null;
   status: SpreadsheetStatus;
 }) => {
   const { user, saveColumnOrders, resolveStaffName } = useAuth();
@@ -361,6 +363,17 @@ const Spreadsheet = ({
     showMasterTodaySeparator,
     todayKey,
   ]);
+
+  // A jump replaces the results. Appending either direction keeps the same key.
+  useEffect(() => {
+    if (!masterQueryKey) return;
+    pendingPreviousAnchorRowIdRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      const api = gridApiRef.current;
+      if (api && !api.isDestroyed() && api.getDisplayedRowCount()) api.ensureIndexVisible(0, "top");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [masterQueryKey]);
 
   const restorePreviousAnchorScroll = useCallback(() => {
     const anchorRowId = pendingPreviousAnchorRowIdRef.current;
@@ -774,6 +787,7 @@ const Spreadsheet = ({
       >
         <AgGridReact
           key={status}
+          overlayNoRowsTemplate={isMaster ? "<span>ไม่พบการจองที่ตรงกัน</span>" : undefined}
           rowData={rowData}
           columnDefs={colDefs}
           defaultColDef={defaultColDef}
