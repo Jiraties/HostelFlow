@@ -1,6 +1,6 @@
 import { ROOM_BLOCKING_BOOKING_FILTER, buildBlockingRoomConflictQuery } from "../services/roomBookingAvailability";
 import { bookingReferenceError } from "../helpers/bookingReference";
-import { createOccupancySummaryCalculator, effectiveRoomStayEnd, occupiedCapacityOnDate } from "../helpers/occupancyHelpers";
+import { createOccupancySummaryCalculator, effectiveRoomStayEnd, occupiedCapacityOnDate, releasedFromDate } from "../helpers/occupancyHelpers";
 import { summarizeChannelMix } from "../helpers/channelMixHelpers";
 export { occupiedCapacityOnDate, occupancySummaryForRange } from "../helpers/occupancyHelpers";
 import Booking, {
@@ -1988,7 +1988,7 @@ export const getMasterBookings = async (req: Request, res: Response) => {
       // pagination. Stream projected candidates, retaining only a page of IDs.
       const fields = ["checkIn", "checkOut", "status"];
       if (payment) fields.push("transactions", "transactionCorrections");
-      if (stayRange) fields.push("roomStays", "commercialSegments", "platformId");
+      if (stayRange) fields.push("checkout.reservationEndDate", "roomStays", "commercialSegments", "platformId");
       const cursor = Booking.find(includeTotal || checkPrevious ? countQuery : query)
         .select(fields.join(" ")).sort(sortOrder).maxTimeMS(5000).lean().cursor({ batchSize: 250 });
       let previous = false;
@@ -1999,7 +1999,7 @@ export const getMasterBookings = async (req: Request, res: Response) => {
         if (stayRange) {
           // An early checkout can leave the reserved stay extending past the last night.
           const start = roomAssignmentDateKey(stayRange.start);
-          const checkout = roomAssignmentDateKey(row.checkOut);
+          const checkout = releasedFromDate(row) || roomAssignmentDateKey(row.checkOut);
           const end = roomAssignmentDateKey(stayRange.end);
           if (checkout <= start || !commercialRoomSlices(row).some(slice => {
             const from = roomAssignmentDateKey(slice.from);

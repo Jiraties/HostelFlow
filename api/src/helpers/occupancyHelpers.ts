@@ -29,6 +29,10 @@ export const effectiveRoomStayEnd = (currentBooking: booking, roomStay: roomStay
   return stayEnd;
 };
 
+// Undo-checkout retains the old checkout document for audit.
+export const releasedFromDate = (record: Pick<booking, "status" | "checkout">) =>
+  record.status === "checkedOut" ? record.checkout?.reservationEndDate : undefined;
+
 export const bookingOccupiedRoomIdsOnDate = (
   currentBooking: booking,
   start: Date,
@@ -39,8 +43,7 @@ export const bookingOccupiedRoomIdsOnDate = (
   return (currentBooking.roomStays || []).flatMap((roomStay) => {
     const stayStart = assignmentBoundary(roomStay.from);
     const plannedEnd = assignmentBoundary(roomStay.to);
-    // Undo-checkout retains the old checkout document for audit.
-    const endDate = currentBooking.status === "checkedOut" ? currentBooking.checkout?.reservationEndDate : undefined;
+    const endDate = releasedFromDate(currentBooking);
     const stayEnd = endDate
       ? new Date(Math.min(plannedEnd.getTime(), Date.parse(endDate + "T00:00:00+07:00")))
       : plannedEnd;

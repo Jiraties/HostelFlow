@@ -2395,7 +2395,8 @@ test("Master combines stay nights, repeated filters, literal notes, balances and
     transactions: [...fixtures[2].transactions,
       { type: "roomChargeWriteOff", relatedTransactionType: "roomCharge", amount: 400 }],
   }, {
-    ...fixtures[2], _id: new mongoose.Types.ObjectId(), bookingId: "SYNTHETIC-EARLY", checkOut: date(12), status: "checkedOut",
+    ...fixtures[2], _id: new mongoose.Types.ObjectId(), bookingId: "SYNTHETIC-EARLY", status: "checkedOut",
+    checkout: { earlyCheckOut: true, reservationEndDate: "2036-04-12" },
     commercialSegments: [{ kind: "original", from: date(10), to: date(14), platformId: "WALK" }],
   }] as any);
   const corrected = { searchScope: "note", search: "Correction example" };
@@ -2403,4 +2404,14 @@ test("Master combines stay nights, repeated filters, literal notes, balances and
     (item: { bookingId: string }) => item.bookingId), ["SYNTHETIC-CORRECTED"]);
   assert.equal((await run({ ...corrected, payment: "unpaid" })).pagination.total, 0);
   assert.equal((await run({ ...day, status: "checkedOut" })).pagination.total, 0);
+  const early = { ...day, searchScope: "note", search: "Synthetic [A]", status: "checkedOut" };
+  assert.equal((await run({ ...early, checkInFrom: "2036-04-11", room: "Window" })).pagination.total, 1);
+  assert.equal((await run({ ...early, checkInFrom: "2036-04-11", room: "Balcony" })).pagination.total, 0);
+  await Booking.collection.updateOne({ bookingId: "SYNTHETIC-EARLY" }, { $set: { status: "checkedIn" } });
+  // Undo retains the checkout audit but restores the full stay.
+  assert.equal((await run({ ...early, status: "checkedIn", room: "Balcony" })).pagination.total, 2);
+  await Booking.collection.updateOne({ bookingId: "SYNTHETIC-EARLY" }, {
+    $set: { status: "checkedOut" }, $unset: { "checkout.reservationEndDate": "" },
+  });
+  assert.equal((await run(early)).pagination.total, 1);
 });
