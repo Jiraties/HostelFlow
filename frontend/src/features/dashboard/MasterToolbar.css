@@ -56,3 +56,13 @@
 .masterDates .bookingDateRangePicker { margin-top: .6rem; }
 .masterDates .bookingDateRangePicker__popover { width: 100%; }
 .home__masterToolbar .calendarInput { font: inherit; }
+
+@media (max-width: 760px) {
+  .home__masterControls .home__filterChips {
+    /* Keep at most two rows above the grid, even with every filter active. */
+    max-height: 5.5rem;
+    overflow-y: auto;
+    align-content: flex-start;
+  }
+  .home--master .home__masterControls + .home__gridArea { min-height: 12rem; }
+}

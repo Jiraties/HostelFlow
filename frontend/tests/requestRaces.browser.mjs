@@ -868,3 +868,35 @@ test("AddBooking still requires checkout after the selected arrival day", async 
   await page.getByRole("dialog", { name: "เลือกช่วงวันเข้าพัก" }).waitFor({ state: "hidden" });
   assert.equal(await page.getByLabel("Check-out date").inputValue(), "13/04/2036");
 });
+
+test("Master keeps results visible with multiple active filters on a small phone", async t => {
+  const page = await open(t, "master", () => {}, false, "2036-04-10T12:00:00+07:00");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByRole("button", { name: "ตัวกรอง" }).click();
+  await page.getByRole("button", { name: "Check-In", exact: true }).click();
+  await page.getByRole("textbox", { name: "ตั้งแต่วันที่" }).click();
+  await page.locator('[data-date-key="2036-04-10"]').click();
+  await page.locator('[data-date-key="2036-04-12"]').click();
+  for (const [field, options] of [
+    ["room", ["Balcony", "Window", "Pottery 1"]],
+    ["channel", ["Booking.com", "Hostelworld", "Agoda"]],
+    ["status", ["ยังไม่ Check-In", "Check-In แล้ว", "Check-Out แล้ว"]],
+  ]) {
+    const input = page.locator("#master-" + field);
+    await input.click();
+    for (const name of options) await page.getByRole("option", { name, exact: true }).click();
+    await input.press("Escape");
+  }
+  await page.locator(".rs__control").filter({ has: page.locator("#master-payment") }).click();
+  await page.getByRole("option", { name: "Unpaid" }).click();
+  await page.getByText("เสร็จสิ้น", { exact: true }).click();
+  await page.locator("#master-payment").waitFor({ state: "detached" });
+  assert.ok(await page.locator(".home__filterChips").evaluate(el =>
+    el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+  assert.ok(await page.locator(".home__gridArea").evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    return Math.min(innerHeight, bounds.bottom) - bounds.top >= 180;
+  }));
+  await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await page.locator(".home__filterChips").waitFor({ state: "detached" });
+});
