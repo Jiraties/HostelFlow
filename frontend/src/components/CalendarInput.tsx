@@ -1,3 +1,4 @@
+import Calendar from "@boxicons/react/Calendar";
 import MotionDropdown from "./MotionDropdown";
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -18,6 +19,7 @@ type CalendarInputProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" 
   placeholder?: string;
   allowClear?: boolean;
   iconOnly?: boolean;
+  showToday?: boolean;
 };
 
 type PickerState = {
@@ -44,6 +46,7 @@ export const CalendarInput = ({
   placeholder = mode === "month" ? "เลือกเดือน" : "เลือกวันที่",
   allowClear = true,
   iconOnly = false,
+  showToday = false,
   className = "",
   disabled,
   id,
@@ -179,8 +182,9 @@ export const CalendarInput = ({
           }
         }}
       >
+        {showToday && <Calendar aria-hidden="true" />}
         {!iconOnly && <span className="calendarInput__value">{selected ? selected.format(displayFormat) : placeholder}</span>}
-        <i className={`bx ${mode === "month" ? "bx-chevron-down" : "bx-calendar"} calendarInput__icon`} aria-hidden="true" />
+        {!showToday && <i className={`bx ${mode === "month" ? "bx-chevron-down" : "bx-calendar"} calendarInput__icon`} aria-hidden="true" />}
       </button>
       {picker && createPortal(
         <MotionDropdown open={open} origin={picker.origin}>
@@ -236,6 +240,11 @@ export const CalendarInput = ({
             </>
           )}
           <div className="calendarInput__actions">
+            {showToday && mode === "date" && !picker.viewMonth.isSame(dayjs(), "month") && (
+              <button type="button" className="calendarInput__today"
+                disabled={!calendarValueInBounds(dayjs(), minimum, maximum, mode)}
+                onClick={() => select(dayjs())}>วันนี้</button>
+            )}
             {allowClear && <button type="button" disabled={!value} onClick={() => { onChange?.(""); closeAndRestoreFocus(); }}>ล้างค่า</button>}
             <button type="button" onClick={closeAndRestoreFocus}>ปิด</button>
           </div>

@@ -746,3 +746,197 @@ for (const outcome of ["retry", "accept", "discard", "success", "failure", "pin"
       ...(outcome === "retry" ? [{ note: "Merged", expectedNote: "Newer" }] : [])]);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`Master filters combine with search and can be cleared at ${width}px`, async t => {
+    const page = await open(t, "master", () => {}, false, "2036-04-10T12:00:00+07:00");
+    await page.setViewportSize({ width, height: 800 });
+    const search = page.getByRole("searchbox");
+    const nextQuery = predicate => page.waitForRequest(req => {
+      const url = new URL(req.url());
+      return url.pathname.endsWith("/getMasterBookings") && predicate(url.searchParams);
+    });
+    const searched = nextQuery(q => q.get("search") === "Demo");
+    await search.fill("Demo");
+    await searched;
+    await page.getByRole("button", { name: "ตัวกรอง", exact: true }).click();
+    await page.locator("#master-room").click();
+    await page.getByRole("option", { name: "Balcony", exact: true }).click();
+    await page.locator("#master-room").press("Escape");
+    await page.locator("#master-channel").click();
+    await page.getByRole("option", { name: "Booking.com" }).click();
+    await page.locator("#master-channel").press("Escape");
+    await page.locator("#master-status").click();
+    const combined = nextQuery(q => q.get("room") === "Balcony" && q.get("channel") === "BOOK" && q.get("status") === "noShow" && q.get("search") === "Demo");
+    await page.getByRole("option", { name: "No-Show" }).click();
+    await page.locator("#master-status").press("Escape");
+    await combined;
+    await page.getByText("เสร็จสิ้น", { exact: true }).click();
+    await page.locator("#master-status").waitFor({ state: "detached" });
+    const removed = nextQuery(q => q.get("channel") === "BOOK" && !q.get("status"));
+    await page.getByRole("button", { name: "ล้างสถานะ No-Show" }).click();
+    await removed;
+    await page.getByRole("button", { name: /^ตัวกรอง/ }).click();
+    await page.getByRole("button", { name: "Check-In", exact: true }).click();
+    assert.equal(await page.getByText(/สัปดาห์นี้|เดือนนี้/).count(), 0);
+    await page.getByRole("textbox", { name: "ตั้งแต่วันที่" }).click();
+    await page.locator('[data-date-key="2036-04-10"]').click();
+    const dated = nextQuery(q => q.get("checkInFrom") === "2036-04-10" && q.get("checkInTo") === "2036-04-12" && q.get("channel") === "BOOK");
+    await page.locator('[data-date-key="2036-04-12"]').click();
+    await dated;
+    await page.getByText("เสร็จสิ้น", { exact: true }).click();
+    await page.locator("#master-status").waitFor({ state: "detached" });
+    assert.equal(await page.locator(".home__filterChips button").count(), 4);
+    const cleared = nextQuery(q => !q.get("room") && !q.get("channel") && !q.get("checkInFrom") && q.get("search") === "Demo");
+    await page.getByText("ล้างตัวกรอง", { exact: true }).click();
+    await cleared;
+    assert.equal(await page.locator(".home__filterChips").count(), 0);
+    assert.equal(await search.inputValue(), "Demo");
+    for (const w of [1440, 1080, 820, 761, 760, 390, 320]) {
+      await page.setViewportSize({ width: w, height: 800 });
+      assert.ok(await page.locator(".home__masterToolbar").evaluate(el =>
+        el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), String(w));
+    }
+  });
+}
+
+test("Master jumps directly, then switches to exact stay dates with multiple channels and note search", async t => {
+  const page = await open(t, "master", key => key === "bookings/getMasterBookings"
+    ? { json: { bookings: [], pagination: { hasPrevious: true, total: 103 } } }
+    : undefined, false, "2036-04-10T12:00:00+07:00");
+  const nextQuery = predicate => page.waitForRequest(req => {
+    const url = new URL(req.url());
+    return url.pathname.endsWith("/getMasterBookings") && predicate(url.searchParams);
+  });
+  await page.getByRole("button", { name: "ไปยังวันที่" }).click();
+  const calendar = page.getByRole("dialog", { name: "ไปยังวันที่" });
+  assert.equal(await calendar.getByRole("button", { name: /เมื่อวาน|วันนี้|พรุ่งนี้/ }).count(), 0);
+  await calendar.getByRole("button", { name: "Next month" }).click();
+  await calendar.getByRole("button", { name: "วันนี้" }).waitFor();
+  await calendar.getByRole("button", { name: "Previous month" }).click();
+  const jumped = nextQuery(q => q.get("anchor") === "2036-04-12" && q.get("jump") === "1" && !q.has("checkInFrom"));
+  await page.locator('[data-date="2036-04-12"]').click();
+  await jumped;
+  await page.locator(".spreadsheet__loadPreviousRow").waitFor();
+  const queries = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.endsWith("/getMasterBookings")) queries.push(request.url());
+  });
+  await page.locator(".masterScope .scope__control").click();
+  await page.getByRole("option", { name: "โน้ตการจอง" }).click();
+  await page.getByRole("searchbox").fill("Sy");
+  await page.getByText("พิมพ์อย่างน้อย 3 ตัวอักษร").waitFor();
+  await page.waitForTimeout(450);
+  assert.equal(queries.length, 0);
+  await page.getByRole("searchbox").fill("Synthetic");
+  await page.getByRole("button", { name: "ตัวกรอง" }).click();
+  await page.getByRole("button", { name: "คืนที่พัก" }).click();
+  await page.getByRole("textbox", { name: "ตั้งแต่วันที่" }).click();
+  const singleDay = page.locator('[data-date-key="2036-04-12"]');
+  await singleDay.click();
+  await singleDay.click();
+  await page.getByRole("dialog", { name: "เลือกช่วงวันที่" }).waitFor({ state: "hidden" });
+  await page.locator("#master-channel").click();
+  for (const name of ["Booking.com", "Hostelworld"]) {
+    await page.getByRole("option", { name }).click();
+  }
+  await page.locator("#master-channel").press("Escape");
+  const combined = nextQuery(q => q.getAll("channel").sort().join() === "BOOK,HOST" &&
+    q.get("payment") === "unpaid" && q.get("searchScope") === "note" && q.get("search") === "Synthetic" &&
+    q.get("checkInFrom") === "2036-04-12" && q.get("checkInTo") === "2036-04-12" &&
+    q.get("dateMode") === "stay" && !q.has("anchor") && q.get("includeTotal") === "1");
+  await page.locator(".rs__control").filter({ has: page.locator("#master-payment") }).click();
+  await page.getByRole("option", { name: "Unpaid" }).click();
+  await page.getByText("เสร็จสิ้น", { exact: true }).click();
+  await combined;
+  await page.getByText("พบ 103 รายการ").waitFor();
+  const removed = nextQuery(q => q.getAll("channel").join() === "HOST");
+  await page.getByRole("button", { name: "ล้างช่องทางการจอง Booking.com" }).click();
+  await removed;
+});
+
+test("AddBooking still requires checkout after the selected arrival day", async t => {
+  const page = await open(t, "master", key => key === "bookings/getRoomAvailability"
+    ? { json: { occupiedRoomIds: [] } } : undefined, false, "2036-04-10T12:00:00+07:00");
+  await page.locator(".home__addBookingAction:visible").first().click();
+  await page.getByLabel("Check-in date").click();
+  const arrival = page.locator('[data-date-key="2036-04-12"]');
+  await arrival.click();
+  await arrival.click();
+  assert.equal(await page.getByLabel("Check-out date").inputValue(), "");
+  await page.locator('[data-date-key="2036-04-13"]').click();
+  await page.getByRole("dialog", { name: "เลือกช่วงวันเข้าพัก" }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByLabel("Check-out date").inputValue(), "13/04/2036");
+});
+
+test("Master keeps results visible with multiple active filters on a small phone", async t => {
+  const page = await open(t, "master", () => {}, false, "2036-04-10T12:00:00+07:00");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByRole("button", { name: "ตัวกรอง" }).click();
+  await page.getByRole("button", { name: "Check-In", exact: true }).click();
+  await page.getByRole("textbox", { name: "ตั้งแต่วันที่" }).click();
+  await page.locator('[data-date-key="2036-04-10"]').click();
+  await page.locator('[data-date-key="2036-04-12"]').click();
+  for (const [field, options] of [
+    ["room", ["Balcony", "Window", "Pottery 1"]],
+    ["channel", ["Booking.com", "Hostelworld", "Agoda"]],
+    ["status", ["ยังไม่ Check-In", "Check-In แล้ว", "Check-Out แล้ว"]],
+  ]) {
+    const input = page.locator("#master-" + field);
+    await input.click();
+    for (const name of options) await page.getByRole("option", { name, exact: true }).click();
+    await input.press("Escape");
+  }
+  await page.locator(".rs__control").filter({ has: page.locator("#master-payment") }).click();
+  await page.getByRole("option", { name: "Unpaid" }).click();
+  await page.getByText("เสร็จสิ้น", { exact: true }).click();
+  await page.locator("#master-payment").waitFor({ state: "detached" });
+  assert.ok(await page.locator(".home__filterChips").evaluate(el =>
+    el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+  assert.ok(await page.locator(".home__gridArea").evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    return Math.min(innerHeight, bounds.bottom) - bounds.top >= 180;
+  }));
+  await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await page.locator(".home__filterChips").waitFor({ state: "detached" });
+});
+
+test("Master refreshes payment results if the continuation changes", async t => {
+  let stale = false;
+  const page = await open(t, "master", (key, request) => {
+    if (key !== "bookings/getMasterBookings") return;
+    const params = new URL(request.url()).searchParams;
+    if (params.has("after")) {
+      stale = true;
+      return { status: 409, json: { code: "MASTER_PAGE_CHANGED" } };
+    }
+    const more = params.get("payment") === "unpaid" && params.get("page") === "1";
+    const bookings = more ? Array.from({ length: 75 }, (_, i) => ({
+      bookingId: "Synthetic-" + i, name: "Synthetic " + i, status: "booked", platformId: "WALK",
+      revision: 1, nights: 1, staffUsername: "demo", checkIn: "2036-04-10", checkOut: "2036-04-11",
+      roomStays: [{ from: "2036-04-10", to: "2036-04-11", roomIds: ["Demo 3"] }],
+      transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 100 }],
+    })) : [];
+    if (stale && more) {
+      bookings[74].bookingId = "Synthetic-75";
+      return { json: { bookings, pagination: { hasMore: false, total: 75 } } };
+    }
+    return { json: { bookings, pagination: { hasMore: more, nextAfter: more ? "synthetic-next" : undefined } } };
+  });
+  await page.getByRole("button", { name: "ตัวกรอง" }).click();
+  await page.locator(".rs__control").filter({ has: page.locator("#master-payment") }).click();
+  await page.getByRole("option", { name: "Unpaid" }).click();
+  await page.getByText("เสร็จสิ้น", { exact: true }).click();
+  await page.locator('[row-id="booking-master-Synthetic-0"]').first().waitFor();
+  const next = page.waitForRequest(req => new URL(req.url()).searchParams.get("page") === "2");
+  await page.locator(".ag-body-viewport").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const query = new URL((await next).url()).searchParams;
+  assert.equal(query.get("after"), "synthetic-next");
+  assert.ok(!query.has("includeTotal"));
+  await page.getByText("พบ 75 รายการ").waitFor();
+  await page.locator(".ag-body-viewport").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.locator('[row-id="booking-master-Synthetic-75"]').first().waitFor();
+  const cleared = page.waitForRequest(req => req.url().includes("getMasterBookings") && !req.url().includes("payment="));
+  await page.getByRole("button", { name: "Unpaid" }).click();
+  assert.ok(!new URL((await cleared).url()).searchParams.has("after"));
+});

@@ -103,3 +103,5 @@
   font: inherit;
   cursor: pointer;
 }
+
+.calendarInput__today { margin-right: auto; }

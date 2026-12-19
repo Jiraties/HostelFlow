@@ -3,7 +3,7 @@ import StandaloneSaleCorrection from "./StandaloneSaleCorrection";
 import "./FinancialBreakdown.css";
 
 import axios from "axios";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { API_URL } from "../../config/api";
@@ -316,12 +316,23 @@ const BreakdownSection = ({
   const [openGroupKey, setOpenGroupKey] = useState<string | null | undefined>(
     undefined,
   );
+  const pendingScrollHeader = useRef<HTMLButtonElement | null>(null);
   const activeOpenGroupKey =
     openGroupKey === null
       ? null
       : groups.some((group) => group.key === openGroupKey)
         ? openGroupKey
         : groups[0]?.key;
+
+  useLayoutEffect(() => {
+    pendingScrollHeader.current?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+    pendingScrollHeader.current = null;
+  }, [openGroupKey]);
 
   return (
     <section className="financialBreakdown__section">
@@ -349,7 +360,10 @@ const BreakdownSection = ({
                 <button
                   className="financialBreakdown__categoryHeader"
                   type="button"
-                  onClick={() => setOpenGroupKey(isOpen ? null : group.key)}
+                  onClick={(event) => {
+                    pendingScrollHeader.current = isOpen ? null : event.currentTarget;
+                    setOpenGroupKey(isOpen ? null : group.key);
+                  }}
                 >
                   <div className="financialBreakdown__categoryIdentity">
                     {group.icon ? (
@@ -496,15 +510,6 @@ const BreakdownSection = ({
                         </div>
                         {(transaction.note?.trim() || transaction.staff) && (
                           <div className="financialBreakdown__transactionFooter">
-                            {transaction.note?.trim() && (
-                              <p className="financialBreakdown__transactionRemark">
-                                <i
-                                  className="bx bx-message-dots"
-                                  aria-hidden="true"
-                                />
-                                <span>{transaction.note.trim()}</span>
-                              </p>
-                            )}
                             {transaction.staff && (
                               <div className="financialBreakdown__transactionStaff">
                                 <img
@@ -518,6 +523,15 @@ const BreakdownSection = ({
                                   {transaction.staff.name || "ไม่ทราบชื่อพนักงาน"}
                                 </span>
                               </div>
+                            )}
+                            {transaction.note?.trim() && (
+                              <p className="financialBreakdown__transactionRemark">
+                                <i
+                                  className="bx bx-message-dots"
+                                  aria-hidden="true"
+                                />
+                                <span>{transaction.note.trim()}</span>
+                              </p>
                             )}
                           </div>
                         )}

@@ -306,6 +306,7 @@
 }
 
 .financialBreakdown__categoryHeader {
+  scroll-margin-top: 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -521,6 +522,10 @@
   margin-top: 0.14rem;
   color: var(--primary-color);
   font-size: 0.95rem;
+}
+
+.financialBreakdown__transactionStaff + .financialBreakdown__transactionRemark {
+  margin-top: 0.25rem;
 }
 
 .financialBreakdown__staffTooltip {
