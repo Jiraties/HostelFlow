@@ -218,7 +218,7 @@ const MasterToolbar = ({ filters, onChange, total, onAdd }: Props) => {
       )}
       {mobile ? (
         <AppModal className="masterFilterModal" open={!!anchor} size="compact" spacing="tight" onClose={close}>
-          <ModalHeader title="ตัวกรอง" />
+          <ModalHeader title={<span className="home__filterTitle"><Filter aria-hidden="true" />ตัวกรอง</span>} />
           <ModalBody>{content}</ModalBody>
         </AppModal>
       ) : (
@@ -229,7 +229,7 @@ const MasterToolbar = ({ filters, onChange, total, onAdd }: Props) => {
           slotProps={{ paper: { className: "home__filterPopover", role: "dialog", "aria-label": "ตัวกรอง" } }}>
           <div ref={setMenuHost}>
             <ModalPortalContext.Provider value={menuHost}>
-              <h3>ตัวกรอง</h3>
+              <h3><span className="home__filterTitle"><Filter aria-hidden="true" />ตัวกรอง</span></h3>
               {content}
             </ModalPortalContext.Provider>
           </div>
