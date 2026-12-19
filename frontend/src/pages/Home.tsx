@@ -1,7 +1,14 @@
 import StatCard from "../features/dashboard/StatCard";
 import axios from "axios";
 import Select from "../components/MotionSelect";
-import type { SingleValue } from "react-select";
+import Popover from "@mui/material/Popover";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import SurfaceTransition from "../components/SurfaceTransition";
+import { ModalPortalContext } from "../components/ModalPortalContext";
+import Search from "@boxicons/react/Search";
+import Calendar from "@boxicons/react/Calendar";
+import Filter from "@boxicons/react/Filter";
+import X from "@boxicons/react/X";
 
 import ActionButton from "../components/ActionButton";
 import PageHeader from "../components/PageHeader";
@@ -87,6 +94,12 @@ const bookingStatusOptions: OptionType[] = [
   { value: "noShow", label: "No-Show" },
 ];
 
+const filterFields = [
+  { key: "room", label: "ห้อง", placeholder: "ทุกห้อง", options: roomIdOptions },
+  { key: "channel", label: "ช่องทางการจอง", placeholder: "ทุกช่องทาง", options: platformOptions },
+  { key: "status", label: "สถานะ", placeholder: "ทุกสถานะ", options: bookingStatusOptions },
+] as const;
+
 const getFetchErrorMessage = (err: unknown) => {
   if (axios.isAxiosError(err) && err.response?.data?.message) {
     return err.response.data.message;
@@ -148,7 +161,10 @@ const Home = ({ status }: { status: HomeStatus }) => {
   const [loadingPrevious, setLoadingPrevious] = useState(false);
   const [hasMoreBookings, setHasMoreBookings] = useState(true);
   const [hasPreviousBookings, setHasPreviousBookings] = useState(false);
-  const [filtersModalIsOpen, setFiltersModalIsOpen] = useState(false);
+  const mobile = useMediaQuery("(max-width:760px)");
+  const [filterAnchor, setFilterAnchor] = useState<HTMLButtonElement | null>(null);
+  const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
+  const [dateModalIsOpen, setDateModalIsOpen] = useState(false);
   const [checkInDraft, setCheckInDraft] = useState(emptyCheckInRange);
   const [checkInRangeError, setCheckInRangeError] = useState("");
   const [confirmationModalIsOpen, setConfirmationModalIsOpen] = useState<{
@@ -621,10 +637,10 @@ const Home = ({ status }: { status: HomeStatus }) => {
     setMasterFilters((prev) => ({ ...prev, [key]: value }));
   };
 
-  const openMasterFilters = () => {
+  const openDateFilter = () => {
     setCheckInDraft(masterFilters.checkInRange ?? emptyCheckInRange);
     setCheckInRangeError("");
-    setFiltersModalIsOpen(true);
+    setDateModalIsOpen(true);
   };
 
   const applyCheckInRange = () => {
@@ -637,12 +653,12 @@ const Home = ({ status }: { status: HomeStatus }) => {
       return;
     }
     setMasterFilters((prev) => ({ ...prev, checkInRange: checkInDraft }));
-    setFiltersModalIsOpen(false);
+    setDateModalIsOpen(false);
   };
 
   const clearCheckInRange = () => {
     setMasterFilters((prev) => ({ ...prev, checkInRange: null }));
-    setFiltersModalIsOpen(false);
+    setDateModalIsOpen(false);
   };
 
   const removeBookingHandler = (booking: booking) => {
@@ -700,88 +716,36 @@ const Home = ({ status }: { status: HomeStatus }) => {
     setViewBookingBooking(bookingToOpen);
   }, [bookingIdQuery, bookings, loading]);
 
-  const renderMasterFilterFields = ({
-    includeSearch = true,
-  }: {
-    includeSearch?: boolean;
-  } = {}) => (
-    <div className="home__masterFiltersInner">
-      {includeSearch && (
-        <div className="home__filterField home__filterField--search">
-          <div className="home__filterLabelRow">
-            <p className="home__filterLabel">ค้นหาการจอง</p>
-          </div>
-          <div className="home__searchInput">
-            <i className="bx bx-search" aria-hidden="true" />
-            <input
-              className="boxInput home__filterInput"
-              type="search"
-              value={masterFilters.search}
-              placeholder="ชื่อแขก หรือ Booking ID"
-              autoComplete="off"
-              onChange={(event) =>
-                updateMasterFilter("search", event.target.value)
-              }
-            />
-          </div>
+  const activeFields = filterFields.filter(({ key }) => masterFilters[key]);
+  const range = masterFilters.checkInRange;
+  const rangeLabel = range && [range.from, range.to]
+    .map(day => formatDisplayDate(day, dateFormat)).join(" – ");
+  const closeFilters = () => setFilterAnchor(null);
+  const clearFilters = () => {
+    setMasterFilters(prev => ({ ...getDefaultMasterFilters(), search: prev.search }));
+    closeFilters();
+  };
+  const filterContent = (
+    <div className="home__filterFields">
+      {filterFields.map(({ key, label, placeholder, options }) => (
+        <div key={key}>
+          <label className="appModal__fieldLabel" htmlFor={`master-${key}`}>{label}</label>
+          <Select<OptionType>
+            inputId={`master-${key}`}
+            styles={customStyles<OptionType>()}
+            classNamePrefix="rs"
+            placeholder={placeholder}
+            isClearable
+            options={options}
+            value={masterFilters[key] ? options.find(option => option.value === masterFilters[key]) ?? null : null}
+            onChange={option => updateMasterFilter(key, option?.value || "")}
+          />
         </div>
-      )}
-      <div className="home__filterField">
-        <p className="home__filterLabel">ห้อง</p>
-        <Select<OptionType>
-          styles={customStyles<OptionType>()}
-          classNamePrefix="rs"
-          placeholder="ทุกห้อง"
-          isClearable
-          menuPortalTarget={document.body}
-          options={roomIdOptions}
-          value={
-            roomIdOptions.find(
-              (option) => option.value === masterFilters.room,
-            ) || null
-          }
-          onChange={(option: SingleValue<OptionType>) =>
-            updateMasterFilter("room", option?.value || "")
-          }
-        />
-      </div>
-      <div className="home__filterField">
-        <p className="home__filterLabel">ช่องทางการจอง</p>
-        <Select<OptionType>
-          styles={customStyles<OptionType>()}
-          classNamePrefix="rs"
-          placeholder="ทุกช่องทาง"
-          isClearable
-          menuPortalTarget={document.body}
-          options={platformOptions}
-          value={
-            platformOptions.find(
-              (option) => option.value === masterFilters.channel,
-            ) || null
-          }
-          onChange={(option: SingleValue<OptionType>) =>
-            updateMasterFilter("channel", option?.value || "")
-          }
-        />
-      </div>
-      <div className="home__filterField">
-        <p className="home__filterLabel">สถานะ</p>
-        <Select<OptionType>
-          styles={customStyles<OptionType>()}
-          classNamePrefix="rs"
-          placeholder="ทุกสถานะ"
-          isClearable
-          menuPortalTarget={document.body}
-          options={bookingStatusOptions}
-          value={
-            bookingStatusOptions.find(
-              (option) => option.value === masterFilters.status,
-            ) || null
-          }
-          onChange={(option: SingleValue<OptionType>) =>
-            updateMasterFilter("status", option?.value || "")
-          }
-        />
+      ))}
+      <div className="home__filterFooter">
+        <button type="button" className="home__clearFilters" onClick={clearFilters}
+          disabled={!activeFields.length && !range}>ล้างตัวกรอง</button>
+        <ActionButton text="เสร็จสิ้น" icon="bx-check" highlight onClick={closeFilters} />
       </div>
     </div>
   );
@@ -842,18 +806,17 @@ const Home = ({ status }: { status: HomeStatus }) => {
         />
       </ModalRoot>
       <AppModal
-        open={filtersModalIsOpen}
+        open={dateModalIsOpen}
         size="compact"
         spacing="tight"
-        onClose={() => setFiltersModalIsOpen(false)}
+        onClose={() => setDateModalIsOpen(false)}
       >
-        <ModalHeader title="ตัวกรอง" />
-        <ModalBody className="home__mobileFilters">
-          <fieldset className="home__checkInFilter">
-            <legend>วันที่เข้าพัก</legend>
+        <ModalHeader title="วันที่เข้าพัก" />
+        <ModalBody>
+          <fieldset className="home__checkInFilter" aria-label="วันที่เข้าพัก">
             <div className="home__checkInDates">
               <div>
-                <span className="home__filterLabel">ตั้งแต่วันที่</span>
+                <span>ตั้งแต่วันที่</span>
                 <PreferredDateInput
                   value={checkInDraft.from}
                   aria-label="เข้าพักตั้งแต่วันที่"
@@ -867,7 +830,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
                 />
               </div>
               <div>
-                <span className="home__filterLabel">ถึงวันที่</span>
+                <span>ถึงวันที่</span>
                 <PreferredDateInput
                   value={checkInDraft.to}
                   aria-label="เข้าพักถึงวันที่"
@@ -891,7 +854,6 @@ const Home = ({ status }: { status: HomeStatus }) => {
               <ActionButton text="ใช้ช่วงวันที่" icon="bx-check" highlight onClick={applyCheckInRange} />
             </div>
           </fieldset>
-          {renderMasterFilterFields({ includeSearch: false })}
         </ModalBody>
       </AppModal>
       <PageHeader
@@ -901,48 +863,73 @@ const Home = ({ status }: { status: HomeStatus }) => {
       />
       {isMaster && (
         <>
-          <section className="home__masterControls">
-            <div className="home__masterFilters">
-              {renderMasterFilterFields()}
-            </div>
-            <div className="home__masterActions">
-              <label className="home__mobileNameSearch">
-                <i className="bx bx-search" aria-hidden="true" />
+          <section className="home__masterControls" aria-label="ค้นหาการจอง">
+            <div className="home__masterToolbar">
+              <label className="home__masterSearch">
+                <Search aria-hidden="true" />
                 <input
                   type="search"
                   value={masterFilters.search}
                   placeholder="ชื่อแขก หรือ Booking ID"
                   aria-label="ค้นหาด้วยชื่อแขกหรือ Booking ID"
                   autoComplete="off"
-                  onChange={(event) =>
-                    updateMasterFilter("search", event.target.value)
-                  }
+                  onChange={event => updateMasterFilter("search", event.target.value)}
                 />
               </label>
-              <ActionButton
-                text="ตัวกรอง"
-                icon="bx-filter"
-                className="home__mobileFilterAction"
-                highlight={Boolean(masterFilters.checkInRange)}
-                onClick={openMasterFilters}
-              />
-              <ActionButton
-                text={masterFilters.checkInRange
-                  ? `${formatDisplayDate(masterFilters.checkInRange.from, dateFormat)} – ${formatDisplayDate(masterFilters.checkInRange.to, dateFormat)}`
-                  : "วันที่เข้าพัก"}
-                icon="bx-calendar"
-                className="home__desktopCheckInAction"
-                highlight={Boolean(masterFilters.checkInRange)}
-                onClick={openMasterFilters}
-              />
-              <ActionButton
-                text="เพิ่มการจองใหม่"
-                icon="bx-plus"
-                className="home__addBookingAction"
-                onClick={() => setAddBookingIsOpen(true)}
-              />
+              <button type="button" className="home__action home__filterButton"
+                aria-label="วันที่เข้าพัก" aria-haspopup="dialog" aria-expanded={dateModalIsOpen}
+                data-active={!!range} onClick={openDateFilter}>
+                <Calendar aria-hidden="true" /><span>วันที่เข้าพัก</span>
+              </button>
+              <button type="button" className="home__action home__filterButton"
+                aria-label={activeFields.length ? `ตัวกรอง (${activeFields.length})` : "ตัวกรอง"}
+                aria-haspopup="dialog" aria-expanded={!!filterAnchor}
+                data-active={!!activeFields.length} onClick={event => setFilterAnchor(event.currentTarget)}>
+                <Filter aria-hidden="true" /><span>ตัวกรอง</span>
+                {!!activeFields.length && <small>{activeFields.length}</small>}
+              </button>
+              <ActionButton text="เพิ่มการจองใหม่" tooltip="เพิ่มการจองใหม่" icon="bx-plus" highlight
+                className="home__addBookingAction" onClick={() => setAddBookingIsOpen(true)} />
             </div>
+            {(rangeLabel || activeFields.length > 0) && (
+              <div className="home__filterChips">
+                {rangeLabel && (
+                  <button type="button" aria-label={`ล้างช่วงวันที่ ${rangeLabel}`} onClick={clearCheckInRange}>
+                    <Calendar aria-hidden="true" />{rangeLabel}<X aria-hidden="true" />
+                  </button>
+                )}
+                {activeFields.map(({ key, label, options }) => {
+                  const value = options.find(option => option.value === masterFilters[key])?.label;
+                  return (
+                    <button type="button" key={key} aria-label={`ล้าง${label} ${value}`}
+                      onClick={() => updateMasterFilter(key, "")}>
+                      {value}<X aria-hidden="true" />
+                    </button>
+                  );
+                })}
+                <button type="button" className="home__clearFilters" onClick={clearFilters}>ล้างตัวกรอง</button>
+              </div>
+            )}
           </section>
+          {mobile ? (
+            <AppModal open={!!filterAnchor} size="compact" spacing="tight" onClose={closeFilters}>
+              <ModalHeader title="ตัวกรอง" />
+              <ModalBody>{filterContent}</ModalBody>
+            </AppModal>
+          ) : (
+            <Popover open={!!filterAnchor} anchorEl={filterAnchor} onClose={closeFilters}
+              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+              transformOrigin={{ vertical: -10, horizontal: "right" }}
+              slots={{ transition: SurfaceTransition }}
+              slotProps={{ paper: { className: "home__filterPopover", role: "dialog", "aria-label": "ตัวกรอง" } }}>
+              <div ref={setMenuHost}>
+                <ModalPortalContext.Provider value={menuHost}>
+                  <h3>ตัวกรอง</h3>
+                  {filterContent}
+                </ModalPortalContext.Provider>
+              </div>
+            </Popover>
+          )}
         </>
       )}
       {!isMaster && (

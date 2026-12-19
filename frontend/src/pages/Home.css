@@ -24,151 +24,137 @@
 }
 
 .home__masterControls {
-  width: 100%;
-  display: flex;
-  gap: 2rem;
-  align-items: end;
-}
-
-.home__masterFilters {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: nowrap;
-  gap: 1rem;
-  align-items: end;
+  container-type: inline-size;
+  display: grid;
+  gap: .85rem;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: clip;
-  padding: 0.75rem 0.75rem 1.25rem;
-  margin: -0.75rem -0.75rem 0;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
 }
 
-.home__masterFilters::-webkit-scrollbar {
-  display: none;
-}
-
-.home__masterFiltersInner {
-  display: contents;
-}
-
-.home__masterActions {
+.home__masterToolbar,
+.home__masterSearch,
+.home__filterFooter,
+.home__filterChips {
   display: flex;
-  gap: 0.75rem;
-  flex: 0 0 auto;
-  padding-bottom: 1.25rem;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
 }
 
-.home__mobileFilterAction {
-  display: none;
-}
-
-.home__mobileNameSearch {
-  display: none;
-}
-
-.home__dateFilter,
-.home__filterField {
-  flex: 0 0 13rem;
-}
-
-.home__dateFilter {
-  flex-basis: 22rem;
-}
-
-.home__filterLabel {
-  margin-bottom: 0.5rem;
-}
-
-.home__filterLabels {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.home__dateInputs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border-radius: 0.5rem;
-  overflow: hidden;
+.home__masterSearch {
+  flex: 1;
+  padding: 0 1.1rem;
+  height: 3.5rem;
+  border-radius: 2rem;
+  background: var(--background);
   box-shadow: var(--main-shadow);
 }
 
-.home__dateInput {
-  border-radius: 0;
-  box-shadow: none;
+.home__masterSearch:focus-within,
+.home__filterButton[aria-expanded="true"] {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
 }
 
-.home__dateInput:first-child {
-  border-right: 0.1rem solid #e8e8e8;
-}
-
-.home__filterInput {
+.home__masterSearch input {
   width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-overflow: ellipsis;
 }
 
-.home__filterField--search {
-  flex-basis: 20rem;
-}
-
-.home__searchInput {
-  position: relative;
-}
-
-.home__searchInput i {
-  position: absolute;
-  top: 50%;
-  left: 0.9rem;
-  z-index: 1;
+.home__masterSearch svg,
+.home__filterButton svg {
+  width: 1.35rem;
+  height: 1.35rem;
   color: var(--primary-color);
-  font-size: 1.2rem;
-  transform: translateY(-50%);
-  pointer-events: none;
+  flex: none;
 }
 
-.home__searchInput input {
-  padding-left: 2.75rem;
+.home__masterToolbar .home__action {
+  flex: none;
+  height: 3.5rem;
+  white-space: nowrap;
 }
 
-.home__filterLabelRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+.home__filterButton[data-active="true"] {
+  box-shadow: inset 0 0 0 1px var(--primary-color), var(--light-shadow);
 }
 
-.home__searchScopeToggle {
+.home__filterButton small {
+  background: #e6f9fa;
+  color: #14666d;
+  font-weight: 600;
+  border-radius: 50%;
+  min-width: 1.45rem;
+  line-height: 1.45rem;
+  text-align: center;
+}
+
+.home__filterPopover.MuiPaper-root {
+  width: min(21rem, calc(100vw - 2rem));
+  border-radius: 1rem;
+  padding: 1.25rem;
+  box-shadow: var(--main-shadow);
+  color: var(--text);
+}
+
+.home__filterPopover h3 { font-weight: 500; margin-bottom: 1rem; }
+.home__filterFields { display: grid; gap: 1rem; }
+.home__filterFooter { justify-content: space-between; margin-top: .25rem; }
+.home__filterFooter .home__action { padding: .65rem 1rem; }
+.home__filterChips { flex-wrap: wrap; gap: .5rem; }
+.home__filterChips button, .home__clearFilters {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  margin-bottom: 0.5rem;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--primary-color);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
-  white-space: nowrap;
+  gap: .4rem;
+  padding: .35rem .75rem;
+  border: none;
+  border-radius: 2rem;
   cursor: pointer;
+  background: var(--light-background);
+  color: var(--text);
+  font: inherit;
+  font-size: .9rem;
 }
-
-.home__searchScopeToggle:hover,
-.home__searchScopeToggle:focus-visible {
+.home__filterChips svg { width: 1rem; height: 1rem; }
+.home__filterChips button:hover { background: #e6f9fa; }
+.home__filterChips .home__clearFilters, .home__clearFilters {
+  color: #5e656c;
+  background: transparent;
   text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.home__clearFilters:disabled { opacity: .5; cursor: default; }
+
+@container (max-width: 47rem) {
+  .home__filterButton span { display: none; }
+  .home__masterToolbar .home__filterButton {
+    position: relative;
+    width: 3rem;
+    height: 3rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .home__filterButton small { position: absolute; right: -.3rem; top: -.3rem; }
+  .home__masterSearch, .home__masterToolbar .home__addBookingAction { height: 3rem; }
 }
 
-.home__mobileSearchScopeToggle {
-  display: none;
-}
-
-.home__filterActions {
-  display: flex;
-  gap: 1rem;
-  justify-content: flex-end;
-  align-items: center;
-  flex: 0 0 auto;
-  white-space: nowrap;
+@container (max-width: 33rem) {
+  .home__masterToolbar { gap: .5rem; }
+  .home__masterSearch { padding: 0 .8rem; gap: .45rem; }
+  .home__masterSearch input { font-size: .9rem; }
+  .home__masterToolbar .home__addBookingAction { width: 3rem; justify-content: center; padding: 0; }
+  .home__masterToolbar .home__addBookingAction p {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
 }
 
 .home__actions {
@@ -192,7 +178,7 @@
 }
 
 .home--master .home__masterControls + .home__gridArea {
-  margin-top: -1.25rem;
+  margin-top: -.5rem;
 }
 
 .home__gridFab {
@@ -296,110 +282,8 @@
     display: none;
   }
 
-  .home__masterControls {
-    align-items: stretch;
-    gap: 1rem;
-  }
-
-  .home__masterFilters {
-    display: none;
-  }
-
-  .home__masterActions {
-    display: flex;
-    gap: 1rem;
-    width: 100%;
-    align-items: center;
-    padding-bottom: 0.5rem;
-  }
-
-  .home__mobileSearchScopeToggle {
-    display: grid;
-    place-items: center;
-    flex: 0 0 var(--mobile-touch-target, 2.75rem);
-    width: var(--mobile-touch-target, 2.75rem);
-    height: var(--mobile-touch-target, 2.75rem);
-    border: 0;
-    border-radius: 50%;
-    background-color: var(--background);
-    box-shadow: var(--main-shadow);
-    color: var(--primary-color);
-    font-size: 1.25rem;
-    cursor: pointer;
-  }
-
-  .home__masterActions .home__action {
-    flex: 1 1 0;
-    justify-content: center;
-  }
-
-  .home__mobileNameSearch {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-    min-height: var(--mobile-touch-target, 2.75rem);
-    padding: 0.85rem 1rem;
-    box-sizing: border-box;
-    border-radius: 2rem;
-    background-color: var(--background);
-    box-shadow: var(--main-shadow);
-  }
-
-  .home__mobileNameSearch i {
-    flex: 0 0 auto;
-    color: var(--primary-color);
-    font-size: 1.35rem;
-  }
-
-  .home__mobileNameSearch input {
-    width: 100%;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    padding: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-
-  .home__mobileNameSearch input::placeholder {
-    color: #8b9198;
-  }
-
-  .home__masterActions .home__mobileFilterAction {
-    flex: 0 0 auto;
-  }
-
-  .home__mobileFilterAction {
-    display: flex;
-  }
-
-  .home__masterActions .home__desktopCheckInAction {
-    display: none;
-  }
-
-  .home__dateInput:first-child {
-    border-right: 0;
-    background-color: var(--background);
-  }
-
-  .home__mobileFilters .home__filterActions {
-    position: sticky;
-    bottom: calc(-1rem - env(safe-area-inset-bottom));
-    z-index: 2;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    margin: 0 -1rem -1rem;
-    padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
-    background-color: var(--background);
-    background-color: var(--background);
-  }
-
-  .home__mobileFilters .home__filterActions > * {
-    min-height: var(--mobile-touch-target, 2.75rem);
-  }
+  .home__masterControls { flex: none; }
+  .home__filterChips button { min-height: 2.5rem; }
 
   .home__gridArea {
     min-height: 28rem;
@@ -421,9 +305,7 @@
     min-height: 0;
   }
 
-  .home--master .home__masterControls + .home__gridArea {
-    margin-top: -0.5rem;
-  }
+  .home--master .home__masterControls + .home__gridArea { margin-top: 0; }
 }
 
 @media (max-width: 520px) {
@@ -431,28 +313,6 @@
     padding: 1rem;
     gap: 1.25rem;
   }
-
-  .home__dateFilter {
-    flex-basis: 19rem;
-  }
-
-  .home__filterField {
-    flex-basis: 11.5rem;
-  }
-
-  .home--master .home__masterControls + .home__gridArea {
-    margin-top: -0.75rem;
-  }
-}
-
-.home__mobileFilters .home__masterFiltersInner {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.home__mobileFilters .home__filterField {
-  flex: none;
 }
 
 .home__checkInFilter {
@@ -462,10 +322,6 @@
   margin: 0;
   padding: 0;
   border: 0;
-}
-
-.home__checkInFilter legend {
-  padding: 0 0 0.4rem;
 }
 
 .home__checkInDates {
