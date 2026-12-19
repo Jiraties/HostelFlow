@@ -1803,9 +1803,24 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     page,
     limit,
   } = req.query;
-  const searchTerm =
-    typeof search === "string" ? normalizeBookingSearchText(search) : "";
+  const { dateMode = "checkIn", payment, searchScope = "booking" } = req.query;
+  const noteSearch = searchScope === "note";
+  const searchTerm = typeof search === "string"
+    ? noteSearch ? search.trim() : normalizeBookingSearchText(search)
+    : "";
   const hasSearch = searchTerm.length >= MIN_GLOBAL_MASTER_SEARCH_LENGTH;
+  // Accept repeated keys as well as the original single-value parameters.
+  const list = (value: unknown) => (Array.isArray(value) ? value : [value])
+    .flatMap(item => typeof item === "string" && item.trim() ? [item.trim()] : []);
+  const rooms = list(room);
+  const channels = list(channel);
+  const statuses = list(status);
+  if (!["checkIn", "checkOut", "stay"].some(mode => mode === dateMode) ||
+      (searchScope !== "booking" && !noteSearch) ||
+      (payment !== undefined && payment !== "paid" && payment !== "unpaid") ||
+      statuses.some(item => !BOOKING_STATUSES.includes(item as Status))) {
+    return res.status(400).json({ message: "ตัวกรองไม่ถูกต้อง" });
+  }
   const hasAnyDate = Boolean(from || to);
   const hasDateRange = Boolean(from && to);
   const hasCheckInDate = checkInFrom !== undefined || checkInTo !== undefined;
@@ -1838,9 +1853,9 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     : null;
   const toDate = hasDateRange ? new Date(`${to as string}T00:00:00`) : null;
   const anchorDate =
-    !hasSearch && !hasDateRange && !checkInRange
+    (!hasSearch || req.query.jump === "1") && !hasDateRange && !checkInRange && req.query.allDates !== "1"
       ? typeof anchor === "string" && anchor.trim()
-        ? new Date(`${anchor.trim()}T00:00:00`)
+        ? businessDateRangeBounds(anchor.trim(), anchor.trim())?.start ?? new Date(NaN)
         : (() => {
             const today = new Date();
             today.setHours(0, 0, 0, 0);
@@ -1881,18 +1896,23 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     if (fromDate && endOfToDate) {
       query.checkIn = { $lt: endOfToDate };
       query.checkOut = { $gt: fromDate };
-    } else if (anchorDate) {
-      query.checkIn =
-        masterDirection === "backward"
-          ? { $lt: anchorDate }
-          : { $gte: anchorDate };
     }
 
-    if (checkInRange) {
-      andFilters.push({ checkIn: { $gte: checkInRange.start, $lt: checkInRange.end } });
+    const stayRange = dateMode === "stay" ? checkInRange : null;
+    if (stayRange) {
+      andFilters.push({
+        checkIn: { $lt: stayRange.end },
+        checkOut: { $gt: stayRange.start },
+        status: { $nin: ["cancelled", "noShow"] }, voided: { $ne: true },
+      });
+    } else if (checkInRange) {
+      andFilters.push({ [dateMode === "checkOut" ? "checkOut" : "checkIn"]:
+        { $gte: checkInRange.start, $lt: checkInRange.end } });
     }
 
-    if (hasSearch) {
+    if (hasSearch && noteSearch) {
+      andFilters.push({ note: { $regex: escapeRegex(searchTerm), $options: "i" } });
+    } else if (hasSearch) {
       andFilters.push({
         $or: [
           { searchBookingIds: searchTerm },
@@ -1919,73 +1939,103 @@ export const getMasterBookings = async (req: Request, res: Response) => {
       });
     }
 
-    if (typeof room === "string" && room.trim()) {
-      andFilters.push({
-        $or: [
-          { "roomStays.roomIds": room.trim() },
-          { "roomStays.roomId": room.trim() },
-        ],
-      });
+    if (rooms.length) {
+      andFilters.push({ $or: [
+        { "roomStays.roomIds": { $in: rooms } },
+        { "roomStays.roomId": { $in: rooms } },
+      ] });
     }
-
-    if (typeof channel === "string" && channel.trim()) {
-      if (fromDate && endOfToDate) {
-        andFilters.push({
-          $or: [
-            {
-              commercialSegments: {
-                $elemMatch: {
-                  platformId: channel.trim(),
-                  from: { $lt: endOfToDate },
-                  to: { $gt: fromDate },
-                },
-              },
-            },
-            {
-              platformId: channel.trim(),
-              commercialSegments: { $size: 0 },
-            },
-          ],
-        });
-      } else {
-        andFilters.push({
-          $or: [
-            { platformId: channel.trim() },
-            { "commercialSegments.platformId": channel.trim() },
-          ],
-        });
-      }
+    if (channels.length) {
+      const selected = { $in: channels };
+      andFilters.push({ $or: fromDate && endOfToDate ? [
+        { commercialSegments: { $elemMatch: {
+          platformId: selected, from: { $lt: endOfToDate }, to: { $gt: fromDate },
+        } } },
+        { platformId: selected, commercialSegments: { $size: 0 } },
+      ] : [{ platformId: selected }, { "commercialSegments.platformId": selected }] });
     }
-
-    if (
-      typeof status === "string" &&
-      status.trim() &&
-      BOOKING_STATUSES.includes(status.trim() as Status)
-    ) {
-      query.status = status.trim();
-    }
+    if (statuses.length) query.status = { $in: statuses };
+    if (payment) andFilters.push({ voided: { $ne: true }, status: { $ne: "cancelled" } });
     if (andFilters.length > 0) query.$and = andFilters;
-
+    const countQuery = { ...query };
+    if (anchorDate) query.checkIn = masterDirection === "backward"
+      ? { $lt: anchorDate } : { $gte: anchorDate };
+    const includeTotal = req.query.includeTotal === "1" && currentPage === 1 && masterDirection === "forward";
+    const checkPrevious = anchorDate && masterDirection === "forward" && currentPage === 1;
     const sortOrder: Record<string, 1 | -1> =
-      hasSearch && !hasDateRange && !checkInRange
+      hasSearch && !anchorDate && !hasDateRange && !checkInRange
         ? { checkIn: -1, checkOut: -1, name: 1, _id: -1 }
         : anchorDate && masterDirection === "backward"
           ? { checkIn: -1, checkOut: -1, name: -1, _id: -1 }
           : { checkIn: 1, checkOut: 1, name: 1, _id: 1 };
 
-    const [bookingPage, hasPreviousDoc] = await Promise.all([
-      Booking.find(query)
-        .sort(sortOrder)
-        .skip((currentPage - 1) * pageSize)
-        .limit(pageSize + 1)
-        .maxTimeMS(2000),
-      anchorDate && masterDirection === "forward" && currentPage === 1
-        ? Booking.exists({
-            ...query,
-            checkIn: { $lt: anchorDate },
-          }).maxTimeMS(2000)
-        : Promise.resolve(null),
-    ]);
+    const offset = (currentPage - 1) * pageSize;
+    const fetchPage = async (retry = true): Promise<{ rows: booking[]; previous: boolean; total?: number }> => {
+      if (!payment && !stayRange) {
+        const [rows, previous] = await Promise.all([
+          Booking.find(query).sort(sortOrder).skip(offset).limit(pageSize + 1).maxTimeMS(2000),
+          checkPrevious
+            ? Booking.exists({ ...query, checkIn: { $lt: anchorDate } }).maxTimeMS(2000)
+            : null,
+        ]);
+        const total = includeTotal
+          ? !previous && rows.length <= pageSize ? rows.length : await Booking.countDocuments(countQuery).maxTimeMS(2000)
+          : undefined;
+        return { rows, previous: Boolean(previous), total };
+      }
+
+      // Evaluate the same ledger and assignment slices as Planning before
+      // pagination. Stream projected candidates, retaining only a page of IDs.
+      const fields = ["checkIn", "checkOut", "status"];
+      if (payment) fields.push("transactions", "transactionCorrections");
+      if (stayRange) fields.push("roomStays", "commercialSegments", "platformId");
+      const cursor = Booking.find(includeTotal || checkPrevious ? countQuery : query)
+        .select(fields.join(" ")).sort(sortOrder).maxTimeMS(5000).lean().cursor({ batchSize: 250 });
+      let previous = false;
+      let total = 0;
+      let matched = 0;
+      const ids: string[] = [];
+      const matches = (row: booking) => {
+        if (stayRange) {
+          // An early checkout can leave the reserved stay extending past the last night.
+          const start = roomAssignmentDateKey(stayRange.start);
+          const checkout = roomAssignmentDateKey(row.checkOut);
+          const end = roomAssignmentDateKey(stayRange.end);
+          if (checkout <= start || !commercialRoomSlices(row).some(slice => {
+            const from = roomAssignmentDateKey(slice.from);
+            const to = roomAssignmentDateKey(slice.to);
+            return from < to && from < end && from < checkout && to > start &&
+              (!rooms.length || slice.roomIds.some(id => rooms.includes(id))) &&
+              (!channels.length || channels.includes(slice.platformId));
+          })) return false;
+        }
+        if (!payment) return true;
+        const position = roomChargeFinancialPosition(effectiveBookingTransactions(row));
+        // A write-off can close the balance without collecting the charge.
+        return payment === "unpaid" ? position.outstanding > 0 :
+          position.charge > 0 && position.received >= position.charge;
+      };
+      for await (const row of cursor) {
+        if (!matches(row)) continue;
+        total++;
+        if (checkPrevious && anchorDate && row.checkIn < anchorDate) {
+          previous = true;
+          continue;
+        }
+        if (matched++ >= offset && ids.length <= pageSize) ids.push(String(row._id));
+        if (!includeTotal && ids.length > pageSize) break;
+      }
+      const rows = ids.length
+        ? await Booking.find({ ...query, _id: { $in: ids } }).sort(sortOrder).maxTimeMS(2000)
+        : [];
+      // Recheck balances and assignments in case another staff member edited a match.
+      if (rows.length !== ids.length || !rows.every(matches)) {
+        if (retry) return fetchPage(false);
+        throw new Error("Master results changed while loading");
+      }
+      return { rows, previous, total: includeTotal ? total : undefined };
+    };
+    const { rows: bookingPage, previous: hasPreviousDoc, total } = await fetchPage();
     const hasMore = bookingPage.length > pageSize;
     const bookings = hasMore ? bookingPage.slice(0, pageSize) : bookingPage;
 
@@ -1996,7 +2046,8 @@ export const getMasterBookings = async (req: Request, res: Response) => {
         page: currentPage,
         pageSize,
         hasMore,
-        ...(anchorDate && masterDirection === "forward" && currentPage === 1
+        ...(total !== undefined ? { total } : {}),
+        ...(checkPrevious
           ? { hasPrevious: Boolean(hasPreviousDoc) }
           : {}),
       },

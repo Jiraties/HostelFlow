@@ -2331,3 +2331,76 @@ test("Planning notes guard simultaneous writers without invalidating room moves"
   assert.equal(cleared.body.booking.pinned, true);
   assert.equal(cleared.body.booking.revision, 0);
 });
+
+test("Master combines stay nights, repeated filters, literal notes, balances and exact totals", async () => {
+  const date = (day: number) => new Date(`2036-04-${day}T00:00:00Z`);
+  const fixtures = Array.from({ length: 6 }, (_, i) => ({
+    bookingId: "SYNTHETIC-MASTER-" + i, name: "Synthetic Master " + i,
+    checkIn: date(10), checkOut: date(14), nights: 4,
+    status: i === 5 ? "cancelled" : i === 4 ? "checkedIn" : "booked",
+    platformId: i === 4 ? "HOST" : "WALK",
+    note: i === 3 ? "other" : "Synthetic [A]",
+    roomStays: [
+      { roomIds: ["Window"], from: date(10), to: date(12) },
+      { roomIds: ["Balcony"], from: date(12), to: date(14) },
+    ],
+    transactions: [
+      { type: "roomCharge", paymentMethod: i === 0 ? "Cash" : "Unpaid", amount: 500 },
+      { type: "deposit", paymentMethod: "Cash", amount: 500 },
+      { type: "settlementCharge", paymentMethod: "Cash", relatedTransactionType: "roomCharge", amount: i === 1 ? 500 : 100 },
+    ],
+  }));
+  await Booking.collection.insertMany(fixtures as any);
+  const run = async (query: Record<string, unknown>) => {
+    const result = response();
+    await controller.getMasterBookings(request({ method: "GET", query: {
+      includeTotal: "1", allDates: "1", ...query,
+    } }), result as any);
+    assert.equal(result.statusCode, 200);
+    return result.body;
+  };
+  const filter = { searchScope: "note", search: "[a]", status: ["booked", "checkedIn"],
+    channel: ["HOST", "WALK"], room: ["Balcony", "Window"], payment: "unpaid", limit: 1 };
+  const first = await run(filter);
+  assert.equal(first.pagination.total, 2);
+  assert.equal(first.pagination.hasMore, true);
+  const second = await run({ ...filter, page: 2 });
+  assert.notEqual(first.bookings[0].bookingId, second.bookings[0].bookingId);
+  assert.equal(second.pagination.hasMore, false);
+  assert.equal((await run({ ...filter, payment: "paid" })).pagination.total, 2);
+  const day = { dateMode: "stay", checkInFrom: "2036-04-12", checkInTo: "2036-04-12" };
+  assert.equal((await run({ ...day, room: "Window" })).pagination.total, 0);
+  assert.equal((await run({ ...day, room: "Balcony" })).pagination.total, 5);
+  const last = { ...day, checkInFrom: "2036-04-14", checkInTo: "2036-04-14" };
+  assert.equal((await run(last)).pagination.total, 0);
+  assert.equal((await run({ ...last, dateMode: "checkOut" })).pagination.total, 6);
+  const jump = await run({ allDates: "0", anchor: "2036-04-12", jump: "1", payment: "unpaid" });
+  assert.equal(jump.pagination.hasPrevious, true);
+  assert.equal(jump.pagination.total, 3);
+  assert.equal(jump.bookings.length, 0);
+
+  const prior = await run({ allDates: "0", jump: "1", anchor: "2036-04-12",
+    direction: "backward", payment: "unpaid" });
+  assert.equal(prior.bookings.length, 3);
+  assert.equal(prior.pagination.total, undefined);
+
+  const transactionId = new mongoose.Types.ObjectId();
+  await Booking.collection.insertMany([{
+    ...fixtures[2], _id: new mongoose.Types.ObjectId(), bookingId: "SYNTHETIC-CORRECTED", note: "Correction example",
+    transactions: [{ _id: transactionId, type: "roomCharge", paymentMethod: "Unpaid", amount: 500 }],
+    transactionCorrections: [{ targetTransactionId: String(transactionId),
+      correctedAt: date(11), after: { type: "roomCharge", amount: 500, paymentMethod: "Cash" } }],
+  }, {
+    ...fixtures[2], _id: new mongoose.Types.ObjectId(), bookingId: "SYNTHETIC-WRITTEN-OFF", note: "Correction example",
+    transactions: [...fixtures[2].transactions,
+      { type: "roomChargeWriteOff", relatedTransactionType: "roomCharge", amount: 400 }],
+  }, {
+    ...fixtures[2], _id: new mongoose.Types.ObjectId(), bookingId: "SYNTHETIC-EARLY", checkOut: date(12), status: "checkedOut",
+    commercialSegments: [{ kind: "original", from: date(10), to: date(14), platformId: "WALK" }],
+  }] as any);
+  const corrected = { searchScope: "note", search: "Correction example" };
+  assert.deepEqual((await run({ ...corrected, payment: "paid" })).bookings.map(
+    (item: { bookingId: string }) => item.bookingId), ["SYNTHETIC-CORRECTED"]);
+  assert.equal((await run({ ...corrected, payment: "unpaid" })).pagination.total, 0);
+  assert.equal((await run({ ...day, status: "checkedOut" })).pagination.total, 0);
+});
