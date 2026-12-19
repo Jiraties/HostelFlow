@@ -2415,3 +2415,48 @@ test("Master combines stay nights, repeated filters, literal notes, balances and
   });
   assert.equal((await run(early)).pagination.total, 1);
 });
+
+test("Master payment paging resumes through ties in both directions and keeps legacy page offsets", async () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    bookingId: "SYNTHETIC-PAGE-" + i, name: "Synthetic " + (i % 2),
+    checkIn: new Date(Date.UTC(2036, 3, 10 + Math.floor(i / 6))),
+    checkOut: new Date(Date.UTC(2036, 3, 16)), status: "booked", note: "Synthetic",
+    transactions: [{ type: "roomCharge", paymentMethod: i % 3 ? "Unpaid" : "Cash", amount: 100 }],
+  }));
+  await Booking.collection.insertMany(rows as any);
+  const run = async (query: Record<string, unknown>) => {
+    const res = response();
+    await controller.getMasterBookings(request({ method: "GET", query: {
+      payment: "unpaid", limit: "3", ...query,
+    } }), res as any);
+    assert.equal(res.statusCode, 200);
+    return res.body;
+  };
+  const keys = (result: any) => result.bookings.map((row: { bookingId: string }) => row.bookingId);
+  for (const criteria of [
+    { allDates: "1" },
+    { allDates: "1", searchScope: "note", search: "Synthetic", payment: "paid" },
+    { jump: "1", anchor: "2036-04-13", direction: "backward" },
+    { jump: "1", anchor: "2036-04-13", direction: "forward" },
+  ]) {
+    const expected = keys(await run({ ...criteria, limit: "50" }));
+    const seen: string[] = [];
+    let after: string | undefined;
+    for (let page = 1; page <= 10; page++) {
+      const result = await run({ ...criteria, page, after });
+      assert.deepEqual(keys(result), keys(await run({ ...criteria, page })));
+      seen.push(...keys(result));
+      after = result.pagination.nextAfter;
+      assert.equal(Boolean(after), result.pagination.hasMore);
+      if (!after) break;
+    }
+    assert.deepEqual(seen, expected);
+  }
+  const first = await run({ allDates: "1" });
+  const after = first.pagination.nextAfter;
+  await Booking.collection.deleteOne({ bookingId: keys(first)[2] });
+  const legacy = keys(await run({ allDates: "1", page: 2 }));
+  for (const cursor of [after, "invalid"]) {
+    assert.deepEqual(keys(await run({ allDates: "1", page: 2, after: cursor })), legacy);
+  }
+});

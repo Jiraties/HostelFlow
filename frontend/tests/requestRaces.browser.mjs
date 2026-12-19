@@ -900,3 +900,31 @@ test("Master keeps results visible with multiple active filters on a small phone
   await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
   await page.locator(".home__filterChips").waitFor({ state: "detached" });
 });
+
+test("Master uses the payment continuation only for the next page of that filter", async t => {
+  const page = await open(t, "master", (key, request) => {
+    if (key !== "bookings/getMasterBookings") return;
+    const params = new URL(request.url()).searchParams;
+    const more = params.get("payment") === "unpaid" && params.get("page") === "1";
+    const bookings = more ? Array.from({ length: 75 }, (_, i) => ({
+      bookingId: "Synthetic-" + i, name: "Synthetic " + i, status: "booked", platformId: "WALK",
+      revision: 1, nights: 1, staffUsername: "demo", checkIn: "2036-04-10", checkOut: "2036-04-11",
+      roomStays: [{ from: "2036-04-10", to: "2036-04-11", roomIds: ["Demo 3"] }],
+      transactions: [{ type: "roomCharge", paymentMethod: "Unpaid", amount: 100 }],
+    })) : [];
+    return { json: { bookings, pagination: { hasMore: more, nextAfter: more ? "synthetic-next" : undefined } } };
+  });
+  await page.getByRole("button", { name: "ตัวกรอง" }).click();
+  await page.locator(".rs__control").filter({ has: page.locator("#master-payment") }).click();
+  await page.getByRole("option", { name: "Unpaid" }).click();
+  await page.getByText("เสร็จสิ้น", { exact: true }).click();
+  await page.locator('[row-id="booking-master-Synthetic-0"]').first().waitFor();
+  const next = page.waitForRequest(req => new URL(req.url()).searchParams.get("page") === "2");
+  await page.locator(".ag-body-viewport").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const query = new URL((await next).url()).searchParams;
+  assert.equal(query.get("after"), "synthetic-next");
+  assert.ok(!query.has("includeTotal"));
+  const cleared = page.waitForRequest(req => req.url().includes("getMasterBookings") && !req.url().includes("payment="));
+  await page.getByRole("button", { name: "Unpaid" }).click();
+  assert.ok(!new URL((await cleared).url()).searchParams.has("after"));
+});

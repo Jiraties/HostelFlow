@@ -1786,6 +1786,16 @@ const MAX_MASTER_BOOKINGS_PAGE_SIZE = 200;
 const MAX_GLOBAL_MASTER_SEARCH_PAGE_SIZE = 50;
 const MIN_GLOBAL_MASTER_SEARCH_LENGTH = 3;
 
+// Resume within the last check-in date so tied rows retain the original
+// name/checkout ordering without putting guest names in query strings.
+const masterPaymentBoundary = (after: unknown) => {
+  if (typeof after !== "string") return null;
+  const parts = /^([a-f0-9]{24}):(-?\d{1,16}):(\d+)$/.exec(after);
+  if (!parts) return null;
+  const date = new Date(Number(parts[2]));
+  return Number.isNaN(date.getTime()) ? null : { id: parts[1], date, revision: Number(parts[3]) };
+};
+
 export const getMasterBookings = async (req: Request, res: Response) => {
   const {
     from,
@@ -1969,6 +1979,7 @@ export const getMasterBookings = async (req: Request, res: Response) => {
           ? { checkIn: -1, checkOut: -1, name: -1, _id: -1 }
           : { checkIn: 1, checkOut: 1, name: 1, _id: 1 };
 
+    const boundary = payment && currentPage > 1 ? masterPaymentBoundary(req.query.after) : null;
     const offset = (currentPage - 1) * pageSize;
     const fetchPage = async (retry = true): Promise<{ rows: booking[]; previous: boolean; total?: number }> => {
       if (!payment && !stayRange) {
@@ -1987,9 +1998,13 @@ export const getMasterBookings = async (req: Request, res: Response) => {
       // Evaluate the same ledger and assignment slices as Planning before
       // pagination. Stream projected candidates, retaining only a page of IDs.
       const fields = ["checkIn", "checkOut", "status"];
-      if (payment) fields.push("transactions", "transactionCorrections");
+      if (payment) fields.push("transactions", "transactionCorrections", "revision");
       if (stayRange) fields.push("checkout.reservationEndDate", "roomStays", "commercialSegments", "platformId");
-      const cursor = Booking.find(includeTotal || checkPrevious ? countQuery : query)
+      const seek = retry && boundary;
+      const candidates = seek
+        ? { $and: [query, { checkIn: { [sortOrder.checkIn === 1 ? "$gte" : "$lte"]: seek.date } }] }
+        : includeTotal || checkPrevious ? countQuery : query;
+      const cursor = Booking.find(candidates)
         .select(fields.join(" ")).sort(sortOrder).maxTimeMS(5000).lean().cursor({ batchSize: 250 });
       let previous = false;
       let total = 0;
@@ -2015,16 +2030,28 @@ export const getMasterBookings = async (req: Request, res: Response) => {
         return payment === "unpaid" ? position.outstanding > 0 :
           position.charge > 0 && position.received >= position.charge;
       };
+      let waitingForBoundary = Boolean(seek);
       for await (const row of cursor) {
+        if (seek && waitingForBoundary) {
+          if (row.checkIn.getTime() !== seek.date.getTime()) break;
+          if (String(row._id) === seek.id) {
+            if ((row.revision ?? 0) !== seek.revision) break;
+            waitingForBoundary = false;
+          }
+          continue;
+        }
         if (!matches(row)) continue;
         total++;
         if (checkPrevious && anchorDate && row.checkIn < anchorDate) {
           previous = true;
           continue;
         }
-        if (matched++ >= offset && ids.length <= pageSize) ids.push(String(row._id));
+        if ((seek || matched++ >= offset) && ids.length <= pageSize) ids.push(String(row._id));
         if (!includeTotal && ids.length > pageSize) break;
       }
+      // If the boundary moved, was removed or no longer matches, use the
+      // original page-based query once rather than skipping a date.
+      if (waitingForBoundary) return fetchPage(false);
       const rows = ids.length
         ? await Booking.find({ ...query, _id: { $in: ids } }).sort(sortOrder).maxTimeMS(2000)
         : [];
@@ -2038,6 +2065,7 @@ export const getMasterBookings = async (req: Request, res: Response) => {
     const { rows: bookingPage, previous: hasPreviousDoc, total } = await fetchPage();
     const hasMore = bookingPage.length > pageSize;
     const bookings = hasMore ? bookingPage.slice(0, pageSize) : bookingPage;
+    const last = bookings[bookings.length - 1];
 
     res.status(200).json({
       bookings,
@@ -2046,6 +2074,8 @@ export const getMasterBookings = async (req: Request, res: Response) => {
         page: currentPage,
         pageSize,
         hasMore,
+        ...(payment && hasMore && last?.checkIn
+          ? { nextAfter: [last._id, last.checkIn.getTime(), last.revision ?? 0].join(":") } : {}),
         ...(total !== undefined ? { total } : {}),
         ...(checkPrevious
           ? { hasPrevious: Boolean(hasPreviousDoc) }

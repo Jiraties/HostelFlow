@@ -145,6 +145,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
   const loadedMasterQueryKeyRef = useRef<string | null>(null);
   const masterAnchorRef = useRef(formatInputDate(new Date()));
   const masterPageRef = useRef(0);
+  const masterCursors = useRef<{ forward?: string; backward?: string }>({});
   const masterPreviousPageRef = useRef(0);
   const masterRequestIdRef = useRef(0);
   const masterLoadingMoreRef = useRef(false);
@@ -393,6 +394,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
         masterAnchorRef.current = jump || formatInputDate(new Date());
         setResultTotal(undefined);
         masterPageRef.current = 0;
+        masterCursors.current = {};
         masterPreviousPageRef.current = 0;
         masterLoadingMoreRef.current = false;
         masterLoadingPreviousRef.current = false;
@@ -417,6 +419,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
               channel: filters.channel,
               status: filters.status,
               payment: filters.payment || undefined,
+              after: append ? masterCursors.current[append] : undefined,
               ...(filtered && !append ? { includeTotal: "1" } : {}),
               ...(hasGlobalSearch ? { search: normalizedSearch, searchScope: filters.scope } : {}),
               ...(range && { checkInFrom: range.from, checkInTo: range.to, dateMode: range.mode }),
@@ -434,6 +437,7 @@ const Home = ({ status }: { status: HomeStatus }) => {
 
         if (requestId !== masterRequestIdRef.current || queryKey !== masterQueryKey(masterFiltersRef.current)) return;
 
+        masterCursors.current[append || "forward"] = response.data.pagination?.nextAfter;
         const bookingsData = formatBookingsDates(response.data.bookings);
         const hasMore = response.data.pagination?.hasMore === true;
         setLastUpdated(new Date());
